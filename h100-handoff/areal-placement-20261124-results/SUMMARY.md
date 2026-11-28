@@ -1,0 +1,59 @@
+# H100 results: AReaL driver-node slowdown, placement A/B (handoff areal-placement-20261124)
+
+Hardware: 2 nodes × 4 NVIDIA H100 (sm90), one Slurm allocation held by this account only. Every run was an `srun --overlap` step inside that allocation. The Ray head and the driver ran on node-a, and a Ray worker ran on node-b. Run spec (`runs/*/spec.json`, the same for every row): Qwen3-8B, gsm8k, `mode=sync`, `--arms native --steps 4`, batch 32 × 4 samples, vLLM rollout TP4 on one node, Megatron train TP4 on the other node, stock Transformer Engine (no patch, `NVTE_FUSED_ATTN` not set). Times are UTC.
+
+**Result: the driver-node slowdown did not reproduce on H100.** Moving the actor onto the driver node changes `train_step` by 0.7% and the step time by 1.5%, which is inside the 5% acceptance band. None of the three changes in step 3 moves either number by more than 2.5%.
+
+## Placement A/B and changes (attempt 3, `C/`, 2026-11-28 04:40–05:36Z)
+
+Means come from `runs/*/perf.json` → `native.means`. Step 0 is skipped (`skip=1`), so each mean covers steps 1–3.
+
+| Run | actor node | trust (`run.json` returncode, `stats.jsonl` rows) | train_step (s) | step (s) | rollout (s) | recompute_logp (s) | startup (s) | step 1, 2, 3 (s) |
+|---|---|---|---|---|---|---|---|---|
+| L1 actor on driver | node-a | 0, 4 | 8.218 | 27.25 | 12.12 | 4.19 | 443 | 28.08, 27.01, 26.65 |
+| L2 actor off driver | node-b | 0, 4 | 8.163 | 26.84 | 11.91 | 4.11 | 442 | 27.30, 26.39, 26.83 |
+| C1 `srun --cpu-bind=none` (head, worker, driver) | node-a | 0, 4 | 8.328 | 27.16 | 11.89 | 4.18 | 453 | 28.08, 26.61, 26.79 |
+| C2 driver under `taskset` (see caveat) | node-a | 0, 4 | 8.389 | 27.34 | 11.88 | 4.30 | 439 | 28.05, 27.01, 26.95 |
+| C3 `OMP/MKL/OPENBLAS_NUM_THREADS=8` on the driver | node-a | 0, 4 | 8.236 | 27.19 | 12.03 | 4.18 | 447 | 27.93, 26.55, 27.10 |
+| C4 driver and Ray head on a CPU node | — | not run | | | | | | |
+
+- **Actor node.** The layout pins the actor to the node that carries the custom Ray resource `rlk_actor_node`: the head for L1 and C1–C3, the worker for L2. The actor address in each `actor.log` confirms this. It is the node-a address in L1 and C1–C3 and the node-b address in L2 (addresses redacted).
+- **Baseline for C1–C3.** C1–C3 use L1, the slower of the two layouts. While attempt 3 was running, the scheduler read a field that is not in `stats.jsonl` and fell back to L1 by default (`L-baseline-note.txt`). `L-baseline-verified.txt` checks the choice afterwards against `perf.json`: L1 is the slower layout, so the data picks the same layout.
+- **Exit codes.** `verify run` exited 0 in every run (`runs/verify-status.txt`). Following HANDOFF step 1, the gate checks `returncode` and the `stats.jsonl` row count instead (`runs/*/trust.txt`).
+- **Sample size.** There are only 3 steady-state steps per run, and the per-step spread within one run (about 1.4 s) is larger than the differences between runs. The data shows no effect above noise. It cannot rule out a small effect.
+
+## HANDOFF checklist
+
+| Item | Result |
+|---|---|
+| 1. Check the runs | `returncode=0`, 4 rows in `stats.jsonl` for all five runs (`runs/*/trust.txt`) |
+| 2. Do not start `verify` from the source tree | not hit: no `Core binary extension (_C) unavailable` in any log |
+| 3. Worker import time (`import areal.infra.rpc.rpc_server`) | driver node (node-a): real 16.87 s, user 14.55 s, sys 9.16 s. node-b: real 19.56 s, user 15.10 s, sys 12.05 s. Both are under the 60 s limit; the venv is on the shared filesystem and was not staged to local disk. The driver value is in `logs/C-r3.srun.log`, because bash's `time` keyword writes to the shell's stderr; `import-time-driver.txt` is empty |
+| 4. Gradient clipping fallback | the same warning appears in every H100 trainer log: `megatron/core/optimizer/clip_grads.py:32: UserWarning: Transformer Engine and Apex are not installed. Falling back to local implementations…`, so this setup matches |
+| 5. Two CUDA runtimes | `te_fused_attention_check.py` was not run separately. Stock TE runs without `Multiple libcudart libraries found` in attempt 3, so no patch is needed and none was applied. Attempt 2 did hit the error, but for a scheduler reason (below), not because of the host linker cache |
+| Next 1. Sync native runs, actor on and off the driver | L1, L2 above, logs kept |
+| Next 2. taskset, `Cpus_allowed_list`, threads, NUMA | partial, see caveats |
+| Next 3. One change per run | C1–C3 run. C4 not run: the allocation has GPU nodes only (`gate-areal_C4.txt`) |
+
+## Caveats
+
+- **The placement snapshot does not cover the actor or vLLM.** `placement-L1-*.txt` and `placement-L2-*.txt` were taken once, 45 s after the driver started and on node-a only. At that point only the Ray processes existed (`ray::IDLE` ×96 with 51 threads each, plus the dashboard and runtime env). They all have `Cpus_allowed_list 0-15,24-39,48-63,72-87`, which is the step's cpuset. No trainer or vLLM process was up yet, so no actor or vLLM cpuset, thread count or NUMA placement was recorded. The L2 actor ran on node-b, which was not sampled at all. No placement snapshot was taken for C1–C3.
+- **C2 is not "driver on cores disjoint from the actor".** `areal_pick_driver_cpus.py` found no actor process in the snapshot and fell back to the first 32 allowed CPUs. C2 therefore ran the driver under `taskset -c 0-15,24-39`, a 32-CPU subset that overlaps everything else on node-a. Read C2 as "driver limited to 32 CPUs".
+- `ray_step_ids.txt` lists the Ray head and worker Slurm steps that the scheduler cancelled after each run (job id redacted). No `ray stop` or `pkill` was used.
+
+## Failed attempts (`not-green-attempts/`)
+
+- `areal_C_attempt1_stale_ray/` (2026-11-27, ended 23:24Z): scheduler bugs. The head-IP file was written under a name with a doubled `_` (`ray_head_ip__<tag>.txt`) and read under another name, so the driver started without the head address and exited 1 at once (`areal_run_verify.sh: line 4: 1: head ip` in `runs/*/driver.log`). In addition, the Ray clusters of earlier layouts were never stopped, and the readiness probe did not check the GPU count. No `run.json` was written, and the gate line is empty. Not an AReaL result.
+- `areal_C_attempt2_cuda_home_leak/` (2026-11-28 04:19–04:40Z): scheduler bug. The schedule exported `CUDA_HOME` pointing at a CUDA 13 toolkit for another task, and the bundle's `cluster_env.sh` sets its CUDA 12.9 only when `CUDA_HOME` is unset. TE loaded `libcudart.so.13` from `CUDA_HOME` next to torch cu129's `.so.12`, and L1/L2 failed in `compute_logp` with `RuntimeError: Multiple libcudart libraries found: libcudart.so.12 and libcudart.so.13`. `verify run` still exited 0 (item 1). Attempt 3 unsets `CUDA_HOME` before starting.
+
+## Files
+
+```
+C/  gate-areal_done.txt, gate-areal_C4.txt, L-baseline*.txt|.env, import-time-*.txt, placement-L*.txt, ray-probe.txt,
+    ray_step_ids.txt, logs/ (Ray head and worker logs per run, C-r3.srun.log),
+    runs/<run>/ (driver.log, spec.json, perf.json, summary.json, REPORT.md, trust.txt,
+                 native/{run.json, stats.jsonl, trainer.log, config.yaml, fileroot/logs/user/…/*.log})
+not-green-attempts/areal_C_attempt1_stale_ray/, areal_C_attempt2_cuda_home_leak/   same layout
+```
+
+Not included: AReaL's `name_resolve/` runtime directories, `*.lock` files and the Ray head-IP files. User, group, paths, job ids, node names, IPs and GPU UUIDs are redacted (`<USER>`, `<GROUP>`, `<WORK>`, `<HOME>`, `<PROJECT_FS>`, `<JOB_1>`, `node-a`/`node-b`, `<IP>`, `<GPU-UUID>`). The user-name directory under `fileroot/logs/` is renamed to `user`. The `host=` field in the placement files is the first 6 hex digits of the md5 of the host name.
