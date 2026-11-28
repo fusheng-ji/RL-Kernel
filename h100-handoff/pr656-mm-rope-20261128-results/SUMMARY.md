@@ -4,7 +4,7 @@ Code: head `57c8127c` (#656, the parent of handoff head `ac65f0a7c`, which was c
 
 Environment (`R1/env.txt`, `R2/env.txt`): torch **2.13.0+cu130**, triton 3.7.1, NVIDIA H100, 2 devices visible. The `_C.__file__` of each run lies inside that run's own worktree. The build info reads `profile: h3-cuda-strict-v1` (CUDA compiler 13.0.88, `fast_math`/`fmad`/`ftz` false). The block-0 weights come from the earlier H3 rounds (`RL_KERNEL_H3_WEIGHTS`), and the Diffusers provider is at `f53d5520` on `PYTHONPATH`.
 
-Hardware: one H100 node. The whole round ran in one Slurm step that held all 4 GPUs of the node, so no other GPU task shared it. R1 and R2 used GPUs 0 and 1; R3 used GPU 0. `nvidia-smi` was recorded at the start and before each task. Before R3, all 4 GPUs showed 0 MiB used and no compute process (`R3/idle-check.txt`). Times (UTC, 2026-11-28): builds 18:06–18:19, R1 18:19–18:39, R2 18:39–19:01, R3 19:01.
+Hardware: one H100 node. The whole round ran in one Slurm step that held all 4 GPUs of the node, so no other GPU task shared it. R1 and R2 used GPUs 0 and 1; R3 used GPU 0. `nvidia-smi` was recorded at the start and before each task. Before R3, all 4 GPUs showed 0 MiB used and no compute process (`R3/idle-check.txt`). Times (UTC, 2026-11-28): builds 18:12–18:19, R1 18:19–18:39, R2 18:39–19:01, R3 19:01.
 
 | Task | Result | vs README Expected |
 |---|---|---|
