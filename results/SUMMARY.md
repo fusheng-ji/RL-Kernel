@@ -1,6 +1,6 @@
 # miles H2 H100 probe (JOB_X)
 
-Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z), stopped for review; round 1: 2026-11-27T19:32:36Z FAIL b,c,d
+Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); round 1: 2026-11-27T19:32:36Z FAIL b,c,d
 
 - **a** (TP1 0.55): engine start failed, hybrid state cache negative; train rc=124; no perf 0.
 - **b** (TP1 0.80): engines OK; one perf 0; NCCL ALLTOALL watchdog timeout at seq 881; train rc=1; peaks ~94 GiB/GPU.
@@ -8,6 +8,19 @@ Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0
 - **b3** (round 3, TP1 0.80, same setting as b, with hang diagnostics): **FAIL, same hang as b.** Rollout done (`perf 0:`), no trainer ` - step 0: {` line, train rc=1. Details below.
 
 No other settings tried; no offload (README §H2). H2 failed, so H3–H7 not run (README: stop and report).
+
+## Round 4 H4 trainer, `TAG=r0` (2026-11-28 20:00–21:36Z)
+
+**PASS.** H4 ran with `h100.env` and `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`; both `nccl_env_node*.txt` contain it. Before the start, only this job was on both nodes and the job had no other step (`extra/h4t-exclusive-check.txt`). `nproc 64` on both nodes. The rollout data comes from H3's `dump/` (`runs/h3_smoke-r0/dump`).
+
+| Part | Result |
+|---|---|
+| `rep_a`, `rep_b` (trainer replay of H3's 3 rollouts) | train rc 0, 3 trainer steps each, no OOM. `train_rollout_logprob_abs_diff` 0.01438 / 0.01502 / 0.01486, the same as H3 |
+| `replay_bitwise.txt` (gate) | 768 / 768 files, same set; `train_log_probs` **0/2289460 differ**, `old_log_probs` **0/2289460 differ**, `advantages` and `rollout_log_probs` 0/2289460 too (B200: 0 of 2,284,383) |
+| `probe_r3` (`--use-rollout-routing-replay`), not gated | cut at the 40 min limit, rc 124, no trainer step. The rollout logged `routed_experts payload is all zeros` 1238 times and retried, as on B200 |
+| `probe_top` (`--true-on-policy-mode`), not gated | accepted, rc 0, 1 trainer step (`train_rollout_logprob_abs_diff` 0.01673), as on B200 |
+
+Peak GPU memory (`gpu_mem_node*.csv`): 95201 MiB on node-a, 94837 MiB on node-b; no OOM anywhere. Files: `H4/trainer-r0/`, without the replay dumps (`rep_*/dump`, about 200 MB each) and without `ray_logs`.
 
 ## Round 4 H3 smoke, 3 steps, `TAG=r0` (2026-11-28 16:56–17:42Z)
 
