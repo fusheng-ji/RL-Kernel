@@ -1,6 +1,6 @@
 # miles H2 H100 probe (JOB_X)
 
-Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); round 1: 2026-11-27T19:32:36Z FAIL b,c,d
+Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); **H4 SGLang PASS** (21:52Z); round 1: 2026-11-27T19:32:36Z FAIL b,c,d
 
 - **a** (TP1 0.55): engine start failed, hybrid state cache negative; train rc=124; no perf 0.
 - **b** (TP1 0.80): engines OK; one perf 0; NCCL ALLTOALL watchdog timeout at seq 881; train rc=1; peaks ~94 GiB/GPU.
@@ -8,6 +8,22 @@ Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0
 - **b3** (round 3, TP1 0.80, same setting as b, with hang diagnostics): **FAIL, same hang as b.** Rollout done (`perf 0:`), no trainer ` - step 0: {` line, train rc=1. Details below.
 
 No other settings tried; no offload (README §H2). H2 failed, so H3–H7 not run (README: stop and report).
+
+## Round 4 H4 SGLang self-check, `TAG=r0` (2026-11-28 21:36–21:52Z, 1 node)
+
+**PASS:** `sglang_default.json` and `sglang_deterministic.json` both exist. The check ran on node-a with H3's rollout 0 (`runs/h3_smoke-r0/dump`), and the exclusivity check passed before the start (`extra/h4s-exclusive-check.txt`).
+
+Reported, not gated; the B200 values are `consistency` in `reference/b200-summary.json`:
+
+| | default | deterministic | B200 |
+|---|---|---|---|
+| prefill repeat, solo (bit mismatch / tokens) | 0 / 89007 | 0 / 89007 | 0 |
+| prefill solo vs 16 concurrent | 0 / 89007 | 0 / 89007 | default 138 / 89781, deterministic 0 |
+| greedy repeat, solo | 16 / 16 same | 16 / 16 same | 16 / 16 |
+| greedy solo vs 8 concurrent (same prompts, mean token match) | 4 / 16, 0.679 | 3 / 16, 0.550 | — |
+| decode (rollout) vs prefill (solo) | 80937 / 89007 differ, mean abs 0.01435, max 1.339 | 80923 / 89007, mean abs 0.01435, max 1.339 | ne 81292, mean abs 0.0149 |
+
+Files: `H4/sglang-r0/` holds the two JSONs, `server_default.log`, `server_det.log`, `gpu_check_node0.txt`, `gpu_mem_node0.csv` and the job log. The two `sglang_*_scores.pt` files (about 1.9 MB each) are kept on the cluster.
 
 ## Round 4 H4 trainer, `TAG=r0` (2026-11-28 20:00–21:36Z)
 
