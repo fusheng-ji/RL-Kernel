@@ -464,7 +464,7 @@ above will then be replaced.
 Raw runs and a layout map: `areal-ropefusion-placement-run.tar.gz` in the
 [release](https://github.com/fusheng-ji/RL-Kernel/releases/tag/areal-perf-round1-logs).
 Follow-up runs, scheduler records and launch scripts:
-[`h100-handoff/areal-placement-20261124-results/`](https://github.com/fusheng-ji/RL-Kernel/tree/35bb575f87de2327d9e2ab0b2dc7afe4d8854c98/h100-handoff/areal-placement-20261124-results)
+[`h100-handoff/areal-placement-20261124-results/`](https://github.com/fusheng-ji/RL-Kernel/tree/dfcc25fccfcb682e41c9d5a50049de6e7e390b23/h100-handoff/areal-placement-20261124-results)
 (`SUMMARY.md`, `C/`, `rootcause/`).
 
 ## Caveats and next steps
