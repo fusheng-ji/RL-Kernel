@@ -1,6 +1,6 @@
 # miles H2 H100 probe (JOB_X)
 
-Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); **H4 SGLang PASS** (21:52Z); round 1: 2026-11-27T19:32:36Z FAIL b,c,d
+Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); **H4 SGLang PASS** (21:52Z); **H5a PASS** (23:46Z, steps 1-9 mean 612.9 s); round 1: 2026-11-27T19:32:36Z FAIL b,c,d
 
 - **a** (TP1 0.55): engine start failed, hybrid state cache negative; train rc=124; no perf 0.
 - **b** (TP1 0.80): engines OK; one perf 0; NCCL ALLTOALL watchdog timeout at seq 881; train rc=1; peaks ~94 GiB/GPU.
@@ -8,6 +8,22 @@ Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0
 - **b3** (round 3, TP1 0.80, same setting as b, with hang diagnostics): **FAIL, same hang as b.** Rollout done (`perf 0:`), no trainer ` - step 0: {` line, train rc=1. Details below.
 
 No other settings tried; no offload (README §H2). H2 failed, so H3–H7 not run (README: stop and report).
+
+## Round 4 H5a, 10 steps, `TAG=a` (2026-11-28 21:52–23:46Z)
+
+**PASS:** `train rc=0`, the trainer lines ` - step 0: {` to ` - step 9: {` are all there, and there is no OOM. The run used `h100.env` and `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0` (both `nccl_env_node*.txt`), and the exclusivity check passed before the start (`extra/h5a-exclusive-check.txt`).
+
+`perf/step_time` per step, in s: 926.4 (step 0, warm-up), 626.8, 676.1, 571.2, 660.3, 663.4, 521.8, 610.3, 566.3, 620.1. **The mean over steps 1–9 is 612.9 s.**
+
+Means over steps 1–9, in s: `perf/rollout_time` 364.7, `perf/train_time` 213.2, `perf/actor_train_time` 164.9, `perf/update_weights_time` 17.9.
+
+Per step:
+- `train_rollout_logprob_abs_diff` 0.0133–0.0155;
+- `rollout/raw_reward` 0.44–0.70.
+
+Peak GPU memory (`gpu_mem_node*.csv`): 95252 MiB on node-a and 95318 MiB on node-b.
+
+Files: `H5/run-a/` (`train.log`, `h100_config.txt`, `gpu_mem_node*.csv`, `gpu_check_node*.txt`, `ray_gpus.txt`, `nccl_env_node*.txt`, the job log). `ray_logs/` is not sent.
 
 ## Round 4 H4 SGLang self-check, `TAG=r0` (2026-11-28 21:36–21:52Z, 1 node)
 
