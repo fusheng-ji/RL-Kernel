@@ -21,6 +21,10 @@ python3 "$THIS/scripts/scrape_metrics.py" "$RUN/sglang_metrics_node$N.jsonl" > "
 mkdir -p "$RUN/fr"
 export TORCH_NCCL_TRACE_BUFFER_SIZE=${TORCH_NCCL_TRACE_BUFFER_SIZE:-2000} TORCH_NCCL_DUMP_ON_TIMEOUT=1 \
        TORCH_FR_DUMP_TEMP_FILE=$RUN/fr/node${N}_rank_
+# Round 4: NCCL_EXTRA="VAR=value ..." (from the H2n probe) is exported here, before `ray start`, so the trainer
+# actors on both nodes inherit it; miles passes NCCL_CUMEM_ENABLE on from this environment (default 0).
+if [ -n "${NCCL_EXTRA:-}" ]; then export $NCCL_EXTRA; fi
+env | grep -E "^NCCL_" | sort > "$RUN/nccl_env_node$N.txt"
 case $(basename "$STAGE") in
   h2_*|h3_*) bash "$THIS/scripts/hang_stacks.sh" "$RUN" "$RUN/stacks" "$N" > "$RUN/hang_stacks_node$N.log" 2>&1 & MON="$MON $!" ;;
 esac

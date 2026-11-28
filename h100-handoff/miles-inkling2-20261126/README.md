@@ -1,5 +1,31 @@
 # H100 handoff: native miles x Inkling-2-Mini end-to-end baseline on 2 nodes x 4 H100 (2026-11-26)
 
+## Round 4 (2026-11-28): NCCL P2P probe, then `b4`
+
+`b3` (TP1, 0.80, all 64 cores per node) hung like `b`, so CPU starvation is ruled out. What the `b3` logs show:
+- All 8 trainer ranks reached the first MoE token-count exchange (`all_to_all` of 8 x 16 int64, `_token_count_exchange`, NCCL `ALLTOALL` SeqNum 881) in the first log-prob forward. Seq 880 completed everywhere.
+- This is the communicator's first P2P operation, so NCCL sets up its P2P connections lazily inside it. Rank 0 finished that setup and launched the kernel; ranks 1 to 7 never returned from `ncclGroupEnd` (`ncclP2PPreconnectFunc` -> `ncclTransportP2pSetup`).
+- Rank 1, on rank 0's node, waited the full 600 s for a reply from **rank 0's NCCL proxy** (`ncclPollProxyResponse` on rank 0's proxy socket). It errored only when rank 0 aborted.
+- Ring and tree connections were fine. The P2P paths to the other node use PXN (`NET/IB/1(5)`: traffic leaves through another local GPU's NIC and proxy), so P2P setup depends on other ranks' proxy threads.
+- The pipeline rows on the same nodes stall at their first cross-node send/recv too.
+
+Working assumption: lazy NCCL P2P connection setup deadlocks on these nodes. This is not miles code. Round 4 tests that without miles, then reruns `b` with the NCCL setting that works. Only an NCCL environment variable changes, not miles or SGLang; report it as a deviation.
+
+1. **`H2n`**, `scripts/run_nccl_probe.sbatch` (2 nodes, about 30 min, no Ray, no miles). It runs `scripts/nccl_p2p_probe.py` with torchrun once per variant. The probe does the trainer's first NCCL uses in order: collectives, the 8 x 16 `all_to_all` with a host read, one cross-node send/recv pair per rank, then a 32 MiB `all_to_all`. Variants: `V0_h2` (the trainer's setting: `NCCL_CUMEM_ENABLE=0 NCCL_NVLS_ENABLE=1`), `V1_runtime_connect0` (V0 + `NCCL_RUNTIME_CONNECT=0`: connect everything at init, nothing lazy), `V2_p2p_pxn0` (V0 + `NCCL_P2P_PXN_LEVEL=0`: no PXN for P2P), `V3_cumem1` (`NCCL_CUMEM_ENABLE=1`), and `V4_pxn_disable1` (V0 + `NCCL_PXN_DISABLE=1`: no PXN at all; the same variable is being tested on the B200 reproduction of the pipeline hang). A variant passes when rank 0 prints `PASS`. A hang ends at the 120 s NCCL timeout or the 300 s outer timeout. That is a result, not a reason to stop: the next variant still runs.
+   ```bash
+   $SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,TAG=r4 --time=00:50:00 <THIS_DIR>/scripts/run_nccl_probe.sbatch
+   ```
+   Use a new `TAG` for every rerun. Outputs: `<WORK>/runs/h2n_nccl-<TAG>/verdict.txt` (one line per variant and node: rc, seconds, last phase reached) and `<variant>/node{0,1}.log`. Each log must show NCCL's `<VAR> set by environment to <value>` line for the variant's setting.
+2. **Pick the setting** in the order V1, V2, V4, V3: the first one that passes on both nodes. V1 changes only when connections are made, V2 and V4 change the route (V2 for P2P only, V4 for everything), and V3 changes the memory registration that miles pins to 0 to match SGLang. If `V0_h2` also passes, the probe did not reproduce the hang. Still use V1 and say so.
+3. **H2 `b4`**: `b3`'s arguments plus the chosen setting through `NCCL_EXTRA`. `node_entry.sh` exports it on both nodes before `ray start` and writes `nccl_env_node{0,1}.txt`:
+   ```bash
+   $SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,TAG=b4,NCCL_EXTRA=NCCL_RUNTIME_CONNECT=0 --time=01:30:00 <THIS_DIR>/scripts/run_stage.sbatch <THIS_DIR>/scripts/h2_memprobe.sh b4 1 0.80
+   ```
+   (For V2 use `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`; for V4, `NCCL_EXTRA=NCCL_PXN_DISABLE=1`; for V3, `NCCL_EXTRA=NCCL_CUMEM_ENABLE=1`.) The pass rule is as in round 3: train rc 0, the trainer's ` - step 0: {` line, and no OOM. Check that `train.log` shows the chosen setting in the trainer ranks' NCCL lines (`set by environment`).
+4. If `b4` passes, write `h100.env` (`SG_TP=1`, `SG_MEM=0.80`, plus `NCCL_EXTRA=...`; every later stage then needs the same `NCCL_EXTRA` on its sbatch line). Run H3 with the same `NCCL_EXTRA`, then **stop and report**. If `b4` fails, or no variant passes, stop and report.
+
+Report: `h2n_nccl-<TAG>/` whole (verdicts and logs), and for `b4` the same files as `b3` plus `nccl_env_node*.txt`. Put the `b3` outputs in `not-green-attempts/round3/` unchanged.
+
 ## Round 3 (2026-11-27): what changed and what to run
 
 Round 1 stopped at H2: no probe passed. Round 2 (TP4 probes `e`, `f`) is withdrawn; if any of it ran, move it to `not-green-attempts/round2/` unchanged. H0 and H1 passed and stay valid; do not rerun them. Findings so far:
