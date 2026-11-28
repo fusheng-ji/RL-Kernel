@@ -1,0 +1,22 @@
+$ sacct -X -j <JOB_O3> -o JobID,Submit,Start,End,ReqCPUS,AllocCPUS,NNodes,ReqTRES%60,AllocTRES%60,SubmitLine%200
+JobID                     Submit               Start                 End  ReqCPUS  AllocCPUS   NNodes                                                      ReqTRES                                                    AllocTRES                                                                                                                                                                                               SubmitLine 
+------------ ------------------- ------------------- ------------------- -------- ---------- -------- ------------------------------------------------------------ ------------------------------------------------------------ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- 
+<JOB_O3>      2026-11-24T00:17:57 2026-11-24T00:18:22 2026-11-24T00:20:03        4          4        1                          billing=163880,cpu=4,mem=32G,node=1                          billing=163880,cpu=4,mem=32G,node=1                                                                                                   sbatch -p <CPU_PARTITION> --qos=<QOS> -c 4 --mem=32G -t 01:00:00 -J rlk-drv-probe -o /dev/null --wrap sleep 3600 
+
+$ sacct -j <JOB_O3> -o JobID,JobName%20,Start,AllocCPUS,ReqCPUS,NodeList%20
+JobID                     JobName               Start  AllocCPUS  ReqCPUS             NodeList 
+------------ -------------------- ------------------- ---------- -------- -------------------- 
+<JOB_O3>             rlk-drv-probe 2026-11-24T00:18:22          4        4              cpu-node-r 
+<JOB_O3>.bat+                batch 2026-11-24T00:18:22          4        4              cpu-node-r 
+
+$ sacct -X -P -j <JOB_O3> -o JobID,SubmitLine   (full SubmitLine, not truncated)
+JobID|SubmitLine
+<JOB_O3>|sbatch -p <CPU_PARTITION> --qos=<QOS> -c 4 --mem=32G -t 01:00:00 -J rlk-drv-probe -o /dev/null --wrap sleep 3600
+
+$ sacct -P -j <JOB_O3> -o JobID,JobName,Start,End,Elapsed,AllocCPUS,NodeList   (step end times, used to tell the head, worker and driver steps apart)
+JobID|JobName|Start|End|Elapsed|AllocCPUS|NodeList
+<JOB_O3>|rlk-drv-probe|2026-11-24T00:18:22|2026-11-24T00:20:03|00:01:41|4|cpu-node-r
+<JOB_O3>.batch|batch|2026-11-24T00:18:22|2026-11-24T00:20:04|00:01:42|4|cpu-node-r
+
+$ scontrol show job <JOB_O3>
+slurm_load_jobs error: Invalid job id specified
