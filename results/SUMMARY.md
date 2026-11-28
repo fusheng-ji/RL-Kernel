@@ -1,6 +1,6 @@
 # miles H2 H100 probe (JOB_X)
 
-Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); H3 next; round 1: 2026-11-27T19:32:36Z FAIL b,c,d
+Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z), stopped for review; round 1: 2026-11-27T19:32:36Z FAIL b,c,d
 
 - **a** (TP1 0.55): engine start failed, hybrid state cache negative; train rc=124; no perf 0.
 - **b** (TP1 0.80): engines OK; one perf 0; NCCL ALLTOALL watchdog timeout at seq 881; train rc=1; peaks ~94 GiB/GPU.
@@ -8,6 +8,33 @@ Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0
 - **b3** (round 3, TP1 0.80, same setting as b, with hang diagnostics): **FAIL, same hang as b.** Rollout done (`perf 0:`), no trainer ` - step 0: {` line, train rc=1. Details below.
 
 No other settings tried; no offload (README §H2). H2 failed, so H3–H7 not run (README: stop and report).
+
+## Round 4 H3 smoke, 3 steps, `TAG=r0` (2026-11-28 16:56–17:42Z)
+
+**PASS, then stop (README round 4 step 4).** H3 ran with `h100.env` and the same `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0` as b4. Before the start, only this job was on both nodes and the job had no other step (`extra/h3-exclusive-check.txt`). `nproc 64` on both nodes.
+
+Gates (README §H3):
+- `train rc=0`.
+- Three trainer lines ` - step 0: {`, ` - step 1: {`, ` - step 2: {`.
+- No `nan` in `train.log`.
+- First weight sync: miles ran `--check-weight-update-equal` with skip list `['mlp.gate._one']` (WeightChecker `snapshot`, then `compare`). The log has `[check_tensors] equal tensors: [...]` and no failure, and the run went on to step 2.
+- `dump/rollout_data/` (`0.pt`–`2.pt`) and `dump/policy_loss_debug/` exist. They are kept on the cluster and not sent (README: no dumps).
+
+NCCL setting: `nccl_env_node0.txt` and `nccl_env_node1.txt` both contain `NCCL_P2P_PXN_LEVEL=0`. H3 does not set `NCCL_DEBUG` (only the H2 probe does), so `train.log` has no NCCL INFO lines and no `set by environment` line to check.
+
+Reported, not gated. The B200 values are from `reference/b200-summary.json` → `smoke_3_steps`; the mismatch fraction was not computed here (it comes from the dumps in H8).
+
+| step | `train_rollout_logprob_abs_diff` | `train_rollout_kl` | B200 `mean_abs` / `kl_k3_mean` | `perf/rollout_time` s | `perf/train_time` s | `perf/actor_train_time` s | `perf/step_time` s |
+|---|---|---|---|---|---|---|---|
+| 0 | 0.01438 | 7.91e-4 | 0.01564 / 8.41e-4 | 415.8 | 247.2 | 185.1 | 992.0 |
+| 1 | 0.01502 | 8.37e-4 | 0.01632 / 9.38e-4 | 384.8 | 218.0 | 167.7 | 682.5 |
+| 2 | 0.01486 | 8.48e-4 | 0.01554 / 8.63e-4 | 436.9 | 216.5 | 167.3 | 682.6 |
+
+Peak GPU memory (`gpu_mem_node*.csv`): 94598 MiB on node-a, 94804 MiB on node-b. Step times are not comparable with B200 (README: different SGLang setting and topology).
+
+Files: `H3/smoke-r0/` holds `train.log`, `h100_config.txt`, `gpu_mem_node{0,1}.csv`, `gpu_check_node{0,1}.txt`, `ray_gpus.txt`, `nccl_env_node{0,1}.txt`, `nvidia-smi-start-node{0,1}.txt`, `stacks/` (only `node*_none.txt`, no hang), `hang_stacks_node*.log` and `h3_smoke-r0.job.log` (the job log). Not sent: `dump/` (202 MB) and `ray_logs/`.
+
+**Stopped here, as round 4 asks:** H4–H8 are not run.
 
 ## Round 4 H2 probe b4: b3 + `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0` (2026-11-28 16:19–16:41Z)
 
