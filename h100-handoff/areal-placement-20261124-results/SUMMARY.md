@@ -4,6 +4,35 @@ Hardware: 2 nodes × 4 NVIDIA H100 (sm90), one Slurm allocation held by this acc
 
 **Result: the driver-node slowdown did not reproduce on H100.** Moving the actor onto the driver node changes `train_step` by 0.7% and the step time by 1.5%, which is inside the 5% acceptance band. None of the three changes in step 3 moves either number by more than 2.5%.
 
+## Conclusion (owner session, 2026-11-28)
+
+**The acceptance check passes, and the root cause was not found.**
+
+- **Acceptance.** The actor sharing the driver's node costs +0.7% in `train_step` (attempt 3: L1 8.218 s vs L2 8.163 s) and +1.3% with the original launch (R1: 8.321 s). Both are inside the 5% band. The `train_step` spread within a run is 0.11–0.20 s (sd of steps 1–3, recomputed from `stats.jsonl`). The ~1.4 s spread mentioned in the Sample size caveat is the step time. So a train difference of about 2% would be visible.
+- **Standard layout**, as used in attempt 3 and R1:
+  - every Ray head, worker and driver step gets the job's full CPUs (here 64, through `--cpus-per-task=64` at submit, either nested in one `-c 64` step or as top-level steps);
+  - a fresh Ray cluster per run;
+  - the driver started from the output directory, not the source tree;
+  - `CUDA_HOME` not exported;
+  - the actor/driver placement fixed, and recorded with a cpuset snapshot of both nodes.
+- **Ruled out:**
+
+  | Hypothesis | Evidence |
+  |---|---|
+  | Node hardware | the original node benchmarks (release NOTES: same GEMM, launch, H2D, all-reduce and CPU-loop numbers on all four original nodes) |
+  | Small per-step CPU set | `rootcause/sacct/`: in the original slow runs every Ray head, worker and driver step had AllocCPUS 64, the same as in the fast runs here. `rootcause/R1/`: under this `TaskPlugin=task/cgroup`, AllocCPUS 64 means a 64-CPU cpuset |
+  | Other jobs on the same nodes | `rootcause/cotenants.md`: no other job on the original nodes during the slow or the fast windows |
+  | Two CUDA runtimes | only attempt 2, through an exported `CUDA_HOME`; stock TE works otherwise |
+
+- **What the original data shows.** Both slow native runs (38.47 s and 15.20 s train) ran in the same job `<JOB_O1>`, with the actor on the same node, node-rh (`rootcause/sacct/README.md`). Among the original runs identified there, the actor never shared the driver's node on any other machine. Here, on two other nodes, it does with no effect. Driver placement as such is therefore not shown to matter. The effect is tied to those original runs. The release NOTES also report slow RL-Kernel vLLM graph capture with vLLM on the driver node in one r4 run (117 s, vs 19 s in r5 with the driver on a CPU node); that run's job was not identified.
+- **Not varied, so still open:**
+  - the date, and with it the state of the cluster and of the shared filesystem;
+  - the AReaL / RL-Kernel bundle at the time: the runs here use a bundle directory of the same name, but whether its contents changed since was not checked;
+  - the driver's working directory: the original `run_verify.sh` in the release does `cd "$RLK_ROOT"` (the RL-Kernel source tree), while the runs here start in the output directory;
+  - for the 38.47 s baseline only, a Ray cluster that had been up for 13.7 h and had already run S2 (`<JOB_O1>.100`, `.106`).
+
+  None of these can be tested on the current allocation without guessing. Measuring them needs the original nodes or a new occurrence of the slowdown. If it recurs, take the same cpuset/thread snapshots as in R1 while it is slow.
+
 ## Placement A/B and changes (attempt 3, `C/`, 2026-11-28 04:40–05:36Z)
 
 Means come from `runs/*/perf.json` → `native.means`. Step 0 is skipped (`skip=1`), so each mean covers steps 1–3.
