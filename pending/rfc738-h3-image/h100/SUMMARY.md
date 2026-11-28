@@ -96,7 +96,7 @@ T8 ran `b685c4991` (PDD head + one step), T9 ran `69e0e42c9` (ws1_full), each on
 
 ## T10 (2026-11-27)
 
-T10 ran `4cfa3cbfc` (ws1_full with the two SM90 fixes, `d3bc9fe41` contiguous head rows and `f4171b776` row-sliced `ffn_down`) on two idle H100s of a shared node (`a/env.txt`, `edit/env.txt`). It replaces T8 `run-edit`, the failed projection test and T9-edit. Bindings 30 row / 6 interim / 3 reference everywhere. `ext.txt`: `True h3-cuda-strict-v1 3.7.1`. Logs are included (redacted); a first upload of the results had a job-id rule that rewrote numbers inside the JSON, and the results branch restored them from the raw output (results commit `9991f16fa`), which is what is here.
+T10 ran `4cfa3cbfc` (ws1_full with the two SM90 fixes, `d3bc9fe41` contiguous head rows and `f4171b776` row-sliced `ffn_down`) on two idle H100s of a shared node (`a/env.txt`, `edit/env.txt`). It replaces T8 `run-edit`, the failed projection test and T9-edit. Bindings 30 row / 6 interim / 3 reference everywhere. `ext.txt`: `True h3-cuda-strict-v1 3.7.1`. Logs are included (redacted); a first upload of the results had a job-id rule that rewrote numbers inside the JSON, and the results branch restored them from the raw output (results commit `e896a34c0`), which is what is here.
 
 | Task | Exit | Headline |
 |---|---|---|
