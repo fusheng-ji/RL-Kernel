@@ -1,6 +1,6 @@
 # miles H2 H100 probe (JOB_X)
 
-Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included), b4 not started; round 1: 2026-11-27T19:32:36Z FAIL b,c,d
+Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); H3 next; round 1: 2026-11-27T19:32:36Z FAIL b,c,d
 
 - **a** (TP1 0.55): engine start failed, hybrid state cache negative; train rc=124; no perf 0.
 - **b** (TP1 0.80): engines OK; one perf 0; NCCL ALLTOALL watchdog timeout at seq 881; train rc=1; peaks ~94 GiB/GPU.
@@ -8,6 +8,42 @@ Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0
 - **b3** (round 3, TP1 0.80, same setting as b, with hang diagnostics): **FAIL, same hang as b.** Rollout done (`perf 0:`), no trainer ` - step 0: {` line, train rc=1. Details below.
 
 No other settings tried; no offload (README §H2). H2 failed, so H3–H7 not run (README: stop and report).
+
+## Round 4 H2 probe b4: b3 + `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0` (2026-11-28 16:19–16:41Z)
+
+**PASS.** train rc 0, the trainer's ` - step 0: {` line is present, no OOM, stage rc 0 (`H2/probe-b4/h2_b4_verdict.txt`).
+
+**Deviation from the recipe:** b4 is b3's arguments (TP1, `--sglang-mem-fraction-static 0.80`) plus one NCCL environment variable, `NCCL_P2P_PXN_LEVEL=0`, passed through `NCCL_EXTRA`. No code changed, in miles, SGLang or the handoff scripts (`h_mi` at `f931a2b3e`).
+
+Why this setting:
+- The H2n probe did not reproduce the hang: `V0_h2` passed as well.
+- V1 (`NCCL_RUNTIME_CONNECT=0`) was not used because its setting has no visible effect in the probe logs. There is no `set by environment` line, and its P2P connections are made at the first `all_to_all`, the same as in V0.
+- V2 removes the PXN relay for P2P only. The rings keep `PXN 1 GDR 1`.
+
+**NCCL checks**, done before reading any timing (all hold):
+- `train.log`: trainer ranks on both nodes log `NCCL_P2P_PXN_LEVEL set by environment to 0`. Counted by host name in the NCCL prefix; Ray merges identical lines into "repeated Nx across cluster", so the line count is lower than the rank count.
+- `nccl_env_node0.txt` and `nccl_env_node1.txt` both contain `NCCL_P2P_PXN_LEVEL=0`.
+- Trainer P2P lines (`Channel xx/1 ... via NET`): 10 shown after Ray's merging, none with the relayed `NET/IB/<n>(<m>)` form. Rings: `use ring PXN 1 GDR 1`. In b3, 4 of the 8 shown P2P lines used the relayed form.
+
+**Other checks:**
+- `gpu_check_node{0,1}.txt`: `nproc 64` on both nodes.
+- Only this job was on both nodes, and the job had no other step before the start (`extra/h2_b4-exclusive-check.txt`).
+- No hang: `stacks/` holds only `node{0,1}_none.txt`, and `fr/` is empty, so no dump was written.
+
+**Step 0** (from `train.log`):
+
+| | |
+|---|---|
+| `perf/rollout_time` | 423.6 s |
+| `perf/train_time` | 246.7 s |
+| `perf/actor_train_time` | 185.5 s |
+| `perf/step_time` | 932.8 s |
+| `train/train_rollout_logprob_abs_diff` | 0.0144 |
+| peak GPU memory (`gpu_mem_node*.csv`) | 94442 MiB on node-a, 91836 MiB on node-b |
+
+`h100.env` was written as `SG_TP=1 SG_MEM=0.80 NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0` (`extra/h100.env`). H3 runs next with the same `NCCL_EXTRA`, then the run stops.
+
+Files: `H2/probe-b4/` has the same set as b3 (`train.log`, `h100_config.txt`, verdict, `gpu_check`, `gpu_mem`, `nvidia-smi-start`, `stacks/`, `hang_stacks`, `ray_logs`, `ray_logs_node1`, scrape and SGLang metrics), plus `nccl_env_node{0,1}.txt` and `h2_memprobe-b4.log` (the launcher log).
 
 ## Round 4 H2n: NCCL P2P probe `r4` (2026-11-28 16:04–16:08Z)
 
