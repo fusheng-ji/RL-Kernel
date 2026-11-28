@@ -15,7 +15,7 @@ Hardware: 2 nodes × 4 NVIDIA H100 (95830 MiB, sm90), one Slurm allocation held 
 
 - **V3 and V4 ran although V2's verdict is FAIL.** The schedule's V2 gate was set by hand to "OK known: num-layers_4 OOM structural (94 GB)" on 2026-11-27 22:39Z, because the only failing V2 item is the 4-layer smoke OOM that the 1-GPU smoke cannot avoid on a 94 GB card. `V2-verdict.txt` itself says `FAIL` and is shipped unchanged.
 - **V4 ran before a valid V3.** The first V3 (`SUITE=core`, 2026-11-28 01:50–01:54Z) failed for a scheduling reason (below), and V4 (01:54–02:20Z) followed it in the same chain. V3 was then rerun from scratch as `SUITE=core-r2` (02:21–03:47Z), as the README says for a rerun. V4 used the same `cudnn` DSA backend that V3 then passed with in T0–T2.
-- **First V3 attempt used the wrong checkpoint** (`not-green-attempts/V3_attempt1_core_wrong_ckpt/`): the schedule exported a `CKPT` for another task and the handoff's `common.sh` keeps an inherited `CKPT`, so all four cases failed at HF config load within 40 s. Not a vime result. V4 was not affected (`drift.sbatch` sets `CKPT` per case).
+- **First V3 attempt used the wrong checkpoint** (`not-green-attempts/vime_V3_core_attempt1_wrong_ckpt/`: `V3.log`, `V3-summary.json`, and per case `train.log`, `node0.log`, `rc`). It was the launcher's fault: the schedule's `common.sh` exported `CKPT` for another task (the H3 weights), and the handoff's `common.sh` keeps an inherited `CKPT`. All four cases (T0-50, T1-50, T2-50, skip-T1-2) exited rc 1 within 40 s at HF config load with `OSError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '<SCRATCH>/h3ckpt/hf_full'`. This is not a vime result. **The fix was made before the failure was reported:** the schedule's `u_vime.sh` now pins `CKPT=$W/ckpt/v4-4l` for V3 and V4 (no vime file or setting changed), and V3 was rerun as `SUITE=core-r2` without waiting for a reply. V4 was not affected: `drift.sbatch` sets `CKPT` per case, and every checkpoint path in the V4 `node0.log` files is `<WORK>/vime/ckpt/v4-4l` (`--hf-checkpoint` included).
 - Resources: tasks ran as overlap steps in one 2-node allocation (not `sbatch --exclusive`); no other job shared the nodes. V0 used 32 CPUs instead of 48.
 
 ## Files
@@ -24,13 +24,13 @@ Hardware: 2 nodes × 4 NVIDIA H100 (95830 MiB, sm90), one Slurm allocation held 
 V0/  build.log (redacted), env-freeze-sm90.txt, base-image-freeze.txt, freeze-diff-vs-b200.txt, build-steps.log
 V1/  sha256-check.txt (the two `sha256sum -c` outputs of prep_ckpt.sh)
 V2/  every file of runs/smoke/
-V3/  summary.json, progress.txt, pins-*.txt, gpus-*.txt, preflight-snapshot.txt; per case train.log, node*.log, probe-rank*.jsonl, rc, nccl-NET.txt (grep "NET/" of the nccl logs)
+V3/  summary.json, V3-core-r2.log (launcher log), V3-core-r2-summary.json, progress.txt, pins-*.txt, gpus-*.txt, preflight-snapshot.txt; per case train.log, node*.log, probe-rank*.jsonl, rc, nccl-NET.txt (grep "NET/" of the nccl logs)
 V4/  same as V3
 not-green-attempts/
   V0_attempt1_unconstrained_pip/, V0_attempt1_gate_missing_outdir.txt   flash_attn.cute / cutlass import error, NGC index unreachable from the node
   V0_attempt2_home_mounted_as_root/                                    host home mounted as /root by --root (fixed with ENROOT_MOUNT_HOME=n)
   V2_attempt1_shared_gpu/                                              V2 on a card another step already held 13.9 GiB of (invalid run)
-  V3_attempt1_core_wrong_ckpt/                                         see Deviations
+  vime_V3_core_attempt1_wrong_ckpt/                                    see Deviations
 ```
 
 `*.pt` are not included. Job ids, node names, IPs, user and paths are redacted (`<JOB_1>`, `JOB_1` in file names, `node-a`/`node-b`, `<IP>`, `<WORK>`).
