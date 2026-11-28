@@ -375,19 +375,66 @@ They include `trainer.log`, every AReaL service log (`main.log`, `merged.log`,
 
 `verify run --native-rope-fusion` builds the native arm with Megatron
 `apply_rope_fusion=True`. All 8 ranks log the TE fused THD RoPE path on the first
-call. Follow-up runs then exposed a placement effect that biases every native
-number above.
+call. Follow-up runs then exposed a slowdown that biases every native number
+above.
+
+What the original runs showed:
 
 - In every earlier run, the native actor shared a node with the driver, the AReaL
-  controller and the Ray head. Any GPU role placed there ran slower, but the nodes
-  themselves are not to blame: GEMM throughput, kernel launch latency, H2D
-  bandwidth, TP4 all-reduce and a CPU loop measure the same on all four nodes. The
-  exact mechanism is still open.
-- When the actor ran alone on a node, native train time dropped from 38.47 to
-  8.16 s/step.
+  controller and the Ray head, and ran slower there. Native train time was 38.47
+  s/step there, against 8.16 s/step in a later run with the actor alone on a node.
+  The two runs were in different allocations on different nodes.
 - When RL-Kernel's vLLM shared the driver node, CUDA graph capture took 117 s
   and the server missed the 300 s health check. With the driver and a GPU-less Ray
   head on a separate CPU node, capture took 19 s and the run completed.
+- GEMM throughput, kernel launch latency, H2D bandwidth, TP4 all-reduce and a CPU
+  loop measure the same on all four original nodes.
+
+A follow-up on another pair of H100 nodes (2026-11-28) did not reproduce the effect:
+
+| Native sync, 4 steps (first skipped) | actor train (s/step) | vs actor on the other node |
+| --- | ---: | ---: |
+| actor on the other node | 8.163 | |
+| actor on the driver node | 8.218 | +0.7% |
+| actor on the driver node, launched exactly like the original runs | 8.321 | +1.9% |
+
+- Three changes on the driver-node layout moved actor train by at most 2.1%:
+  `srun --cpu-bind=none`, the driver confined to 32 CPUs, and 8 OMP threads for
+  the driver.
+- Per-step spread of actor train within a run is 0.11-0.20 s.
+
+Checked against the scheduler records of the original runs and ruled out:
+
+- **A small CPU set per Slurm step.** Every Ray head, worker and driver step of
+  the slow runs had 64 CPUs, the same as the fast runs.
+- **Other jobs on the same nodes.** No other job overlapped either slow run or the
+  two fast reference runs.
+- **Mixing CUDA runtimes.** A stray `CUDA_HOME` can make Transformer Engine load
+  `libcudart.so.13` next to torch cu129's `.so.12`, but that only happened in a
+  failed follow-up attempt.
+
+Both slow native runs (38.47 s unfused, 15.20 s fused RoPE) ran in the same
+allocation, with the actor on the same node. Among the original runs found in the
+scheduler records, the actor shared the driver's node on no other node. The
+slowdown therefore cannot be separated from that allocation, and driver placement
+as such is not shown to matter.
+
+**The root cause is still open.** These factors were neither varied nor compared
+with the follow-up:
+
+- the date, and the state of the cluster and the shared filesystem;
+- the contents of the environment bundle at the time;
+- the driver's working directory (the original launch script starts it in the
+  RL-Kernel source tree);
+- for the 38.47 s run only, a Ray cluster that had already been up for hours.
+
+**Layout used for the follow-up, and recommended for re-runs:**
+
+- every Ray head, worker and driver step gets the allocation's full CPUs;
+- a fresh Ray cluster per run;
+- the driver started from the output directory;
+- no `CUDA_HOME` export;
+- a fixed actor placement, recorded together with a cpuset snapshot of both nodes.
 
 Preliminary sync numbers (s/step). The native runs have 10 steps, with the actor
 alone on a node and vLLM still sharing the driver node. The RL-Kernel run has 5
@@ -407,11 +454,18 @@ trains about 1.3x slower than fused-RoPE native. The round 1 speedups vs native
 in the Summary do not hold.
 
 Next, all arms (native, native fused RoPE, RL-Kernel before and after round 1;
-sync, async and profiles) will be re-run in one layout, with the driver and Ray
-head on a CPU node. The tables and figures above will then be replaced.
+sync, async and profiles) will be re-run in one layout. The tables and figures
+above will then be replaced.
+
+- The layout above is enough. A CPU node for the driver is no longer needed.
+- Each re-run should start with an actor-on/actor-off pair. That pair shows whether
+  the nodes in use show the placement effect.
 
 Raw runs and a layout map: `areal-ropefusion-placement-run.tar.gz` in the
 [release](https://github.com/fusheng-ji/RL-Kernel/releases/tag/areal-perf-round1-logs).
+Follow-up runs, scheduler records and launch scripts:
+[`h100-handoff/areal-placement-20261124-results/`](https://github.com/fusheng-ji/RL-Kernel/tree/35bb575f87de2327d9e2ab0b2dc7afe4d8854c98/h100-handoff/areal-placement-20261124-results)
+(`SUMMARY.md`, `C/`, `rootcause/`).
 
 ## Caveats and next steps
 
