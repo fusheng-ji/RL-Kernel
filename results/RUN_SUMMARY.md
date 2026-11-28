@@ -1,3 +1,10 @@
+# Pipeline P3-flag: `pp8-s925` with NCCL_RUNTIME_CONNECT=0 (2026-11-28 16:14–16:17Z)
+
+This is the one row allowed after the pipeline stop above: P3 `pp8-s925` rerun with **exported NCCL_RUNTIME_CONNECT=0**, the agreed fix for the lazy NCCL P2P connect through PXN. The code checkout is `008ca510d` (`status-before.txt` and `status-after.txt` are empty). The command is the README's and is unchanged: `--pp 8 --tp 1 --size 925 --local-size 4`, 2 nodes × 4 GPUs, 2700 s cap. Before setting the flag, the script unset every `NCCL_*` / `TORCH_NCCL_*` variable it had inherited. No `NCCL_PXN_DISABLE`, `NCCL_DEBUG*` or `TORCH_NCCL_*` was set. The old code does not record the variable in `report.json`, so `nccl-env.txt` holds the `env | grep ^NCCL_` output, which is the single line `NCCL_RUNTIME_CONNECT=0`. `torch-nccl-env.txt` is empty. JOB_X had no other step during the run.
+
+- **Result: `pp8-s925 exit=0`, `all_bitwise` true, `pipeline_first_drift_forward` null, `pipeline_first_drift_backward` null** (`P3-flag/pp8-s925/report.json`). The same row without the flag hung in P3 with `exit=134`.
+- Files in `partial-results/pipeline/P3-flag/`: `pp8-s925.log`, `pp8-s925/report.json`, `rows.txt`, `nccl-env.txt`, `torch-nccl-env.txt`, `status-before.txt` / `status-after.txt`, `env.txt` (driver 580.173.02, torch 2.13.0+cu130), and `nvidia-smi-node-a.txt` / `nvidia-smi-node-b.txt`. The two `nvidia-smi` files were taken on each node from a step holding its 4 GPUs, before the row started.
+
 # Pipeline on H100: final state (2026-11-28)
 
 The pipeline is finished on H100 as of this push: no further rows will run here, P3 reruns included, until a new instruction says which rows and which NCCL settings to run.
