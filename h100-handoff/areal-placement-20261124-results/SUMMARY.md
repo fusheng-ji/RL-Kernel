@@ -8,7 +8,7 @@ Hardware: 2 nodes × 4 NVIDIA H100 (sm90), one Slurm allocation held by this acc
 
 **The acceptance check passes, and the root cause was not found.**
 
-- **Acceptance.** The actor sharing the driver's node costs +0.7% in `train_step` (attempt 3: L1 8.218 s vs L2 8.163 s) and +1.3% with the original launch (R1: 8.321 s). Both are inside the 5% band. The `train_step` spread within a run is 0.11–0.20 s (sd of steps 1–3, recomputed from `stats.jsonl`). The ~1.4 s spread mentioned in the Sample size caveat is the step time. So a train difference of about 2% would be visible.
+- **Acceptance.** The actor sharing the driver's node costs +0.7% in `train_step` (attempt 3: L1 8.218 s vs L2 8.163 s) and +1.9% with the original launch (R1 8.321 s vs L2 8.163 s; R1 is +1.3% vs L1, the same layout launched the other way). Both are inside the 5% band. The `train_step` spread within a run is 0.11–0.20 s (sd of steps 1–3, recomputed from `stats.jsonl`). The ~1.4 s spread mentioned in the Sample size caveat is the step time. So a train difference of about 2% would be visible.
 - **Standard layout**, as used in attempt 3 and R1:
   - every Ray head, worker and driver step gets the job's full CPUs (here 64, through `--cpus-per-task=64` at submit, either nested in one `-c 64` step or as top-level steps);
   - a fresh Ray cluster per run;
