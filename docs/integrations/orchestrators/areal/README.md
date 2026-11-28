@@ -117,10 +117,23 @@ Ray cluster first and export `RAY_ADDRESS`. If the first data-service worker on
 a remote node needs more than AReaL's fixed 30 s to start, set
 `RLK_AREAL_WORKERS_READY_TIMEOUT` (seconds); both arms get the same value.
 
-Placement matters for timing: a GPU role that shares a node with the driver, the
-AReaL controller and the Ray head ran up to ~4x slower in our runs. Prefer a Ray
-head with `--num-gpus=0` on a separate CPU node and run the driver there. To pin a
-role instead, start the chosen raylets with a custom resource
+For timing runs:
+
+- give every Ray head, worker and driver step the allocation's full CPUs;
+- start a fresh Ray cluster per run;
+- start the driver outside the RL-Kernel source tree;
+- record where each role ran.
+
+With this layout, an H100 follow-up put the actor on the same node as the driver,
+the AReaL controller and the Ray head. It trained within 2% of an actor on the
+other node. Earlier runs in one allocation had shown a slowdown of up to ~4x for a
+GPU role on the driver's node. That slowdown was not reproduced, and its cause is
+unknown. See the "Placement and native fused RoPE" section of
+`reports/experiments/areal-cuda-graph/README.md`.
+A CPU node for the driver and a GPU-less Ray head (`--num-gpus=0`) remain an option.
+
+Before comparing arms, run the actor once on the driver's node and once off it. To
+pin a role, start the chosen raylets with a custom resource
 (`ray start --resources='{"rlk_actor_node": 1}'`) and set
 `RLK_AREAL_RAY_ROLE_RESOURCES=actor=rlk_actor_node` (comma-separated
 `role=resource` pairs); every placement-group bundle of that role then also asks
