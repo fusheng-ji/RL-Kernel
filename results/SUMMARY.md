@@ -1,6 +1,6 @@
 # miles H2 H100 probe (JOB_X)
 
-Gate: FAIL b3 (round 3, 2026-11-28); round 1: 2026-11-27T19:32:36Z FAIL b,c,d
+Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included), b4 not started; round 1: 2026-11-27T19:32:36Z FAIL b,c,d
 
 - **a** (TP1 0.55): engine start failed, hybrid state cache negative; train rc=124; no perf 0.
 - **b** (TP1 0.80): engines OK; one perf 0; NCCL ALLTOALL watchdog timeout at seq 881; train rc=1; peaks ~94 GiB/GPU.
@@ -8,6 +8,31 @@ Gate: FAIL b3 (round 3, 2026-11-28); round 1: 2026-11-27T19:32:36Z FAIL b,c,d
 - **b3** (round 3, TP1 0.80, same setting as b, with hang diagnostics): **FAIL, same hang as b.** Rollout done (`perf 0:`), no trainer ` - step 0: {` line, train rc=1. Details below.
 
 No other settings tried; no offload (README §H2). H2 failed, so H3–H7 not run (README: stop and report).
+
+## Round 4 H2n: NCCL P2P probe `r4` (2026-11-28 16:04–16:08Z)
+
+Handoff checkout `h_mi` at `f931a2b3e`, checked against `git ls-remote` (`extra/h_mi-head-r4.txt`). In the run tree, the b3 outputs were moved to `not-green-attempts/round3/` unchanged; in this branch they stay under `H2/probe-b3/`, as committed. `run_nccl_probe.sbatch` ran with `TAG=r4` and a 50 min limit, as an overlap step in the same 2-node allocation. Before the start, `squeue -h -w` showed only this job on both nodes, and the job had no other step (`extra/h2n_nccl-r4-exclusive-check.txt`).
+
+`verdict.txt`:
+
+```
+V0_h2 node0 rc=0 seconds=16 extra=none last=[    4.2s] V0_h2 PASS
+V1_runtime_connect0 node0 rc=0 seconds=19 extra=NCCL_RUNTIME_CONNECT=0 last=[    4.3s] V1_runtime_connect0 PASS
+V2_p2p_pxn0 node0 rc=0 seconds=20 extra=NCCL_P2P_PXN_LEVEL=0 last=[    3.9s] V2_p2p_pxn0 PASS
+V3_cumem1 node0 rc=0 seconds=20 extra=NCCL_CUMEM_ENABLE=1 last=[    4.7s] V3_cumem1 PASS
+V4_pxn_disable1 node0 rc=0 seconds=19 extra=NCCL_PXN_DISABLE=1 last=[    4.0s] V4_pxn_disable1 PASS
+V0_h2 node1 rc=0 seconds=14 extra=none last=
+V1_runtime_connect0 node1 rc=0 seconds=14 extra=NCCL_RUNTIME_CONNECT=0 last=
+V2_p2p_pxn0 node1 rc=0 seconds=15 extra=NCCL_P2P_PXN_LEVEL=0 last=
+V3_cumem1 node1 rc=0 seconds=15 extra=NCCL_CUMEM_ENABLE=1 last=
+V4_pxn_disable1 node1 rc=0 seconds=14 extra=NCCL_PXN_DISABLE=1 last=
+```
+
+- Every variant passes on both nodes, with rc 0 in 14–20 s. `last=` is empty on node1 because only rank 0 prints the phases. **`V0_h2` passes too, so the probe did not reproduce the hang.** Following README step 2, the setting would then be V1 (`NCCL_RUNTIME_CONNECT=0`).
+- **`set by environment` lines (NCCL 2.30.7).** V0–V4 show `NCCL_CUMEM_ENABLE` and `NCCL_NVLS_ENABLE` (×4 per node). V2 shows `NCCL_P2P_PXN_LEVEL set by environment to 0`, V3 `NCCL_CUMEM_ENABLE … to 1`, and V4 `NCCL_PXN_DISABLE … to 1` (×4 per node each). **V1 has no `NCCL_RUNTIME_CONNECT set by environment` line on either node**, and no other line that mentions it, so the V1 logs do not show that the setting was applied. The V0 and V1 logs have the same connection lines: 64 `via NET` lines after the probe's `init ok` in both.
+- **b4 not started.** The README requires the chosen variable's `set by environment` line in the probe logs and in b4's `train.log`, and V1 cannot meet that with this NCCL. This is reported first; b4 waits for a decision.
+
+Files: `H2n/h2n_nccl-r4/` (`verdict.txt`, `verdict_node{0,1}.txt`, `gpu_check_node{0,1}.txt`, `<variant>/node{0,1}.log`, the `.go` / `.done1` marker files), `H2n/h2n_nccl-r4.sbatch.log` (the sbatch script's output).
 
 ## H2 probe b3 (round 3, 2026-11-28)
 
