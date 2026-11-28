@@ -1,6 +1,6 @@
 # H100 results: AReaL driver-node slowdown, placement A/B (handoff areal-placement-20261124)
 
-Hardware: 2 nodes × 4 NVIDIA H100 (sm90), one Slurm allocation held by this account only. Every run was an `srun --overlap` step inside that allocation. The Ray head and the driver ran on node-a, and a Ray worker ran on node-b. Run spec (`runs/*/spec.json`, the same for every row): Qwen3-8B, gsm8k, `mode=sync`, `--arms native --steps 4`, batch 32 × 4 samples, vLLM rollout TP4 on one node, Megatron train TP4 on the other node, stock Transformer Engine (no patch, `NVTE_FUSED_ATTN` not set). Times are UTC.
+Hardware: 2 nodes × 4 NVIDIA H100 (sm90), one Slurm allocation held by this account only. Every run was an `srun --overlap` step inside that allocation. The Ray head and the driver ran on node-a, and a Ray worker ran on node-b. Run spec (`runs/*/spec.json`, the same for every row): Qwen3-8B, gsm8k, `mode=sync`, `--arms native --steps 4`, batch 32 × 4 samples, vLLM rollout TP4 on one node, Megatron train TP4 on the other node, stock Transformer Engine (no patch, `NVTE_FUSED_ATTN` not set). Times in this file are UTC. Names and timestamps inside the run trees are local time, UTC+1: for example, `native-20261128-054230` is 04:42:30Z, and so are the times printed in the AReaL logs and in `train.log`.
 
 **Result: the driver-node slowdown did not reproduce on H100.** Moving the actor onto the driver node changes `train_step` by 0.7% and the step time by 1.5%, which is inside the 5% acceptance band. None of the three changes in step 3 moves either number by more than 2.5%.
 
@@ -17,10 +17,40 @@ Means come from `runs/*/perf.json` → `native.means`. Step 0 is skipped (`skip=
 | C3 `OMP/MKL/OPENBLAS_NUM_THREADS=8` on the driver | node-a | 0, 4 | 8.236 | 27.19 | 12.03 | 4.18 | 447 | 27.93, 26.55, 27.10 |
 | C4 driver and Ray head on a CPU node | — | not run | | | | | | |
 
-- **Actor node.** The layout pins the actor to the node that carries the custom Ray resource `rlk_actor_node`: the head for L1 and C1–C3, the worker for L2. The actor address in each `actor.log` confirms this. It is the node-a address in L1 and C1–C3 and the node-b address in L2 (addresses redacted).
+- **Actor node.** The layout pins the actor to the node that carries the custom Ray resource `rlk_actor_node`: the head for L1 and C1–C3, the worker for L2. Every IP in the published files is `<IP>`, so the logs' addresses cannot show this. The process ids can: the two nodes hand out pids in different ranges. On node-a, the Ray head's session directory carries the pid of its `ray start --head` process: `session_…_2771318` in L1 and `session_…_2790405` in L2. Those values, like the node-a placement snapshots (pids around 2.77M), lie in node-a's range. The vLLM rollout processes (`EngineCore`, `APIServer`, `Worker_TP*` in `trainer.log`) have pids of 1.78M in L1 and 1.79–1.81M in C1–C3, so they ran on the other node (node-b) and the actor on node-a. In L2 they have pids of about 2.80M, so they ran on node-a and the actor on node-b.
 - **Baseline for C1–C3.** C1–C3 use L1, the slower of the two layouts. While attempt 3 was running, the scheduler read a field that is not in `stats.jsonl` and fell back to L1 by default (`L-baseline-note.txt`). `L-baseline-verified.txt` checks the choice afterwards against `perf.json`: L1 is the slower layout, so the data picks the same layout.
 - **Exit codes.** `verify run` exited 0 in every run (`runs/verify-status.txt`). Following HANDOFF step 1, the gate checks `returncode` and the `stats.jsonl` row count instead (`runs/*/trust.txt`).
 - **Sample size.** There are only 3 steady-state steps per run, and the per-step spread within one run (about 1.4 s) is larger than the differences between runs. The data shows no effect above noise. It cannot rule out a small effect.
+
+## Root-cause test R1: L1 launched like the original runs (`rootcause/R1/`, 2026-11-28 16:41–16:54Z; first stats row 552 s after the driver started)
+
+**Question:** was the original slowdown caused by a small per-step CPU set? Only the launch changes; everything else is L1 of attempt 3.
+
+**Launch.** In attempt 3, the Ray head, the worker and the driver ran inside one `-c 64 --gres=none` step. In R1 they are three separate top-level steps, started from a plain login shell, not from a batch script or a step: `srun --jobid=<JOB_1> --overlap -w <node> --ntasks=1`, with no `-c`, `--cpus-per-task`, `--cpu-bind` or `--gres=none`. Each step has only a `-J` name, so that the end of the run cancels only these steps.
+- The Ray head runs on node-a with `RAY_NODE_RESOURCES='{"rlk_actor_node": 1}'`, the worker on node-b, and the driver on node-a.
+- Arguments are as in attempt 3 (`--arms native --steps 4`, sync, `--vllm-execution graph`; same model, data and bundle). No `CUDA_HOME`, cwd is the output directory, and the Ray cluster is fresh.
+- The launch script is `rootcause/scripts/areal_rc_r1.sh`, which uses `areal_run_verify.sh` (both redacted).
+- The launching shell had no `SLURM_*` variable before or after the unset (`launch-shell-slurm-env-{before,after}.txt` are empty).
+
+**Recorded:**
+
+| What | Value |
+|---|---|
+| Slurm (`slurm-config.txt`) | `TaskPlugin=task/cgroup`, `TaskPluginParam=(null type)`, `SelectTypeParameters=CR_CORE_MEMORY`, `ProctrackType=proctrack/cgroup` |
+| Job (`job-cpus-tres.txt`) | `NumCPUs=128 NumTasks=2 CPUs/Task=64`, `AllocTRES=cpu=128,mem=1450G,node=2,…,gres/gpu=8` |
+| Each step at start (`step-{head,worker,driver}.txt`) | `Cpus_allowed_list 0-15,24-39,48-63,72-87`, `Mems_allowed_list 0-1`, `nproc 64` on the head (node-a), the worker (node-b) and the driver (node-a) |
+| Snapshots (`snap/node-{a,b}.txt`) | 8 per node, 16:42–16:50Z, every 60 s from the driver start until `stats.jsonl` had 2 rows |
+
+Every tracked process on both nodes has `Cpus_allowed_list 0-15,24-39,48-63,72-87`, which is **64 CPUs**. That includes the 4 actor `rpc_server` processes (`--role actor`, node-a, `OMP_NUM_THREADS=8`), the vLLM side on node-b (`OMP_NUM_THREADS=32`), the raylets and the `ray::` workers. The 1-minute load average on node-a was 44.5 at the first snapshot, when 96 `ray::IDLE` workers were starting, and 0.9–5.9 after that. On node-b it was 0.6–5.3.
+
+**Result.** `run.json` returncode 0, `stats.jsonl` 4 rows (`trust.txt`); `verify run` exit 0 after 633 s.
+
+| | train_step (s) | step (s) | rollout (s) | recompute_logp (s) | startup (s) | step 1, 2, 3 (s) |
+|---|---|---|---|---|---|---|
+| R1 (top-level steps) | 8.321 | 27.43 | 12.22 | 4.17 | 469 | 28.31, 27.01, 26.98 |
+| attempt 3 L1 (one `-c 64` step) | 8.218 | 27.25 | 12.12 | 4.19 | 443 | 28.08, 27.01, 26.65 |
+
+The actor processes' `Cpus_allowed_list` has 64 CPUs, the same as in attempt 3. These are the data only; the conclusion is the owner session's. R2 was not run.
 
 ## HANDOFF checklist
 
