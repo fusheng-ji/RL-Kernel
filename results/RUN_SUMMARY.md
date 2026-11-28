@@ -1,3 +1,12 @@
+# Pipeline on H100: final state (2026-11-28)
+
+The pipeline is finished on H100 as of this push: no further rows will run here, P3 reruns included, until a new instruction says which rows and which NCCL settings to run.
+
+- **Results.** P3: 5 rows, with `pp4-tp2-s925` and `pp8-s925` at `exit=134` (hang at the first cross-node P2P). P3-r2 (`pp4-tp2-s925` with NCCL_DEBUG): `exit=134`. P3-r3 (`pp4-tp2-s925` with `NCCL_RUNTIME_CONNECT=0`): `exit=0`, `all_bitwise`. P4: all 5 rows `exit=0`; `g5-neg` has `pass false` and `inject_detected true`, as intended.
+- **`P4/nvidia-smi.txt`.** Like `P3/nvidia-smi.txt`, this file was captured inside the `--gres=none` driver step and reads "No devices were found". Use `P4/nvidia-smi-node-a.txt` and `P4/nvidia-smi-node-b.txt`, which were captured on each node with its GPUs.
+- **Flight recorder (deviation).** P3 and P3-r2 did not set `TORCH_NCCL_TRACE_BUFFER_SIZE`, so the watchdog's dump signal produced no `nccl_trace_rank_*` files and no FR dumps exist for the two hangs (`P3/fr/NOTE.md`). P3-r3 set the buffer, but it did not hang, so nothing was dumped (`P3-r3/fr/NOTE.md`).
+- **Redaction fix.** `scripts/redact_tree.py` missed addresses right after a `:`, such as NCCL's `OOB ibo8.8005:<address>` lines. The rule's lookbehind excluded `:` to protect timestamps. The rule now matches after `:`, but only when the network prefix is followed by `.<digits>`, so a timestamp such as `hh:mm:ss.mmm` is left alone. The script also keeps `\r` as it is now; before, it turned every `\r` into `\n`. Self-test on `P3`, `P3-r2` and `P3-r3` `pp4-tp2-s925.log`: all addresses replaced (8 in each of r2 and r3, none in P3), and every `hh:mm:ss.fff` timestamp kept (58, 122, 88). The `results/scripts/` copies are updated to the versions in use (redacted like the rest of the tree).
+
 # Partial run summary (schedule push after redact fix `2c49e44b`; JOB_X RUNNING, JOB_Y PENDING)
 
 ## vime V2 (structural OOM on H100)

@@ -43,10 +43,14 @@ if [ -d "$OUT" ]; then
     | while read -r f; do d="$ST/partial-results/verlomni/runs/${f#$OUT/verlomni/runs/}"; mkdir -p "$(dirname "$d")"; cp "$f" "$d"; done
 fi
 if [ -d "$S/stage_miles_h2_results" ]; then
-  mkdir -p "$ST/partial-results/miles-h2"
-  rsync -a --exclude 'ray_logs/' --exclude 'ray_logs_node1/' --exclude 'probe-*/ray_logs/' \
-    "$S/stage_miles_h2_results/" "$ST/partial-results/miles-h2/"
+  mkdir -p "$ST/partial-results/miles-h2/extra"
+  [ -f "$S/stage_miles_h2_results/SUMMARY.md" ] && cp "$S/stage_miles_h2_results/SUMMARY.md" "$ST/partial-results/miles-h2/"
+  [ -d "$S/stage_miles_h2_results/extra" ] && rsync -a "$S/stage_miles_h2_results/extra/" "$ST/partial-results/miles-h2/extra/"
 fi
+[ -f "$S/checks/round1-step-cpus.txt" ] && cp "$S/checks/round1-step-cpus.txt" "$ST/checks/"
+[ -f "$S/checks/p3-step-cpus.txt" ] && cp "$S/checks/p3-step-cpus.txt" "$ST/checks/"
+[ -f "$OUT/checks/p3-pp8-result.txt" ] && cp "$OUT/checks/p3-pp8-result.txt" "$ST/checks/" 2>/dev/null || true
+[ -f "$OUT/checks/miles-b3-cpuset.txt" ] && cp "$OUT/checks/miles-b3-cpuset.txt" "$ST/checks/" 2>/dev/null || true
 # Full vime freeze artifacts (re-copied each push; redaction must not break version pins in == fields)
 for vf in env-freeze-sm90.txt base-image-freeze.txt pip-list.txt; do
   [ -f "$S/vime/wheels-sm90/$vf" ] && cp "$S/vime/wheels-sm90/$vf" "$ST/partial-results/vime/" 2>/dev/null || true
@@ -115,7 +119,8 @@ fi
 
 : "${LEAK_GREP_I:?LEAK_GREP_I unset — source stage_push.local.sh}"
 LEAK_RE="$LEAK_GREP_I"
-if grep -rniE "$LEAK_RE" "$ST" >/tmp/stage_push_leak.txt 2>/dev/null; then
+grep -raE "$LEAK_RE" "$ST" >/tmp/stage_push_leak.txt 2>/dev/null || true
+if [ -s /tmp/stage_push_leak.txt ]; then
   echo "== LEAK: contents (must be empty) =="
   head -40 /tmp/stage_push_leak.txt
   exit 1

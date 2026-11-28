@@ -42,16 +42,16 @@ def build_rules():
         (r"0x[0-9a-f]{16}", "<GUID>"),
         (r"(?i)[0-9A-F]{8}:[0-9A-F]{2}:[0-9A-F]{2}\.[0-7]", "<PCI>"),
     ]
-    # Real networks from LEAK_NET_PREFIXES (two-octet prefixes, e.g. "<NET_A> <NET_B>"): an address with at least three
-    # octets starting with a prefix becomes <IP>, truncated ones too ('http://<IP>'); version strings such as
-    # 10.4.0.35 are left alone. Not after a digit, '.' or ':' (timestamps like 17:02:10.195), but after letters
-    # (ANSI colour codes: '\x1b[1m<IP>'). 127.0.0.1 and 0.0.0.0 never match.
-    # Without the variable fall back to every full 10.x.x.x quad.
+    # Real networks from LEAK_NET_PREFIXES (space-separated two-octet prefixes, set only in the local env file): a
+    # prefix followed by one or two more ".<digits>" becomes <IP>, so full and truncated addresses both match
+    # ("<prefix>.x.y", "<prefix>.x"). A prefix not followed by ".<digits>" is left alone: timestamps such as
+    # hh:mm:ss.mmm, where the prefix is followed by a space or the end of the field. Not after a digit or "." (part of a
+    # longer number); after ":" it does match ("ibo8.8005:<address>" in NCCL OOB lines) and after letters too (ANSI
+    # colour codes). 127.0.0.1 and 0.0.0.0 never match. Without the variable fall back to every full 10.x.x.x quad.
     nets = os.environ.get("LEAK_NET_PREFIXES", "").split()
     if nets:
         alt = "|".join(re.escape(n.strip(".")) for n in nets)
-        # also the two-octet stub left by truncated output ('--address=<IP>' at end of a ps line)
-        R.append((rf"(?<![\d.:])(?:{alt})(?:(?:\.\d{{1,3}}){{1,2}}(?![\d])|\.(?![\d]))", "<IP>"))
+        R.append((rf"(?<![\d.])(?:{alt})(?:\.\d{{1,3}}){{1,2}}(?!\d)", "<IP>"))
     else:
         R.append((r"\b10(?:\.\d{1,3}){3}\b", "<IP>"))
     R += [
@@ -104,8 +104,9 @@ def redact_text(s: str) -> str:
 
 
 def redact_file(path: str) -> None:
-    s = open(path, errors="replace").read()
-    open(path, "w").write(redact_text(s))
+    # newline="": keep \r and \r\n as they are (default text mode turned every \r into \n)
+    s = open(path, errors="replace", newline="").read()
+    open(path, "w", newline="").write(redact_text(s))
 
 
 def main():

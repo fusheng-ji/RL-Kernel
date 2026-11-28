@@ -7,7 +7,7 @@
 #        ALLOW_DELETE=1      also delete committed files that are missing from <src> (off by default).
 # <src> must be a redacted stage tree (stage_push.sh / redact_tree.py); never point it at raw $OUT.
 set -euo pipefail
-D=$(dirname "$0")
+D=$(cd "$(dirname "$0")" && pwd)   # absolute: the script cd's into the worktree below
 # shellcheck source=/dev/null
 [ -f "$D/stage_push.local.sh" ] && source "$D/stage_push.local.sh"
 BR=$1; WT=$2; DEST=$3; SRC=$4; MSG=$5
@@ -29,13 +29,13 @@ git -C "$WT" ls-files -- "$DEST" | sed "s#^$DEST/##" | while IFS= read -r rel; d
     # shellcheck disable=SC2053
     [[ "$rel" == $g ]] && keep=0 && break
   done
-  [ $keep = 1 ] && echo "/$rel"
+  if [ $keep = 1 ]; then echo "/$rel"; fi
 done > "$EXC"
 nkept=$(wc -l < "$EXC")
 # report committed files whose stage copy differs (kept as committed unless listed in REFRESH)
 while IFS= read -r rel; do
   rel=${rel#/}
-  [ -f "$SRC/$rel" ] && ! cmp -s "$SRC/$rel" "$WT/$DEST/$rel" && echo "kept committed (stage differs): $DEST/$rel"
+  if [ -f "$SRC/$rel" ] && ! cmp -s "$SRC/$rel" "$WT/$DEST/$rel"; then echo "kept committed (stage differs): $DEST/$rel"; fi
 done < "$EXC"
 del=""; [ "${ALLOW_DELETE:-0}" = 1 ] && del=--delete
 rsync -a $del --exclude-from="$EXC" "$SRC/" "$WT/$DEST/"

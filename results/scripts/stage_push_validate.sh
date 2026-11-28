@@ -34,6 +34,10 @@ while IFS= read -r -d '' f; do
   gzip -dc "$f" > "$GZ/${rel%.gz}" 2>/dev/null || { echo "BAD GZ: $rel"; exit 1; }
 done < <(find "$ROOT" -name '*.gz' -type f -print0 2>/dev/null)
 
+(cd "$ROOT" && find . -mindepth 1 | grep -aE "$LEAK_RE") >"$TMPD/names.txt" 2>/dev/null || true
+if [ -s "$TMPD/names.txt" ]; then
+  echo "== LEAK in file names ($LABEL) =="; head -20 "$TMPD/names.txt"; exit 1
+fi
 grep -raE "$LEAK_RE" "$ROOT" "$GZ" >"$TMPD/leak.txt" 2>/dev/null || true
 if [ -s "$TMPD/leak.txt" ]; then
   echo "== LEAK contents ($LABEL) =="; sed "s#$TMPD/##" "$TMPD/leak.txt" | head -30 | cut -c1-300; exit 1
