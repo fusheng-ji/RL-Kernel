@@ -1,6 +1,6 @@
 # miles H2 H100 probe (JOB_X)
 
-Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); **H4 SGLang PASS** (21:52Z); **H5a PASS** (23:46Z, steps 1-9 mean 612.9 s); round 1: 2026-11-27T19:32:36Z FAIL b,c,d
+Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); **H4 SGLang PASS** (21:52Z); **H5a PASS** (23:46Z, steps 1-9 mean 612.9 s); **H5b PASS** (01:41Z, 617.4 s); H8 and H6 after the maintenance; round 1: 2026-11-27T19:32:36Z FAIL b,c,d
 
 - **a** (TP1 0.55): engine start failed, hybrid state cache negative; train rc=124; no perf 0.
 - **b** (TP1 0.80): engines OK; one perf 0; NCCL ALLTOALL watchdog timeout at seq 881; train rc=1; peaks ~94 GiB/GPU.
@@ -9,11 +9,29 @@ Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0
 
 No other settings tried; no offload (README §H2). H2 failed, so H3–H7 not run (README: stop and report).
 
+## Round 4 H5b, 10 steps, `TAG=b` (2026-11-28 23:47 – 2026-11-29 01:41Z)
+
+**PASS:** `train rc=0`, the trainer lines ` - step 0: {` to ` - step 9: {` are all there, and there is no OOM. The run used `h100.env` and `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, and the exclusivity check passed (`extra/h5b-exclusive-check.txt`).
+
+`perf/step_time` per step, in s: 891.8 (step 0), 664.7, 669.7, 564.1, 682.0, 663.5, 521.4, 660.4, 530.4, 600.4. **The mean over steps 1–9 is 617.4 s.**
+
+Means over steps 1–9, in s: rollout 371.3, train 213.7, actor train 165.2, update weights 15.1.
+
+Per step:
+- `train_rollout_logprob_abs_diff` 0.0132–0.0156;
+- `rollout/raw_reward` 0.43–0.69.
+
+Peak GPU memory: 95272 MiB on node-a and 95104 MiB on node-b.
+
+**Noise line (H5a vs H5b, steps 1–9):** 612.9 vs 617.4 s, a difference of 4.5 s (0.7 %). B200: 219.8 / 223.2 s.
+
+**H6 estimate (README: 100 × the H5 mean step time + 4 exports):** 100 × 615.2 s = 17.1 h, plus 4 exports (about 2 min each on B200), is about 17.2 h. With the reviewer's rule (H5 mean × 100 + 1 h) it is 18.1 h, below 24 h, so H6 gets `--time=24:00:00` in its own allocation. H6 does not fit before the cluster maintenance (2026-11-30 06:30 local to 2026-12-02 17:00), so it runs after it.
+
 ## Round 4 H5a, 10 steps, `TAG=a` (2026-11-28 21:52–23:46Z)
 
 **PASS:** `train rc=0`, the trainer lines ` - step 0: {` to ` - step 9: {` are all there, and there is no OOM. The run used `h100.env` and `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0` (both `nccl_env_node*.txt`), and the exclusivity check passed before the start (`extra/h5a-exclusive-check.txt`).
 
-`perf/step_time` per step, in s: 926.4 (step 0, warm-up), 626.8, 676.1, 571.2, 660.3, 663.4, 521.8, 610.3, 566.3, 620.1. **The mean over steps 1–9 is 612.9 s.**
+`perf/step_time` per step, in s: 926.4 (step 0, warm-up), 626.8, 676.1, 571.2, 660.3, 663.4, 521.8, 610.3, 566.3, 620.1. **The mean over steps 1–9 is 612.9 s.** The step times span 522–676 s, a spread of about ±8 % (standard deviation 7.9 % of the mean; B200: 1.5 %). Most of it comes from the rollout, whose time follows the response length and its long tail: for example, step 6 has 2725 tokens and a 287 s rollout, and step 4 has 3179 tokens and 412 s. The noise line is still the difference of the H5a and H5b means.
 
 Means over steps 1–9, in s: `perf/rollout_time` 364.7, `perf/train_time` 213.2, `perf/actor_train_time` 164.9, `perf/update_weights_time` 17.9.
 
@@ -36,7 +54,7 @@ Reported, not gated; the B200 values are `consistency` in `reference/b200-summar
 | prefill repeat, solo (bit mismatch / tokens) | 0 / 89007 | 0 / 89007 | 0 |
 | prefill solo vs 16 concurrent | 0 / 89007 | 0 / 89007 | default 138 / 89781, deterministic 0 |
 | greedy repeat, solo | 16 / 16 same | 16 / 16 same | 16 / 16 |
-| greedy solo vs 8 concurrent (same prompts, mean token match) | 4 / 16, 0.679 | 3 / 16, 0.550 | — |
+| greedy solo vs 8 concurrent (same prompts, mean token match; reported only, 16 prompts are too few to compare) | 4 / 16, 0.679 | 3 / 16, 0.550 | default 3 / 16, 0.491; deterministic 6 / 16, 0.775 |
 | decode (rollout) vs prefill (solo) | 80937 / 89007 differ, mean abs 0.01435, max 1.339 | 80923 / 89007, mean abs 0.01435, max 1.339 | ne 81292, mean abs 0.0149 |
 
 Files: `H4/sglang-r0/` holds the two JSONs, `server_default.log`, `server_det.log`, `gpu_check_node0.txt`, `gpu_mem_node0.csv` and the job log. The two `sglang_*_scores.pt` files (about 1.9 MB each) are kept on the cluster.
