@@ -54,7 +54,9 @@ breakdown. The native arm of a synchronous comparison runs stock AReaL, unless
 `verify run --native-observe` is given, which switches it to observe as well.
 `verify run --native-rope-fusion` turns on Megatron ``apply_rope_fusion`` for the
 native arm via the RL-Kernel worker (TransformerConfig patch only; AReaL
-unchanged). It cannot be combined with the RL-Kernel strict arm.
+unchanged). It cannot be combined with the RL-Kernel strict arm. Stock Megatron
+runs RoPE unfused on packed THD inputs; on Qwen3-8B with TP4, fusion cuts native
+actor train time to 0.66x. Compare the RL-Kernel arm against the fused native arm.
 
 ## Supported scope
 
@@ -124,12 +126,12 @@ For timing runs:
 - start the driver outside the RL-Kernel source tree;
 - record where each role ran.
 
-With this layout, an H100 follow-up put the actor on the same node as the driver,
-the AReaL controller and the Ray head. It trained within 2% of an actor on the
-other node. Earlier runs in one allocation had shown a slowdown of up to ~4x for a
-GPU role on the driver's node. That slowdown was not reproduced, and its cause is
-unknown. See the "Placement and native fused RoPE" section of
-`reports/experiments/areal-cuda-graph/README.md`.
+With this layout, two H100 follow-ups put the actor on the same node as the
+driver, the AReaL controller and the Ray head. It trained within 2% of an actor on
+the other node (+0.7% and +1.1%). Earlier runs in one allocation had shown a
+slowdown of up to ~4x for a GPU role on the driver's node. That slowdown was not
+reproduced, and its cause is unknown. See the "Measurement" and "Placement"
+sections of `reports/experiments/areal-cuda-graph/README.md`.
 A CPU node for the driver and a GPU-less Ray head (`--num-gpus=0`) remain an option.
 
 Before comparing arms, run the actor once on the driver's node and once off it. To

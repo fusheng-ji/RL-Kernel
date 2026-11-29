@@ -1,6 +1,6 @@
 {
-  "description": "AReaL x RL-Kernel on Qwen3-8B / GSM8K, 2 nodes x 4 H100 (Megatron TP4 actor on one node, vLLM TP4 rollout on the other). Times are steady-state means with the first step skipped.",
-  "placement_caveat": "In baseline_run and round1_run the actor shared a node with the driver, AReaL controller and Ray head, in one allocation where that inflated its time about 4.7x vs an actor alone on a node in another allocation; native also ran without RoPE fusion. Native-vs-RL-Kernel speedups here are superseded by placement_rerun_preliminary and are being re-measured. An H100 follow-up on other nodes did not reproduce the slowdown (actor on vs off the driver node: +0.7% train, +1.9% with the original launch); small per-step CPU sets and co-tenant jobs are ruled out, and the cause is open. See the report's Placement section.",
+  "description": "AReaL x RL-Kernel on Qwen3-8B / GSM8K, 2 nodes x 4 H100 (Megatron TP4 actor on one node, vLLM TP4 rollout on the other). Times are steady-state means with the first step skipped. rerun_20261129 is the timing reference: all arms (native, native with fused RoPE, RL-Kernel before and after round 1) in one layout and one allocation.",
+  "placement_caveat": "Timing in baseline_run, round1_run and placement_rerun_preliminary is superseded by rerun_20261129. In baseline_run and round1_run the actor shared a node with the driver in one allocation where that inflated its time about 4.7x, and native ran without RoPE fusion. The joint re-run did not reproduce the effect (actor on vs off the driver node: +1.1% train); the cause of the original slowdown is open. Consistency results of all runs are unaffected.",
   "baseline_run": {
     "S2-smoke-graph/rlkernel": {
       "mode": "sync",
@@ -352,5 +352,739 @@
         16.38
       ]
     }
+  },
+  "rerun_20261129": {
+    "note": "One allocation, 2 x 4 H100. Every run is one arm on a fresh Ray cluster; actor on the driver node, vLLM on the other; every Slurm step with the node's full CPUs. Each run's check.json gates placement, the RL-Kernel tree each process imports, fused-RoPE evidence on all 4 actor ranks, and RL-Kernel consistency; all 16 runs TRUSTED. Native runs without --native-observe measure no mismatch count (null). Profile runs (P*) are 4 steps with actor version 3 profiled on rank 0; their timings include profiler overhead and are not used for timing.",
+    "runs": {
+      "A1-pair-actor-head": {
+        "label": "native, actor on driver node (4 steps)",
+        "arm": "native",
+        "mode": "sync",
+        "native_rope_fusion": false,
+        "native_observe": false,
+        "rlkernel_tree": null,
+        "actor_node": "driver node",
+        "steps": 4,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 12.42,
+          "recompute_logp": 4.163,
+          "train_step": 8.259,
+          "update_weights": 1.94,
+          "step_seconds": 27.625
+        },
+        "rollout_tokens_per_gpu_s": 2606.5,
+        "startup_s": 440.8,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 7.0,
+        "consistency": {
+          "verdict": "REPORT_ONLY",
+          "compared_tokens": 516866,
+          "mismatching_tokens": null,
+          "same_version_tokens": null,
+          "same_version_mismatching_tokens": null,
+          "max_abs_diff": 1.0739
+        },
+        "check": "TRUSTED"
+      },
+      "A2-pair-actor-worker": {
+        "label": "native, actor off driver node (4 steps)",
+        "arm": "native",
+        "mode": "sync",
+        "native_rope_fusion": false,
+        "native_observe": false,
+        "rlkernel_tree": null,
+        "actor_node": "other node",
+        "steps": 4,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 11.969,
+          "recompute_logp": 4.125,
+          "train_step": 8.172,
+          "update_weights": 1.892,
+          "step_seconds": 26.991
+        },
+        "rollout_tokens_per_gpu_s": 2703.3,
+        "startup_s": 462.3,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 7.0,
+        "consistency": {
+          "verdict": "REPORT_ONLY",
+          "compared_tokens": 517613,
+          "mismatching_tokens": null,
+          "same_version_tokens": null,
+          "same_version_mismatching_tokens": null,
+          "max_abs_diff": 1.0148
+        },
+        "check": "TRUSTED"
+      },
+      "S1-sync-native": {
+        "label": "native",
+        "arm": "native",
+        "mode": "sync",
+        "native_rope_fusion": false,
+        "native_observe": true,
+        "rlkernel_tree": null,
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 11.762,
+          "recompute_logp": 4.202,
+          "train_step": 8.236,
+          "update_weights": 1.923,
+          "step_seconds": 26.986
+        },
+        "rollout_tokens_per_gpu_s": 2681.6,
+        "startup_s": 439.2,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 7.0,
+        "consistency": {
+          "verdict": "REPORT_ONLY",
+          "compared_tokens": 1265340,
+          "mismatching_tokens": 787694,
+          "same_version_tokens": 1265340,
+          "same_version_mismatching_tokens": 787694,
+          "max_abs_diff": 1.4302
+        },
+        "check": "TRUSTED"
+      },
+      "S1b-sync-native-repeat": {
+        "label": "native (repeat)",
+        "arm": "native",
+        "mode": "sync",
+        "native_rope_fusion": false,
+        "native_observe": true,
+        "rlkernel_tree": null,
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 11.749,
+          "recompute_logp": 4.128,
+          "train_step": 8.321,
+          "update_weights": 1.92,
+          "step_seconds": 26.953
+        },
+        "rollout_tokens_per_gpu_s": 2721.1,
+        "startup_s": 436.0,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 8.0,
+        "consistency": {
+          "verdict": "REPORT_ONLY",
+          "compared_tokens": 1279412,
+          "mismatching_tokens": 807650,
+          "same_version_tokens": 1279412,
+          "same_version_mismatching_tokens": 807650,
+          "max_abs_diff": 1.3125
+        },
+        "check": "TRUSTED"
+      },
+      "S2-sync-native-fused": {
+        "label": "native, fused RoPE",
+        "arm": "native",
+        "mode": "sync",
+        "native_rope_fusion": true,
+        "native_observe": true,
+        "rlkernel_tree": null,
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 11.546,
+          "recompute_logp": 2.262,
+          "train_step": 5.406,
+          "update_weights": 1.914,
+          "step_seconds": 21.976
+        },
+        "rollout_tokens_per_gpu_s": 2758.0,
+        "startup_s": 433.1,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 7.0,
+        "consistency": {
+          "verdict": "REPORT_ONLY",
+          "compared_tokens": 1274889,
+          "mismatching_tokens": 806236,
+          "same_version_tokens": 1274889,
+          "same_version_mismatching_tokens": 806236,
+          "max_abs_diff": 1.411
+        },
+        "check": "TRUSTED"
+      },
+      "S2b-sync-native-fused-repeat": {
+        "label": "native, fused RoPE (repeat)",
+        "arm": "native",
+        "mode": "sync",
+        "native_rope_fusion": true,
+        "native_observe": true,
+        "rlkernel_tree": null,
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 11.666,
+          "recompute_logp": 2.248,
+          "train_step": 5.353,
+          "update_weights": 1.916,
+          "step_seconds": 22.034
+        },
+        "rollout_tokens_per_gpu_s": 2729.9,
+        "startup_s": 433.9,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 7.0,
+        "consistency": {
+          "verdict": "REPORT_ONLY",
+          "compared_tokens": 1274794,
+          "mismatching_tokens": 829609,
+          "same_version_tokens": 1274794,
+          "same_version_mismatching_tokens": 829609,
+          "max_abs_diff": 1.52
+        },
+        "check": "TRUSTED"
+      },
+      "S4-sync-rlk-before": {
+        "label": "RL-Kernel before round 1",
+        "arm": "rlkernel",
+        "mode": "sync",
+        "native_rope_fusion": false,
+        "native_observe": false,
+        "rlkernel_tree": "before",
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 14.578,
+          "recompute_logp": 5.902,
+          "train_step": 11.782,
+          "update_weights": 1.927,
+          "step_seconds": 35.051
+        },
+        "rollout_tokens_per_gpu_s": 2168.5,
+        "startup_s": 492.1,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 25.0,
+        "consistency": {
+          "verdict": "PASS",
+          "compared_tokens": 1265600,
+          "mismatching_tokens": 0,
+          "same_version_tokens": 1265600,
+          "same_version_mismatching_tokens": 0,
+          "max_abs_diff": 0
+        },
+        "check": "TRUSTED"
+      },
+      "S3-sync-rlk-round1": {
+        "label": "RL-Kernel round 1",
+        "arm": "rlkernel",
+        "mode": "sync",
+        "native_rope_fusion": false,
+        "native_observe": false,
+        "rlkernel_tree": "round1",
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 13.682,
+          "recompute_logp": 2.833,
+          "train_step": 6.853,
+          "update_weights": 1.936,
+          "step_seconds": 26.161
+        },
+        "rollout_tokens_per_gpu_s": 2297.3,
+        "startup_s": 480.4,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 19.0,
+        "consistency": {
+          "verdict": "PASS",
+          "compared_tokens": 1260212,
+          "mismatching_tokens": 0,
+          "same_version_tokens": 1260212,
+          "same_version_mismatching_tokens": 0,
+          "max_abs_diff": 0
+        },
+        "check": "TRUSTED"
+      },
+      "Y4-async-native": {
+        "label": "native",
+        "arm": "native",
+        "mode": "async",
+        "native_rope_fusion": false,
+        "native_observe": false,
+        "rlkernel_tree": null,
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 1.527,
+          "recompute_logp": 4.364,
+          "train_step": 8.247,
+          "update_weights": 1.975,
+          "step_seconds": 16.969
+        },
+        "rollout_tokens_per_gpu_s": null,
+        "startup_s": 437.9,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 8.0,
+        "consistency": {
+          "verdict": "REPORT_ONLY",
+          "compared_tokens": 1270345,
+          "mismatching_tokens": 783353,
+          "same_version_tokens": 199010,
+          "same_version_mismatching_tokens": 127885,
+          "max_abs_diff": 1.9624
+        },
+        "check": "TRUSTED"
+      },
+      "Y3-async-native-fused": {
+        "label": "native, fused RoPE",
+        "arm": "native",
+        "mode": "async",
+        "native_rope_fusion": true,
+        "native_observe": false,
+        "rlkernel_tree": null,
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 4.508,
+          "recompute_logp": 2.376,
+          "train_step": 5.378,
+          "update_weights": 3.378,
+          "step_seconds": 16.52
+        },
+        "rollout_tokens_per_gpu_s": null,
+        "startup_s": 432.0,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 7.0,
+        "consistency": {
+          "verdict": "REPORT_ONLY",
+          "compared_tokens": 1279466,
+          "mismatching_tokens": 806533,
+          "same_version_tokens": 482419,
+          "same_version_mismatching_tokens": 304930,
+          "max_abs_diff": 1.1215
+        },
+        "check": "TRUSTED"
+      },
+      "Y1-async-rlk-before": {
+        "label": "RL-Kernel before round 1",
+        "arm": "rlkernel",
+        "mode": "async",
+        "native_rope_fusion": false,
+        "native_observe": false,
+        "rlkernel_tree": "before",
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 0.004,
+          "recompute_logp": 5.999,
+          "train_step": 11.765,
+          "update_weights": 1.938,
+          "step_seconds": 20.583
+        },
+        "rollout_tokens_per_gpu_s": null,
+        "startup_s": 496.4,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 24.0,
+        "consistency": {
+          "verdict": "PASS",
+          "compared_tokens": 1269944,
+          "mismatching_tokens": 499765,
+          "same_version_tokens": 128748,
+          "same_version_mismatching_tokens": 0,
+          "max_abs_diff": 1.6566
+        },
+        "check": "TRUSTED"
+      },
+      "Y2-async-rlk-round1": {
+        "label": "RL-Kernel round 1",
+        "arm": "rlkernel",
+        "mode": "async",
+        "native_rope_fusion": false,
+        "native_observe": false,
+        "rlkernel_tree": "round1",
+        "actor_node": "driver node",
+        "steps": 10,
+        "skipped_steps": 1,
+        "steady_state_means_s": {
+          "rollout": 7.211,
+          "recompute_logp": 2.975,
+          "train_step": 6.913,
+          "update_weights": 2.851,
+          "step_seconds": 20.897
+        },
+        "rollout_tokens_per_gpu_s": null,
+        "startup_s": 455.7,
+        "vllm_cudagraph_mode": "FULL_DECODE_ONLY",
+        "vllm_capture_s": 19.0,
+        "consistency": {
+          "verdict": "PASS",
+          "compared_tokens": 1280473,
+          "mismatching_tokens": 320633,
+          "same_version_tokens": 528199,
+          "same_version_mismatching_tokens": 0,
+          "max_abs_diff": 0.9657
+        },
+        "check": "TRUSTED"
+      }
+    },
+    "comparisons": {
+      "sync: round 1 vs before": {
+        "baseline": "S4-sync-rlk-before",
+        "candidate": "S3-sync-rlk-round1",
+        "rollout": {
+          "ratio": 0.939,
+          "ci95": [0.925, 0.951]
+        },
+        "recompute_logp": {
+          "ratio": 0.48,
+          "ci95": [0.465, 0.495]
+        },
+        "train_step": {
+          "ratio": 0.582,
+          "ci95": [0.567, 0.595]
+        },
+        "update_weights": {
+          "ratio": 1.005,
+          "ci95": [1.0, 1.01]
+        },
+        "step_seconds": {
+          "ratio": 0.746,
+          "ci95": [0.736, 0.757]
+        }
+      },
+      "sync: round 1 vs native": {
+        "baseline": "S1-sync-native",
+        "candidate": "S3-sync-rlk-round1",
+        "rollout": {
+          "ratio": 1.163,
+          "ci95": [1.134, 1.187]
+        },
+        "recompute_logp": {
+          "ratio": 0.674,
+          "ci95": [0.665, 0.682]
+        },
+        "train_step": {
+          "ratio": 0.832,
+          "ci95": [0.821, 0.842]
+        },
+        "update_weights": {
+          "ratio": 1.007,
+          "ci95": [1.0, 1.012]
+        },
+        "step_seconds": {
+          "ratio": 0.969,
+          "ci95": [0.954, 0.983]
+        }
+      },
+      "sync: round 1 vs native, fused RoPE": {
+        "baseline": "S2-sync-native-fused",
+        "candidate": "S3-sync-rlk-round1",
+        "rollout": {
+          "ratio": 1.185,
+          "ci95": [1.142, 1.229]
+        },
+        "recompute_logp": {
+          "ratio": 1.252,
+          "ci95": [1.236, 1.268]
+        },
+        "train_step": {
+          "ratio": 1.268,
+          "ci95": [1.253, 1.281]
+        },
+        "update_weights": {
+          "ratio": 1.011,
+          "ci95": [1.008, 1.015]
+        },
+        "step_seconds": {
+          "ratio": 1.19,
+          "ci95": [1.167, 1.215]
+        }
+      },
+      "sync: native fused RoPE vs native": {
+        "baseline": "S1-sync-native",
+        "candidate": "S2-sync-native-fused",
+        "rollout": {
+          "ratio": 0.982,
+          "ci95": [0.961, 1.004]
+        },
+        "recompute_logp": {
+          "ratio": 0.538,
+          "ci95": [0.533, 0.543]
+        },
+        "train_step": {
+          "ratio": 0.656,
+          "ci95": [0.651, 0.661]
+        },
+        "update_weights": {
+          "ratio": 0.996,
+          "ci95": [0.99, 1.001]
+        },
+        "step_seconds": {
+          "ratio": 0.814,
+          "ci95": [0.805, 0.824]
+        }
+      },
+      "sync: native repeat": {
+        "baseline": "S1-sync-native",
+        "candidate": "S1b-sync-native-repeat",
+        "rollout": {
+          "ratio": 0.999,
+          "ci95": [0.98, 1.021]
+        },
+        "recompute_logp": {
+          "ratio": 0.983,
+          "ci95": [0.972, 0.991]
+        },
+        "train_step": {
+          "ratio": 1.01,
+          "ci95": [0.989, 1.048]
+        },
+        "update_weights": {
+          "ratio": 0.998,
+          "ci95": [0.989, 1.008]
+        },
+        "step_seconds": {
+          "ratio": 0.999,
+          "ci95": [0.986, 1.016]
+        }
+      },
+      "sync: native fused RoPE repeat": {
+        "baseline": "S2-sync-native-fused",
+        "candidate": "S2b-sync-native-fused-repeat",
+        "rollout": {
+          "ratio": 1.01,
+          "ci95": [0.982, 1.038]
+        },
+        "recompute_logp": {
+          "ratio": 0.994,
+          "ci95": [0.988, 1.0]
+        },
+        "train_step": {
+          "ratio": 0.99,
+          "ci95": [0.986, 0.995]
+        },
+        "update_weights": {
+          "ratio": 1.001,
+          "ci95": [0.996, 1.006]
+        },
+        "step_seconds": {
+          "ratio": 1.003,
+          "ci95": [0.988, 1.017]
+        }
+      },
+      "placement pair: actor on vs off the driver node": {
+        "baseline": "A2-pair-actor-worker",
+        "candidate": "A1-pair-actor-head",
+        "rollout": {
+          "ratio": 1.038,
+          "ci95": [0.973, 1.137]
+        },
+        "recompute_logp": {
+          "ratio": 1.009,
+          "ci95": [0.996, 1.016]
+        },
+        "train_step": {
+          "ratio": 1.011,
+          "ci95": [1.005, 1.014]
+        },
+        "update_weights": {
+          "ratio": 1.025,
+          "ci95": [1.011, 1.033]
+        },
+        "step_seconds": {
+          "ratio": 1.024,
+          "ci95": [0.994, 1.065]
+        }
+      },
+      "async: round 1 vs before": {
+        "baseline": "Y1-async-rlk-before",
+        "candidate": "Y2-async-rlk-round1",
+        "rollout": {
+          "ratio": 1822.766,
+          "ci95": [448.177, 3321.855]
+        },
+        "recompute_logp": {
+          "ratio": 0.496,
+          "ci95": [0.478, 0.52]
+        },
+        "train_step": {
+          "ratio": 0.588,
+          "ci95": [0.581, 0.595]
+        },
+        "update_weights": {
+          "ratio": 1.471,
+          "ci95": [1.117, 1.9]
+        },
+        "step_seconds": {
+          "ratio": 1.015,
+          "ci95": [0.792, 1.252]
+        }
+      },
+      "async: round 1 vs native": {
+        "baseline": "Y4-async-native",
+        "candidate": "Y2-async-rlk-round1",
+        "rollout": {
+          "ratio": 4.722,
+          "ci95": [2.09, 1852.775]
+        },
+        "recompute_logp": {
+          "ratio": 0.682,
+          "ci95": [0.66, 0.708]
+        },
+        "train_step": {
+          "ratio": 0.838,
+          "ci95": [0.831, 0.845]
+        },
+        "update_weights": {
+          "ratio": 1.444,
+          "ci95": [1.126, 1.814]
+        },
+        "step_seconds": {
+          "ratio": 1.231,
+          "ci95": [1.018, 1.478]
+        }
+      },
+      "async: round 1 vs native, fused RoPE": {
+        "baseline": "Y3-async-native-fused",
+        "candidate": "Y2-async-rlk-round1",
+        "rollout": {
+          "ratio": 1.6,
+          "ci95": [1.562, 1.641]
+        },
+        "recompute_logp": {
+          "ratio": 1.252,
+          "ci95": [1.231, 1.279]
+        },
+        "train_step": {
+          "ratio": 1.285,
+          "ci95": [1.277, 1.294]
+        },
+        "update_weights": {
+          "ratio": 0.844,
+          "ci95": [0.669, 1.005]
+        },
+        "step_seconds": {
+          "ratio": 1.265,
+          "ci95": [1.14, 1.359]
+        }
+      },
+      "async: native fused RoPE vs native": {
+        "baseline": "Y4-async-native",
+        "candidate": "Y3-async-native-fused",
+        "rollout": {
+          "ratio": 2.952,
+          "ci95": [1.338, 1160.219]
+        },
+        "recompute_logp": {
+          "ratio": 0.544,
+          "ci95": [0.53, 0.559]
+        },
+        "train_step": {
+          "ratio": 0.652,
+          "ci95": [0.646, 0.658]
+        },
+        "update_weights": {
+          "ratio": 1.711,
+          "ci95": [1.205, 2.302]
+        },
+        "step_seconds": {
+          "ratio": 0.974,
+          "ci95": [0.858, 1.116]
+        }
+      }
+    },
+    "profiles_rank0_version3": {
+      "P1-profile-native": {
+        "forward_batch-v3-1": {
+          "device_kernel_s": 7.382,
+          "ranges_device_s": {
+            "attention": 0.181,
+            "lm_head": 0.131,
+            "mlp": 0.747,
+            "rope": 2.963
+          }
+        },
+        "train_batch-v3-1": {
+          "device_kernel_s": 16.126,
+          "ranges_device_s": {
+            "attention": 0.19,
+            "lm_head": 0.131,
+            "mlp": 0.756,
+            "rope": 3.332
+          }
+        }
+      },
+      "P2-profile-native-fused": {
+        "forward_batch-v3-1": {
+          "device_kernel_s": 3.814,
+          "ranges_device_s": {
+            "attention": 0.055,
+            "lm_head": 0.134,
+            "mlp": 0.753,
+            "rope": 0.02
+          }
+        },
+        "train_batch-v3-1": {
+          "device_kernel_s": 11.629,
+          "ranges_device_s": {
+            "attention": 0.056,
+            "lm_head": 0.133,
+            "mlp": 0.755,
+            "rope": 0.02
+          }
+        }
+      },
+      "P4-profile-rlk-before": {
+        "forward_batch-v3-1": {
+          "device_kernel_s": 9.895,
+          "ranges_device_s": {
+            "attention": 1.966,
+            "det_collective.all_gather": 0.0,
+            "det_collective.all_reduce": 0.861,
+            "lm_head": 0.255,
+            "mlp": 0.604,
+            "rope": 1.292
+          }
+        },
+        "train_batch-v3-1": {
+          "device_kernel_s": 21.521,
+          "ranges_device_s": {
+            "attention": 3.019,
+            "det_collective.all_gather": 0.0,
+            "det_collective.all_reduce": 2.167,
+            "lm_head": 0.255,
+            "mlp": 0.604,
+            "rope": 1.622
+          }
+        }
+      },
+      "P3-profile-rlk-round1": {
+        "forward_batch-v3-1": {
+          "device_kernel_s": 5.971,
+          "ranges_device_s": {
+            "attention": 0.035,
+            "det_collective.all_gather": 0.0,
+            "det_collective.all_reduce": 0.86,
+            "lm_head": 0.2,
+            "mlp": 0.605,
+            "rope": 0.067
+          }
+        },
+        "train_batch-v3-1": {
+          "device_kernel_s": 14.618,
+          "ranges_device_s": {
+            "attention": 0.035,
+            "det_collective.all_gather": 0.0,
+            "det_collective.all_reduce": 2.16,
+            "lm_head": 0.2,
+            "mlp": 0.606,
+            "rope": 0.068
+          }
+        }
+      }
+    },
+    "source": "runs/rerun/ (generated tables: runs/rerun/COMPARE.md, rerun_tables.py)"
   }
 }

@@ -8,33 +8,42 @@ the run artefacts behind every table are listed under [Raw data](#raw-data).
 
 ## Summary
 
-> **Speedups vs native are under re-measurement.** In every run below, the native
-> actor shared a node with the driver, the AReaL controller and the Ray head, which
-> inflated its train time about 4.7x, and the native arm ran without RoPE fusion.
-> With both fixed, native trains faster than RL-Kernel round 1. See
-> [Placement and native fused RoPE](#placement-and-native-fused-rope-re-measurement-pending).
-> The consistency results are not affected.
+All timing below comes from one joint re-run: every arm in one layout and one
+allocation, gated run by run (see [Measurement](#measurement)). It replaces the
+timing of the earlier runs, which were biased by a placement effect; their
+consistency results still hold ([Earlier measurement](#earlier-measurement-superseded-timing)).
 
-- The RL-Kernel arm stays bitwise consistent in every run: PASS in every
-  configuration, with 0 mismatching tokens and max abs diff 0 in sync mode.
-- Round 1 cuts the RL-Kernel arm's actor train time from 48.48 to 13.24 s/step
-  (0.27x) and recompute logp from 25.82 to 6.59 s/step (0.26x). End-to-end step
-  time drops from 93.26 to 39.05 s (0.42x). The training side is now faster than
-  the native arm: train is 0.34x and recompute 0.36x of native, and the
-  end-to-end step is 0.54x of native.
-- vLLM graph capture for batch sizes 1..128 drops from 25 s to 19 s (native: 7 s).
-  The remaining gap is per-forward host overhead, analysed below.
-- Rollout time is unchanged within run-to-run noise (12.91 vs 13.24 s, paired
-  95% CI [1.00x, 1.06x]). The RL-Kernel rollout is still 1.29x of native.
-- In async mode (max off-policyness 1), round 1 cuts the RL-Kernel step from
-  75.04 to 26.68 s (0.36x). That is 0.42x of the native arm run in the same
-  session (63.08 s). The RL-Kernel arm stays PASS with 0 of 129,234
-  same-version tokens mismatching.
-- With the same consistency metrics turned on for native sync training
-  (`--native-observe`), 62.5% of the compared tokens (791,080 of 1,264,941)
-  have a train logp that differs from the rollout logp. The RL-Kernel arm has 0.
-  The metrics do not change native timing (step 72.55 vs 72.67 s, paired 95% CI
-  [0.99x, 1.01x]).
+- **Consistency.** The RL-Kernel arm is bitwise consistent in every run, before
+  and after round 1:
+  - in sync mode, 0 of 1,260,212 compared tokens mismatch, and max abs diff is 0;
+  - in async mode, 0 of 528,199 same-version tokens mismatch.
+  With the same metrics, native AReaL has 62.3% of its tokens differing in sync
+  mode (787,694 of 1,265,340), and 64% of its same-version tokens in async mode.
+- **Round 1 vs before**, sync, 10 steps:
+  - actor train drops from 11.78 to 6.85 s/step, 0.58x [0.57x, 0.59x];
+  - recompute logp drops from 5.90 to 2.83 s/step, 0.48x [0.47x, 0.49x];
+  - the end-to-end step drops from 35.05 to 26.16 s, 0.75x [0.74x, 0.76x];
+  - vLLM graph capture drops from 25 to 19 s.
+- **Round 1 vs native.** The fair baseline is native AReaL with Megatron RoPE
+  fusion (`apply_rope_fusion`, Transformer Engine's fused THD kernel;
+  `verify run --native-rope-fusion`). Fusion alone makes native train 0.66x and
+  recompute 0.54x of stock native. Against it, RL-Kernel round 1 is slower:
+  - actor train 1.27x [1.25x, 1.28x] (6.85 vs 5.41 s/step);
+  - recompute logp 1.25x [1.24x, 1.27x];
+  - end-to-end step 1.19x [1.17x, 1.22x] (26.16 vs 21.98 s).
+  Against stock native (unfused RoPE), round 1 trains 0.83x and its step is 0.97x.
+- **Rollout.** The RL-Kernel rollout takes 1.16x to 1.18x the time of native
+  (13.68 vs 11.55 to 11.76 s/step). Round 1 sped it up by 6% over before.
+- **Async** (max off-policyness 1). The step is bound by rollout, not training:
+  - native takes 16.97 s with unfused RoPE and 16.52 s with fused RoPE;
+  - RL-Kernel takes 20.58 s before and 20.90 s after round 1, 1.02x [0.79x, 1.25x],
+    although round 1 cuts its actor train time to 0.59x;
+  - RL-Kernel round 1 is 1.26x [1.14x, 1.36x] of fused native.
+- **Where the gap is.** In the profiles, RoPE and attention take almost no time
+  in either fused native or RL-Kernel round 1. Fused native has no deterministic
+  all-reduce; in RL-Kernel round 1 it is the largest range, 2.16 s of the 14.62 s of
+  GPU kernel time in a profiled train call. Fused native takes 11.63 s for the
+  same call.
 - [Figures](#figures) summarise these results.
 
 ## Setup
@@ -46,7 +55,7 @@ the run artefacts behind every table are listed under [Raw data](#raw-data).
 | software | AReaL 2.1.1 (unmodified), vLLM 0.19.1, megatron-core 0.19.0, Transformer Engine 2.11.0, flash-attn-4 4.0.0b14 |
 | launch | `verify run --nodes 2 --gpus 4 --scheduler ray --vllm-execution graph` |
 | vLLM graphs | `--optimization-level 0`, `cudagraph_mode=FULL_DECODE_ONLY`, capture sizes 1..128 |
-| timing | `timeperf/*` steady-state means over 10 steps, first step skipped; paired bootstrap 95% CI |
+| timing | `timeperf/*` steady-state means over 10 steps, first step skipped; paired bootstrap 95% CI over steps paired by index (same seed and data order) |
 
 The hardware has no eight-GPU node, so weight sync and NCCL traffic cross the
 inter-node network. Absolute `update_weights`, startup and end-to-end times are
@@ -66,80 +75,172 @@ Environment notes for reproducing:
   - unset `SLURM_*` before starting Ray and the trainer, because `SLURM_PROCID`
     overrides AReaL's worker index.
 
-## Baseline: CUDA graph validation (before round 1)
+## Measurement
 
-Consistency (RL-Kernel arm):
+The joint re-run (2026-11-29) ran every arm in one allocation of 2 x 4 H100:
 
-| stage | config | verdict | compared tokens | mismatching | max abs diff |
-| --- | --- | --- | ---: | ---: | ---: |
-| S2 | smoke, graph | PASS | 8,192 | 0 | 0 |
-| S3 | sync, graph | PASS | 1,255,011 | 0 | 0 |
-| S4 | async, graph | PASS | 129,431 same-version | 0 same-version | - |
-| S5 | sync, eager | PASS | 1,264,929 | 0 | 0 |
+- **Layout.**
+  - Each run is one arm on a fresh Ray cluster.
+  - The Ray head and the driver run on node A, and the Ray worker on node B. Every
+    Slurm step gets the node's full CPUs.
+  - The actor is pinned to node A with a Ray custom resource
+    (`RLK_AREAL_RAY_ROLE_RESOURCES`), so vLLM runs on node B.
+  - The driver starts from its output directory, and `CUDA_HOME` is not exported.
+- **Two RL-Kernel builds.** Round 1 runs at the PR's code. The "before" arm runs
+  the same revision with round 1's source changes reverted: attention, RoPE, GEMM,
+  logp and runtime, and the FA4 JIT cache. Both builds use one compiled `_C`.
+- **Gate.** A `check.json` per run accepts a run only if all of these hold:
+  - the trainer exited 0, with one `stats.jsonl` row per step;
+  - the actor ran on node A and vLLM on node B, according to process snapshots of
+    both nodes;
+  - every snapshotted process imports `rl_engine` and loads `_C` from the expected
+    build;
+  - fused-RoPE runs log the TE fused THD path on all 4 actor ranks, and other
+    native runs log no fusion lines;
+  - RL-Kernel has 0 mismatching tokens (sync) or 0 same-version mismatching tokens
+    (async).
+- **Result.** All 16 runs passed the gate.
+- **Noise.**
+  - Repeating a run changes actor train by 1.0%, both for stock native (8.24 vs
+    8.32 s/step) and for fused native (5.41 vs 5.35 s/step).
+  - The end-to-end step stays within 0.3%.
+  - Actor on vs off the driver's node changes actor train by +1.1%
+    [1.00x, 1.01x] (4 steps each).
+- **Profiles.** Four extra runs of 4 steps profile actor version 3 on rank 0.
+  Their timing includes the profiler, so they are not used for timing.
 
-- In S4, the RL-Kernel arm has 494,321 mismatching tokens in total. All of them
-  are stale samples, generated under an older weight version.
-- The native arm is REPORT_ONLY:
-  - in sync mode, max abs diff is 2.0-3.0;
-  - in async mode, it has 84,056 same-version mismatches out of 129,764
-    same-version tokens.
+The runbook, gate and queue are in `h100-handoff/areal-rerun-20261129/`
+(revision [`75d229a58`](https://github.com/fusheng-ji/RL-Kernel/tree/75d229a58275385f072b2a5944405d7b7c9820e0/h100-handoff/areal-rerun-20261129)).
 
-Performance (s/step):
+## Results: sync (10 steps)
 
-| arm | rollout | recompute logp | train | end-to-end | graph capture |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| native, graph (S3) | 10.28 | 18.08 | 38.47 | 72.67 | 7 s |
-| RL-Kernel, graph (S3) | 12.91 | 25.82 | 48.48 | 93.26 | 25 s |
-| native, eager (S5) | 26.91 | 18.01 | 37.58 | 88.22 | - |
-| RL-Kernel, eager (S5) | 95.25 | 25.63 | 47.64 | 174.84 | - |
-| native, async graph (S4) | - | 18.01 | 37.73 | 61.82 | 8 s |
-| RL-Kernel, async graph (S4) | - | 24.36 | 44.81 | 75.04 | 25 s |
+| metric | native | native, fused RoPE | RL-Kernel before | RL-Kernel round 1 |
+| --- | ---: | ---: | ---: | ---: |
+| actor train (s/step) | 8.24 | 5.41 | 11.78 | **6.85** |
+| recompute logp (s/step) | 4.20 | 2.26 | 5.90 | **2.83** |
+| end-to-end step (s) | 26.99 | 21.98 | 35.05 | **26.16** |
+| rollout (s/step) | 11.76 | 11.55 | 14.58 | 13.68 |
+| rollout tokens/GPU/s | 2,681.6 | 2,758.0 | 2,168.5 | 2,297.3 |
+| weight update (s/step) | 1.92 | 1.91 | 1.93 | 1.94 |
+| startup (s) | 439 | 433 | 492 | 480 |
+| vLLM graph capture, sizes 1..128 | 7 s | 7 s | 25 s | 19 s |
+| consistency | 62.3% of tokens differ | 63.2% differ | PASS, 0 mismatch | PASS, 0 mismatch |
 
-CUDA graphs made the RL-Kernel rollout 7.4x faster than eager. The RL-Kernel
-arm was still 28% slower end to end than native with graphs on both arms. The
-largest gaps were recompute logp (+43%), train (+26%) and graph capture
-(25 s vs 7 s), which are the targets of round 1.
+Ratios with paired 95% CIs:
+
+| metric | round 1 / before | round 1 / native | round 1 / native, fused RoPE | native fused / native |
+| --- | ---: | ---: | ---: | ---: |
+| actor train | 0.58x [0.57, 0.59] | 0.83x [0.82, 0.84] | 1.27x [1.25, 1.28] | 0.66x [0.65, 0.66] |
+| recompute logp | 0.48x [0.47, 0.49] | 0.67x [0.66, 0.68] | 1.25x [1.24, 1.27] | 0.54x [0.53, 0.54] |
+| end-to-end step | 0.75x [0.74, 0.76] | 0.97x [0.95, 0.98] | 1.19x [1.17, 1.22] | 0.81x [0.81, 0.82] |
+| rollout | 0.94x [0.93, 0.95] | 1.16x [1.13, 1.19] | 1.18x [1.14, 1.23] | 0.98x [0.96, 1.00] |
+| weight update | 1.00x [1.00, 1.01] | 1.01x [1.00, 1.01] | 1.01x [1.01, 1.02] | 1.00x [0.99, 1.00] |
+
+- Both native columns run with `--native-observe`, which adds the consistency
+  metrics. It does not change native numerics or timing: the 4-step native runs
+  without it took 8.17 to 8.26 s/step for actor train.
+- RL-Kernel compared 1,260,212 tokens in round 1 and 1,265,600 before, with 0
+  mismatching and max abs diff 0 in both.
+
+## Results: async (max off-policyness 1, 10 steps)
+
+`verify run --mode async --max-offpolicyness 1`, one arm per run. AReaL reports
+no separate rollout time in async mode.
+
+| metric | native | native, fused RoPE | RL-Kernel before | RL-Kernel round 1 |
+| --- | ---: | ---: | ---: | ---: |
+| actor train (s/step) | 8.25 | 5.38 | 11.76 | **6.91** |
+| recompute logp (s/step) | 4.36 | 2.38 | 6.00 | **2.97** |
+| end-to-end step (s) | 16.97 | 16.52 | 20.58 | **20.90** |
+| weight update (s/step) | 1.97 | 3.38 | 1.94 | 2.85 |
+| vLLM graph capture | 8 s | 7 s | 24 s | 19 s |
+| same-version tokens that differ | 127,885 of 199,010 | 304,930 of 482,419 | 0 of 128,748 | 0 of 528,199 |
+
+| metric | round 1 / before | round 1 / native | round 1 / native, fused RoPE | native fused / native |
+| --- | ---: | ---: | ---: | ---: |
+| actor train | 0.59x [0.58, 0.59] | 0.84x [0.83, 0.85] | 1.29x [1.28, 1.29] | 0.65x [0.65, 0.66] |
+| recompute logp | 0.50x [0.48, 0.52] | 0.68x [0.66, 0.71] | 1.25x [1.23, 1.28] | 0.54x [0.53, 0.56] |
+| end-to-end step | 1.02x [0.79, 1.25] | 1.23x [1.02, 1.48] | 1.26x [1.14, 1.36] | 0.97x [0.86, 1.12] |
+
+- The async step does not follow the training time:
+  - native takes the same time with and without fusion;
+  - RL-Kernel takes the same time before and after round 1.
+  The step waits for rollout. In the sync runs, the RL-Kernel rollout is about
+  1.2x the native rollout, which matches the gap between the async steps
+  (20.9 vs 17.0 s).
+- Weight update in async mode varies from step to step (CIs up to [1.12x, 1.90x])
+  and is not attributed here.
+- The RL-Kernel arm passes in both builds. Its other mismatching tokens are all
+  stale, generated under the previous weight version: 499,765 of 1,269,944 before,
+  320,633 of 1,280,473 in round 1.
+
+## Native consistency with the same metrics
+
+`verify run --native-observe` turns on the consistency metrics (observe mode) for
+the native sync arm. Async native arms always observe. Observe mode only records
+the metrics; numerics and the training path are unchanged.
+
+| step | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| native: tokens with train logp != rollout logp (%) | 64.5 | 64.7 | 61.0 | 64.5 | 65.4 | 61.1 | 60.5 | 61.1 | 58.9 | 60.6 |
+| native, fused RoPE (%) | 64.3 | 63.9 | 60.6 | 64.8 | 65.8 | 62.3 | 62.1 | 62.3 | 61.9 | 64.3 |
+| RL-Kernel round 1 (%) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+- **Totals.**
+  - Native: 787,694 of 1,265,340 tokens differ (62.3%). The mean abs diff is
+    about 0.011 per step, and the max is 1.43.
+  - Native with fused RoPE: 806,236 of 1,274,889 (63.2%), max 1.41.
+  - The repeats give 63.1% and 65.1%.
+- **What fusion changes.** RoPE fusion changes how fast native trains, not how
+  consistent it is.
 
 ## Round 1: where the time went
 
-`verify run --profile-steps 3` profiled actor version 3 on rank 0 in both arms.
-The table shows the GPU span of each `rlk::*` range. These ranges cover forward
-entry points only; backward kernels run in the autograd engine, outside them.
-CUPTI inflates paths that launch many small kernels.
+`verify run --profile-steps 3` profiled actor version 3 on rank 0. The tables
+show the GPU span of each `rlk::*` range in seconds.
+
+- The ranges cover forward entry points only. Backward kernels run in the
+  autograd engine, outside them.
+- CUPTI inflates paths that launch many small kernels, so read the numbers as
+  directions.
 
 Recompute logp (`forward_batch`):
 
-| bucket | native | RL-Kernel before | RL-Kernel round 1 |
-| --- | ---: | ---: | ---: |
-| GPU kernel time, sum (s) | 24.01 | 28.88 | 6.95 |
-| `rlk::attention` (324 calls) | 0.92 | 13.64 | 0.05 |
-| `rlk::rope` (648 calls) | 18.17 | 7.84 | 0.50 |
-| `rlk::mlp` (324 calls) | 1.29 | 1.17 | 1.11 |
-| `rlk::lm_head` (9 calls) | 0.28 | 0.25 | 0.20 |
-| `rlk::det_collective.all_reduce` (648 calls) | - | 0.94 | 0.91 |
+| bucket | native | native, fused RoPE | RL-Kernel before | RL-Kernel round 1 |
+| --- | ---: | ---: | ---: | ---: |
+| GPU kernel time, sum | 7.38 | 3.81 | 9.89 | 5.97 |
+| `rlk::attention` (324 calls) | 0.18 | 0.05 | 1.97 | 0.04 |
+| `rlk::rope` (648 calls) | 2.96 | 0.02 | 1.29 | 0.07 |
+| `rlk::mlp` (324 calls) | 0.75 | 0.75 | 0.60 | 0.61 |
+| `rlk::lm_head` (9 calls) | 0.13 | 0.13 | 0.26 | 0.20 |
+| `rlk::det_collective.all_reduce` (648 calls) | - | - | 0.86 | 0.86 |
 
 Actor train (`train_batch`):
 
-| bucket | native | RL-Kernel before | RL-Kernel round 1 |
-| --- | ---: | ---: | ---: |
-| GPU kernel time, sum (s) | 33.83 | 47.36 | 15.65 |
-| `rlk::attention` (324 calls) | 0.94 | 19.92 | 0.05 |
-| `rlk::rope` (648 calls) | 20.12 | 9.68 | 0.53 |
-| `rlk::mlp` (324 calls) | 1.40 | 1.18 | 1.16 |
-| `rlk::det_collective.all_reduce` (1629 calls) | - | 2.29 | 2.23 |
+| bucket | native | native, fused RoPE | RL-Kernel before | RL-Kernel round 1 |
+| --- | ---: | ---: | ---: | ---: |
+| GPU kernel time, sum | 16.13 | 11.63 | 21.52 | 14.62 |
+| `rlk::attention` (324 calls) | 0.19 | 0.06 | 3.02 | 0.04 |
+| `rlk::rope` (648 calls) | 3.33 | 0.02 | 1.62 | 0.07 |
+| `rlk::mlp` (324 calls) | 0.76 | 0.76 | 0.60 | 0.61 |
+| `rlk::lm_head` (9 calls) | 0.13 | 0.13 | 0.26 | 0.20 |
+| `rlk::det_collective.all_reduce` (1629 calls) | - | - | 2.17 | 2.16 |
 
-Before round 1, attention and RoPE took about 75% of the RL-Kernel arm's
-recompute GPU time:
-
-- Attention launched FA4 once per group of equal-length packed sequences, with
-  copies and host syncs in between.
-- RoPE built positions on the CPU, sequence by sequence, with `.item()` syncs.
-
-The remaining RL-Kernel cost is the deterministic TP all-reduce, the
-deterministic GEMM and the FFN, all of which are part of the consistency
-contract. The native RoPE range (18-20 s) suggests that Megatron runs RoPE
-per sequence and unfused on THD inputs. Because of CUPTI inflation, treat this
-as directional only.
+- **Before round 1.** Attention and RoPE were the largest RL-Kernel ranges:
+  - attention launched FA4 once per group of equal-length packed sequences, with
+    copies and host syncs in between;
+  - RoPE built positions on the CPU, sequence by sequence, with `.item()` syncs.
+  Round 1 brings attention from 3.02 to 0.04 s and RoPE from 1.62 to 0.07 s per
+  train call.
+- **Native RoPE.** Stock Megatron runs RoPE unfused on THD inputs: 3.33 s per
+  train call. With `apply_rope_fusion`, the same work takes 0.02 s.
+- **What remains in RL-Kernel round 1.** Its train call takes 3.0 s more GPU time
+  than fused native's. The largest RL-Kernel-only range is the deterministic TP
+  all-reduce, at 2.16 s. Most of the rest lies outside the forward ranges, in
+  backward. The all-reduce, like the deterministic GEMM, is part of the
+  consistency contract.
+- **Earlier profiles.** The profiles of the earlier runs showed native RoPE at
+  18-20 s. Those runs were in the slow placement and are superseded by these.
 
 ## Round 1: changes
 
@@ -180,78 +281,11 @@ compare the new and old paths bit for bit on SM90.
    compiled kernels and saves about 5 s of vLLM init.
 8. **Opt-in profiler** (`--profile-steps`, `RLK_AREAL_PROFILE_STEPS`).
 
-## Round 1: results (S3, sync, graph, 10 steps)
-
-| metric | native | RL-Kernel before | RL-Kernel round 1 | round 1 / before | round 1 / native |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| actor train (s/step) | 38.47 | 48.48 | 13.24 | 0.27x [0.26, 0.29] | 0.34x [0.34, 0.35] |
-| recompute logp (s/step) | 18.08 | 25.82 | 6.59 | 0.26x [0.24, 0.27] | 0.36x [0.36, 0.37] |
-| end-to-end step (s) | 72.67 | 93.26 | 39.05 | 0.42x [0.40, 0.44] | 0.54x [0.53, 0.55] |
-| rollout (s/step) | 10.28 | 12.91 | 13.24 | 1.03x [1.00, 1.06] | 1.29x [1.22, 1.34] |
-| rollout tokens/GPU/s | 3,102.5 | 2,423.5 | 2,383.2 | 0.98x | 0.77x |
-| weight update (s/step) | 2.68 | 2.62 | 2.60 | 0.99x | 0.97x |
-| startup (s) | 728 | 849 | 662 | | |
-| graph capture | 7 s | 25 s | 19 s | | |
-
-- Consistency for round 1: PASS, with 1,264,805 tokens compared, 0 mismatching
-  and max abs diff 0. Both profiled runs (4 steps each) also PASS with 0
-  mismatches.
-- The native and RL-Kernel-before columns come from the baseline run. Profiled
-  steps include profiler post-processing and are not used for timing.
-- vLLM's logged "generation throughput" is a coarse periodic sample and is not
-  used. Rollout tokens/GPU/s is the reliable rollout metric.
-
-## Round 1: results (S4, async, graph, 10 steps)
-
-`verify run --mode async --arms native,rlkernel --max-offpolicyness 1`, with both
-arms in one session. Rollout overlaps training in async mode, so the step time is
-bound by training, and AReaL reports no separate rollout time.
-
-| metric | native (same session) | RL-Kernel before | RL-Kernel round 1 | round 1 / before | round 1 / native |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| actor train (s/step) | 39.02 | 44.81 | 13.28 | 0.30x [0.28, 0.31] | 0.34x [0.34, 0.35] |
-| recompute logp (s/step) | 18.27 | 24.36 | 7.16 | 0.29x [0.28, 0.31] | 0.39x [0.37, 0.42] |
-| end-to-end step (s) | 63.08 | 75.04 | 26.68 | 0.36x [0.35, 0.37] | 0.42x [0.42, 0.43] |
-| weight update (s/step) | 2.64 | 2.64 | 2.76 | 1.04x [1.03, 1.06] | 1.04x [1.03, 1.06] |
-| startup (s) | 755 | 901 | 810 | | |
-| graph capture | 7 s | 25 s | 20 s | | |
-
-- RL-Kernel before is the baseline run's S4 arm. The baseline run's native arm
-  took 61.82 s/step, within 2% of this session's 63.08 s.
-- Consistency, round 1: PASS. All 129,234 same-version tokens match bitwise.
-  The 499,596 mismatching tokens (of 1,269,976 compared) are all stale, generated
-  under the previous weight version, and max abs diff over them is 1.74.
-- The native arm in the same session has 83,318 same-version mismatches out of
-  129,391 (REPORT_ONLY), which matches the baseline run's 84,056 of 129,764.
-
-## Native sync with consistency metrics
-
-`verify run --mode sync --arms native --native-observe` turns on the same
-consistency metrics (observe mode) for the native sync arm. Async native arms
-always observe. Observe mode records the metrics only; numerics and the
-training path are unchanged.
-
-| step | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| native tokens with train logp != rollout logp (%) | 63.9 | 63.3 | 61.1 | 65.0 | 65.8 | 62.1 | 60.7 | 61.3 | 60.4 | 61.7 |
-| RL-Kernel round 1 (%) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-
-- Native in total: 791,080 of 1,264,941 tokens differ (62.5%); mean abs diff is
-  about 0.01 per step and the max is 1.27. RL-Kernel round 1 (S3 above): 0 of
-  1,264,805, max abs diff 0.
-- Overhead of the metrics, compared with the baseline run's native arm:
-
-| metric | native | native, observe | ratio [paired 95% CI] |
-| --- | ---: | ---: | ---: |
-| rollout (s/step) | 10.28 | 10.18 | 0.99x [0.96, 1.02] |
-| recompute logp (s/step) | 18.08 | 18.07 | 1.00x [0.99, 1.01] |
-| actor train (s/step) | 38.47 | 38.56 | 1.00x [0.99, 1.02] |
-| end-to-end step (s) | 72.67 | 72.55 | 1.00x [0.99, 1.01] |
-
 ## Figures
 
 Generated by [`make_figures.py`](make_figures.py) from the files under
-[`runs/`](runs) (`python make_figures.py`, needs matplotlib).
+[`runs/`](runs) (`python make_figures.py`, needs matplotlib). Timing, consistency
+and attribution come from the joint re-run.
 
 Time per RL step, broken down by phase:
 
@@ -275,7 +309,7 @@ Profiler attribution of the training-side GPU time (one profiled step, rank 0):
 
 ![profiler attribution](figures/attribution.png)
 
-vLLM graph capture and single-GPU decode step:
+vLLM graph capture (joint re-run) and single-GPU decode step (probe):
 
 ![vLLM capture and decode](figures/vllm_probe.png)
 
@@ -311,13 +345,195 @@ run:
 - **RL-Kernel wrappers.** FFN, attention, strict RMSNorm and row-parallel Python
   wrappers, and `torch.library` custom-op dispatch.
 
+## Earlier measurement (superseded timing)
+
+The first runs (baseline S2-S5 and round 1) measured consistency and timing in one
+allocation, with the actor on the driver's node. In that allocation, the actor ran
+much slower: native actor train took 38.47 s/step, against 8.24 s/step in the joint
+re-run. Native also ran without RoPE fusion. Their **timing is superseded** by the
+joint re-run above. Their **consistency results still hold**, because consistency
+does not depend on speed:
+
+| stage | config | verdict | compared tokens | mismatching | max abs diff |
+| --- | --- | --- | ---: | ---: | ---: |
+| S2 | smoke, graph | PASS | 8,192 | 0 | 0 |
+| S3 | sync, graph | PASS | 1,255,011 | 0 | 0 |
+| S4 | async, graph | PASS | 129,431 same-version | 0 same-version | - |
+| S5 | sync, eager | PASS | 1,264,929 | 0 | 0 |
+| round 1, S3 | sync, graph | PASS | 1,264,805 | 0 | 0 |
+| round 1, S4 | async, graph | PASS | 129,234 same-version | 0 same-version | - |
+
+- In the baseline S5 run, CUDA graphs made the RL-Kernel rollout 7.4x faster than
+  eager (12.91 vs 95.25 s/step). The rollout ran on the node without the actor,
+  but this comparison was not repeated in the joint re-run.
+- The native arm was REPORT_ONLY: in sync mode, max abs diff was 2.0-3.0; in async
+  mode, 84,056 of 129,764 same-version tokens differed.
+
+<details>
+<summary>Superseded timing tables of the earlier runs</summary>
+
+### Baseline (before round 1)
+
+Consistency (RL-Kernel arm):
+
+| stage | config | verdict | compared tokens | mismatching | max abs diff |
+| --- | --- | --- | ---: | ---: | ---: |
+| S2 | smoke, graph | PASS | 8,192 | 0 | 0 |
+| S3 | sync, graph | PASS | 1,255,011 | 0 | 0 |
+| S4 | async, graph | PASS | 129,431 same-version | 0 same-version | - |
+| S5 | sync, eager | PASS | 1,264,929 | 0 | 0 |
+
+- In S4, the RL-Kernel arm has 494,321 mismatching tokens in total. All of them
+  are stale samples, generated under an older weight version.
+- The native arm is REPORT_ONLY:
+  - in sync mode, max abs diff is 2.0-3.0;
+  - in async mode, it has 84,056 same-version mismatches out of 129,764
+    same-version tokens.
+
+Performance (s/step):
+
+| arm | rollout | recompute logp | train | end-to-end | graph capture |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| native, graph (S3) | 10.28 | 18.08 | 38.47 | 72.67 | 7 s |
+| RL-Kernel, graph (S3) | 12.91 | 25.82 | 48.48 | 93.26 | 25 s |
+| native, eager (S5) | 26.91 | 18.01 | 37.58 | 88.22 | - |
+| RL-Kernel, eager (S5) | 95.25 | 25.63 | 47.64 | 174.84 | - |
+| native, async graph (S4) | - | 18.01 | 37.73 | 61.82 | 8 s |
+| RL-Kernel, async graph (S4) | - | 24.36 | 44.81 | 75.04 | 25 s |
+
+CUDA graphs made the RL-Kernel rollout 7.4x faster than eager. The RL-Kernel
+arm was still 28% slower end to end than native with graphs on both arms. The
+largest gaps were recompute logp (+43%), train (+26%) and graph capture
+(25 s vs 7 s), which are the targets of round 1.
+
+### Round 1, sync (S3, 10 steps)
+
+| metric | native | RL-Kernel before | RL-Kernel round 1 | round 1 / before | round 1 / native |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| actor train (s/step) | 38.47 | 48.48 | 13.24 | 0.27x [0.26, 0.29] | 0.34x [0.34, 0.35] |
+| recompute logp (s/step) | 18.08 | 25.82 | 6.59 | 0.26x [0.24, 0.27] | 0.36x [0.36, 0.37] |
+| end-to-end step (s) | 72.67 | 93.26 | 39.05 | 0.42x [0.40, 0.44] | 0.54x [0.53, 0.55] |
+| rollout (s/step) | 10.28 | 12.91 | 13.24 | 1.03x [1.00, 1.06] | 1.29x [1.22, 1.34] |
+| rollout tokens/GPU/s | 3,102.5 | 2,423.5 | 2,383.2 | 0.98x | 0.77x |
+| weight update (s/step) | 2.68 | 2.62 | 2.60 | 0.99x | 0.97x |
+| startup (s) | 728 | 849 | 662 | | |
+| graph capture | 7 s | 25 s | 19 s | | |
+
+- Consistency for round 1: PASS, with 1,264,805 tokens compared, 0 mismatching
+  and max abs diff 0. Both profiled runs (4 steps each) also PASS with 0
+  mismatches.
+- The native and RL-Kernel-before columns come from the baseline run. Profiled
+  steps include profiler post-processing and are not used for timing.
+- vLLM's logged "generation throughput" is a coarse periodic sample and is not
+  used. Rollout tokens/GPU/s is the reliable rollout metric.
+
+### Round 1, async (S4, 10 steps)
+
+`verify run --mode async --arms native,rlkernel --max-offpolicyness 1`, with both
+arms in one session. Rollout overlaps training in async mode, so the step time is
+bound by training, and AReaL reports no separate rollout time.
+
+| metric | native (same session) | RL-Kernel before | RL-Kernel round 1 | round 1 / before | round 1 / native |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| actor train (s/step) | 39.02 | 44.81 | 13.28 | 0.30x [0.28, 0.31] | 0.34x [0.34, 0.35] |
+| recompute logp (s/step) | 18.27 | 24.36 | 7.16 | 0.29x [0.28, 0.31] | 0.39x [0.37, 0.42] |
+| end-to-end step (s) | 63.08 | 75.04 | 26.68 | 0.36x [0.35, 0.37] | 0.42x [0.42, 0.43] |
+| weight update (s/step) | 2.64 | 2.64 | 2.76 | 1.04x [1.03, 1.06] | 1.04x [1.03, 1.06] |
+| startup (s) | 755 | 901 | 810 | | |
+| graph capture | 7 s | 25 s | 20 s | | |
+
+- RL-Kernel before is the baseline run's S4 arm. The baseline run's native arm
+  took 61.82 s/step, within 2% of this session's 63.08 s.
+- Consistency, round 1: PASS. All 129,234 same-version tokens match bitwise.
+  The 499,596 mismatching tokens (of 1,269,976 compared) are all stale, generated
+  under the previous weight version, and max abs diff over them is 1.74.
+- The native arm in the same session has 83,318 same-version mismatches out of
+  129,391 (REPORT_ONLY), which matches the baseline run's 84,056 of 129,764.
+
+### Native sync with consistency metrics
+
+`verify run --mode sync --arms native --native-observe` turns on the same
+consistency metrics (observe mode) for the native sync arm. Async native arms
+always observe. Observe mode records the metrics only; numerics and the
+training path are unchanged.
+
+| step | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| native tokens with train logp != rollout logp (%) | 63.9 | 63.3 | 61.1 | 65.0 | 65.8 | 62.1 | 60.7 | 61.3 | 60.4 | 61.7 |
+| RL-Kernel round 1 (%) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+- Native in total: 791,080 of 1,264,941 tokens differ (62.5%); mean abs diff is
+  about 0.01 per step and the max is 1.27. RL-Kernel round 1 (S3 above): 0 of
+  1,264,805, max abs diff 0.
+- Overhead of the metrics, compared with the baseline run's native arm:
+
+| metric | native | native, observe | ratio [paired 95% CI] |
+| --- | ---: | ---: | ---: |
+| rollout (s/step) | 10.28 | 10.18 | 0.99x [0.96, 1.02] |
+| recompute logp (s/step) | 18.08 | 18.07 | 1.00x [0.99, 1.01] |
+| actor train (s/step) | 38.47 | 38.56 | 1.00x [0.99, 1.02] |
+| end-to-end step (s) | 72.67 | 72.55 | 1.00x [0.99, 1.01] |
+
+</details>
+
+## Placement
+
+`verify run --native-rope-fusion` builds the native arm with Megatron
+`apply_rope_fusion=True`. Runs with it first exposed a slowdown that biased every
+earlier native number:
+
+- **What the original runs showed.**
+  - In the earlier runs, the actor shared a node with the driver, the AReaL
+    controller and the Ray head. There, native actor train took 38.47 s/step (15.20
+    s/step with fused RoPE). A run in another allocation, with the actor alone on
+    a node, took 8.16 s/step.
+  - When RL-Kernel's vLLM shared the driver's node, CUDA graph capture took 117 s,
+    and the server missed the 300 s health check.
+  - GEMM throughput, kernel launch latency, H2D bandwidth, TP4 all-reduce and a CPU
+    loop measured the same on all four original nodes.
+- **Follow-ups that did not reproduce it.**
+  - An H100 follow-up on another pair of nodes (2026-11-28) put the actor on the
+    driver's node. Actor train was +0.7% against the actor on the other node, and
+    +1.9% with the original launch.
+  - A graph-capture retest put RL-Kernel's vLLM on and off the driver's node.
+    Capture took 19-20 s, cold and warm.
+  - The joint re-run's actor-on/off pair gave +1.1%.
+- **Ruled out from the scheduler records.**
+  - Small CPU sets per Slurm step: the slow runs had the same 64 CPUs per step as
+    the fast ones.
+  - Other jobs on the same nodes.
+  - Mixed CUDA runtimes.
+- **The root cause is still open.** Both slow native runs ran in the same
+  allocation, with the actor on the same node, so the effect cannot be separated
+  from that allocation. These factors were not compared:
+  - the date and the state of the cluster and the shared filesystem;
+  - the environment bundle at the time;
+  - the driver's working directory: the original script started it in the
+    RL-Kernel source tree;
+  - a Ray cluster that had been up for hours, for the 38.47 s run.
+
+The layout of the joint re-run ([Measurement](#measurement)) is the recommended
+one: full CPUs for every step, a fresh Ray cluster per run, the driver started
+outside the source tree, no `CUDA_HOME`, the actor pinned and recorded, and an
+actor-on/off pair first.
+
+Raw runs of the original placement work and a layout map:
+`areal-ropefusion-placement-run.tar.gz` in the
+[release](https://github.com/fusheng-ji/RL-Kernel/releases/tag/areal-perf-round1-logs).
+Follow-up runs, scheduler records and launch scripts:
+[`h100-handoff/areal-placement-20261124-results/`](https://github.com/fusheng-ji/RL-Kernel/tree/76b393b9b822649496c780b6293e4c1df440b75f/h100-handoff/areal-placement-20261124-results)
+(`SUMMARY.md`, `C/`, `rootcause/`; the graph-capture retest is in `rootcause/graph-capture/`).
+
 ## Tests
 
 - The AReaL and common integration tests (`tests/integrations/orchestrators/areal`,
-  `tests/integrations/common`) pass: 181 tests, including the `--native-observe`
-  launch test.
-- The new SM90 tests in `test_areal_strict_fastpaths_gpu.py` pass 7/7 on H100.
-  They skip elsewhere.
+  `tests/integrations/common`): 187 passed, 7 skipped (GPU-only), and 1 failed.
+  - The failure is `test_profiled_only_selected_versions`. It fails with torch 2.13
+    ("Activity ProfilerActivity.CPU specified more than once"), on the base revision
+    as well.
+  - The profiler itself ran in all four profile runs on H100, with torch 2.10.
+- The SM90 tests in `test_areal_strict_fastpaths_gpu.py` pass 7/7 on H100. They
+  compare the new and old paths bit for bit, and skip elsewhere.
 - Full CPU suite: 2,318 passed, 11 failed and 1 collection error. The 12 failures
   fail identically on the base revision and are unrelated to this change. They
   cover:
@@ -327,24 +543,27 @@ run:
   - the vime launcher;
   - a GRPO single-rank dispatch test;
   - a tp2/cp2 gloo logprob report.
+- End to end, every RL-Kernel run of the joint re-run passes its consistency gate:
+  4 sync runs, 2 async runs and the 2 profile runs.
 
 ## Raw data
 
 All artefacts are redacted: host names, IP addresses, absolute paths, user
-names and GPU UUIDs are replaced with placeholders such as `$STORE`, `<ip-N>`
-and `node-N`.
+names, user IDs and GPU UUIDs are replaced with placeholders such as `$STORE`,
+`<WORK>`, `<IP>`, `<UID>`, `<ip-N>`, `node-N` and `node-a`/`node-b`.
 
 The [`runs/`](runs) directory holds the text artefacts in the repository:
 
 | path | content |
 | --- | --- |
+| `runs/rerun/` | the joint re-run: one directory per run (`A*` actor-on/off pair, `S*` sync, `Y*` async, `P*` profiles), each with its gate result `check.json`; `COMPARE.md` and `compare.json` generated by [`rerun_tables.py`](rerun_tables.py) |
 | `runs/baseline/` | the CUDA graph validation run before round 1: S2 smoke, S3 sync graph, S4 async graph, S5 sync eager |
 | `runs/round1/S3-sync-graph/` | the round 1 timing and consistency run (RL-Kernel arm, 10 steps) |
 | `runs/round1/S3-profile/` | profiled run, native and round 1 RL-Kernel (4 steps, actor version 3 profiled) |
 | `runs/round1/S3-profile-base/` | profiled run of the RL-Kernel arm before round 1 |
 | `runs/round1/S4-async-graph/` | the round 1 async run, native and RL-Kernel arms in one session (10 steps) |
 | `runs/round1/S3-sync-observe/` | the native sync run with `--native-observe` (10 steps) |
-| `runs/round1/COMPARE.md`, `ATTRIBUTION.md` | the before/after and attribution tables above, generated from these runs |
+| `runs/round1/COMPARE.md`, `ATTRIBUTION.md` | the earlier before/after and attribution tables (superseded timing), generated from these runs |
 | `runs/round1/COMPARE-async-observe.md`, `PERF-async-observe.md` | the async and native observe tables above, with paired CIs |
 | `runs/round1/STATUS.txt` | exit code, duration and arguments of every round 1 `verify run` |
 | `runs/round1/probes/` | single-GPU vLLM probe results, the FA4 varlen vs grouped bitwise check, and the vLLM init cProfile |
@@ -357,7 +576,12 @@ the graph mode and the capture time. Profiled arms also have `profile/`, with
 the JSON summary and `key_averages` table for each profiled `forward_batch` and
 `train_batch` call.
 
-The complete run directories are attached to the
+The joint re-run's complete logs (driver, Ray, AReaL services and the per-minute
+process snapshots of both nodes) are on the
+[`handoff/h100-areal-rerun-results-20261129`](https://github.com/fusheng-ji/RL-Kernel/tree/a34872534/h100-handoff/areal-rerun-20261129-results)
+branch.
+
+The complete run directories of the earlier runs are attached to the
 [`areal-perf-round1-logs` release](https://github.com/fusheng-ji/RL-Kernel/releases/tag/areal-perf-round1-logs).
 They include `trainer.log`, every AReaL service log (`main.log`, `merged.log`,
 `actor.log`, data and proxy logs) and the readback records.
@@ -371,113 +595,30 @@ They include `trainer.log`, every AReaL service log (`main.log`, `merged.log`,
 | `areal-preflight-S0-S1.tar.gz` | S0 inventory and S1 preflight |
 | `setup_env.log` | environment installation log |
 
-## Placement and native fused RoPE (re-measurement pending)
-
-`verify run --native-rope-fusion` builds the native arm with Megatron
-`apply_rope_fusion=True`. All 8 ranks log the TE fused THD RoPE path on the first
-call. Follow-up runs then exposed a slowdown that biases every native number
-above.
-
-What the original runs showed:
-
-- In every earlier run, the native actor shared a node with the driver, the AReaL
-  controller and the Ray head, and ran slower there. Native train time was 38.47
-  s/step there, against 8.16 s/step in a later run with the actor alone on a node.
-  The two runs were in different allocations on different nodes.
-- When RL-Kernel's vLLM shared the driver node, CUDA graph capture took 117 s
-  and the server missed the 300 s health check. With the driver and a GPU-less Ray
-  head on a separate CPU node, capture took 19 s and the run completed.
-- GEMM throughput, kernel launch latency, H2D bandwidth, TP4 all-reduce and a CPU
-  loop measure the same on all four original nodes.
-
-A follow-up on another pair of H100 nodes (2026-11-28) did not reproduce the effect:
-
-| Native sync, 4 steps (first skipped) | actor train (s/step) | vs actor on the other node |
-| --- | ---: | ---: |
-| actor on the other node | 8.163 | |
-| actor on the driver node | 8.218 | +0.7% |
-| actor on the driver node, launched exactly like the original runs | 8.321 | +1.9% |
-
-- Three changes on the driver-node layout moved actor train by at most 2.1%:
-  `srun --cpu-bind=none`, the driver confined to 32 CPUs, and 8 OMP threads for
-  the driver.
-- Per-step spread of actor train within a run is 0.11-0.20 s.
-
-Checked against the scheduler records of the original runs and ruled out:
-
-- **A small CPU set per Slurm step.** Every Ray head, worker and driver step of
-  the slow runs had 64 CPUs, the same as the fast runs.
-- **Other jobs on the same nodes.** No other job overlapped either slow run or the
-  two fast reference runs.
-- **Mixing CUDA runtimes.** A stray `CUDA_HOME` can make Transformer Engine load
-  `libcudart.so.13` next to torch cu129's `.so.12`, but that only happened in a
-  failed follow-up attempt.
-
-Both slow native runs (38.47 s unfused, 15.20 s fused RoPE) ran in the same
-allocation, with the actor on the same node. Among the original runs found in the
-scheduler records, the actor shared the driver's node on no other node. The
-slowdown therefore cannot be separated from that allocation, and driver placement
-as such is not shown to matter.
-
-**The root cause is still open.** These factors were neither varied nor compared
-with the follow-up:
-
-- the date, and the state of the cluster and the shared filesystem;
-- the contents of the environment bundle at the time;
-- the driver's working directory (the original launch script starts it in the
-  RL-Kernel source tree);
-- for the 38.47 s run only, a Ray cluster that had already been up for hours.
-
-**Layout used for the follow-up, and recommended for re-runs:**
-
-- every Ray head, worker and driver step gets the allocation's full CPUs;
-- a fresh Ray cluster per run;
-- the driver started from the output directory;
-- no `CUDA_HOME` export;
-- a fixed actor placement, recorded together with a cpuset snapshot of both nodes.
-
-Preliminary sync numbers (s/step). The native runs have 10 steps, with the actor
-alone on a node and vLLM still sharing the driver node. The RL-Kernel run has 5
-steps, with the driver on a CPU node.
-
-| Metric | native | native, fused RoPE | RL-Kernel round 1 |
-| --- | ---: | ---: | ---: |
-| Actor train | 8.16 | 5.34 | 7.01 |
-| Recompute logp | 4.12 | 2.26 | 2.88 |
-| End-to-end step | 28.53 | 22.33 | 26.35 |
-
-Fused RoPE makes native train 0.65x and recompute 0.55x of unfused native (paired
-95% CI [0.65x, 0.66x] and [0.54x, 0.55x]). Async runs give the same ratios: train
-8.16 to 5.37 s and recompute 4.33 to 2.36 s. The rollout columns are not
-comparable, because the layouts differ. Measured this way, RL-Kernel round 1
-trains about 1.3x slower than fused-RoPE native. The round 1 speedups vs native
-in the Summary do not hold.
-
-Next, all arms (native, native fused RoPE, RL-Kernel before and after round 1;
-sync, async and profiles) will be re-run in one layout. The tables and figures
-above will then be replaced.
-
-- The layout above is enough. A CPU node for the driver is no longer needed.
-- Each re-run should start with an actor-on/actor-off pair. That pair shows whether
-  the nodes in use show the placement effect.
-
-Raw runs and a layout map: `areal-ropefusion-placement-run.tar.gz` in the
-[release](https://github.com/fusheng-ji/RL-Kernel/releases/tag/areal-perf-round1-logs).
-Follow-up runs, scheduler records and launch scripts:
-[`h100-handoff/areal-placement-20261124-results/`](https://github.com/fusheng-ji/RL-Kernel/tree/67db2428c4e547b5624dacdb79324119ff26619c/h100-handoff/areal-placement-20261124-results)
-(`SUMMARY.md`, `C/`, `rootcause/`).
-
 ## Caveats and next steps
 
-- vLLM rollouts differ between runs even with identical code, because sampled
-  lengths differ and so do the training batches. End-to-end runs therefore cannot
-  prove that a change is bitwise neutral. Each change is proven by the GPU
-  path-equivalence tests, and each run must show 0 mismatches between training
-  and rollout.
-- The fast paths cover CP=1. CP>1 keeps the grouped attention path unchanged.
-- Candidates for round 2, which touch the GEMM contract or need larger changes:
-  - cache GEMM heuristics or pin the algorithm;
-  - call the compiled FA4 kernels without the Python dispatch layer;
-  - fuse the RL-Kernel wrappers to cut custom-op dispatch;
-  - reduce the framework's host syncs (`_local_scalar_dense`: about 6.2k calls
-    per profiled step in native and 5.5k in RL-Kernel).
+- **Bitwise neutrality.** vLLM rollouts differ between runs even with identical
+  code, because sampled lengths differ, and so do the training batches.
+  End-to-end runs therefore cannot prove that a change is bitwise neutral.
+  - Each change is proven by the GPU path-equivalence tests.
+  - Each run must show 0 mismatches between training and rollout.
+- **Scope.** The fast paths cover CP=1. CP>1 keeps the grouped attention path
+  unchanged.
+- **One allocation.** All timing comes from one allocation on one node pair.
+  Repeats agree within 1%. The cause of the earlier slowdown is open
+  ([Placement](#placement)).
+- **Round 2 targets**, ordered by the joint re-run:
+  - **Rollout.** The RL-Kernel rollout takes 1.16x to 1.18x the time of native,
+    and it bounds the async step. The per-forward host overhead
+    ([vLLM graph capture](#vllm-graph-capture-25-s-vs-7-s)) is the candidate:
+    GEMM heuristic lookups, FA4 Python dispatch and the RL-Kernel wrappers.
+  - **Deterministic TP all-reduce.** It takes 2.16 s of GPU time per profiled
+    train call, and fused native has no counterpart. Making it cheaper while
+    keeping it deterministic is part of the consistency contract.
+  - **Smaller items:**
+    - cache GEMM heuristics or pin the algorithm;
+    - call the compiled FA4 kernels without the Python dispatch layer;
+    - fuse the RL-Kernel wrappers to cut custom-op dispatch;
+    - reduce the framework's host syncs (`_local_scalar_dense`: about 6.2k calls
+      per profiled step in native and 5.5k in RL-Kernel, counted in the earlier
+      profiles).

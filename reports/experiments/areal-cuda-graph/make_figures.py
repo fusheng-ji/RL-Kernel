@@ -3,6 +3,9 @@
 
 """Regenerate figures/*.png from the run artefacts under runs/.
 
+Timing, consistency and attribution figures use the joint re-run (runs/rerun/), where all
+arms ran in one layout and one allocation. The vLLM decode panels use the single-GPU probes.
+
     python reports/experiments/areal-cuda-graph/make_figures.py
 
 Only reads runs/; needs matplotlib.
@@ -23,6 +26,7 @@ RUNS = HERE / "runs"
 FIGURES = HERE / "figures"
 
 NATIVE = "#7f7f7f"
+FUSED = "#2ca02c"
 BEFORE = "#ff7f0e"
 ROUND1 = "#1f77b4"
 COMPONENTS = (
@@ -30,6 +34,27 @@ COMPONENTS = (
     ("recompute_logp", "recompute logp", "#fdae6b"),
     ("train_step", "actor train", "#e6550d"),
     ("update_weights", "weight update", "#74c476"),
+)
+
+RR = "rerun"
+# (label, run id, arm, color); every run is one arm on its own fresh Ray cluster.
+SYNC = (
+    ("native", "S1-sync-native", "native", NATIVE),
+    ("native,\nfused RoPE", "S2-sync-native-fused", "native", FUSED),
+    ("RL-Kernel\nbefore", "S4-sync-rlk-before", "rlkernel", BEFORE),
+    ("RL-Kernel\nround 1", "S3-sync-rlk-round1", "rlkernel", ROUND1),
+)
+ASYNC = (
+    ("native", "Y4-async-native", "native", NATIVE),
+    ("native,\nfused RoPE", "Y3-async-native-fused", "native", FUSED),
+    ("RL-Kernel\nbefore", "Y1-async-rlk-before", "rlkernel", BEFORE),
+    ("RL-Kernel\nround 1", "Y2-async-rlk-round1", "rlkernel", ROUND1),
+)
+PROFILES = (
+    ("native", "P1-profile-native", "native", NATIVE),
+    ("native, fused RoPE", "P2-profile-native-fused", "native", FUSED),
+    ("RL-Kernel before", "P4-profile-rlk-before", "rlkernel", BEFORE),
+    ("RL-Kernel round 1", "P3-profile-rlk-round1", "rlkernel", ROUND1),
 )
 
 
@@ -69,41 +94,31 @@ def _stacked(ax, arms: list[tuple[str, dict]], components, title: str) -> None:
     for i, (_, perf) in enumerate(arms):
         total = perf["means"]["step_seconds"]
         ax.text(i, total + 1.5, f"{total:.1f} s", ha="center", fontsize=9)
+    top = max(perf["means"]["step_seconds"] for _, perf in arms)
+    ax.set_ylim(0, max(ax.get_ylim()[1], top * 1.12))
     ax.set_title(title)
     ax.set_ylabel("seconds per step (steady-state mean)")
     ax.tick_params(axis="x", labelsize=8)
 
 
 def step_breakdown() -> None:
-    sync = [
-        ("native", _perf("baseline/S3-sync-graph", "native")),
-        ("RL-Kernel\nbefore", _perf("baseline/S3-sync-graph", "rlkernel")),
-        ("RL-Kernel\nround 1", _perf("round1/S3-sync-graph", "rlkernel")),
-    ]
-    asyn = [
-        ("native\n(baseline run)", _perf("baseline/S4-async-graph", "native")),
-        ("RL-Kernel\nbefore", _perf("baseline/S4-async-graph", "rlkernel")),
-        ("native\n(round 1 run)", _perf("round1/S4-async-graph", "native")),
-        ("RL-Kernel\nround 1", _perf("round1/S4-async-graph", "rlkernel")),
-    ]
+    sync = [(label, _perf(f"{RR}/{run}", arm)) for label, run, arm, _ in SYNC]
+    asyn = [(label, _perf(f"{RR}/{run}", arm)) for label, run, arm, _ in ASYNC]
     sync = [item for item in sync if item[1]]
     asyn = [item for item in asyn if item[1]]
     fig, axes = plt.subplots(1, 2, figsize=(13, 5), sharey=True)
     _stacked(axes[0], sync, COMPONENTS, "sync, vLLM CUDA graphs")
     _stacked(axes[1], asyn, COMPONENTS[1:], "async (max off-policyness 1), CUDA graphs\n"
-             "rollout overlaps training")
+             "rollout overlaps training; the step is bound by rollout")
     handles, names = axes[0].get_legend_handles_labels()
     fig.legend(handles, names, loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.04))
-    fig.suptitle("Qwen3-8B, 2 x 4 H100: time per RL step", y=1.09)
+    fig.suptitle("Qwen3-8B, 2 x 4 H100: time per RL step (joint re-run, one layout)", y=1.09)
     _save(fig, "step_breakdown.png")
 
 
 def per_step_times() -> None:
-    arms = [
-        ("native", _perf("baseline/S3-sync-graph", "native"), NATIVE),
-        ("RL-Kernel before", _perf("baseline/S3-sync-graph", "rlkernel"), BEFORE),
-        ("RL-Kernel round 1", _perf("round1/S3-sync-graph", "rlkernel"), ROUND1),
-    ]
+    arms = [(label.replace("\n", " "), _perf(f"{RR}/{run}", arm), color)
+            for label, run, arm, color in SYNC]
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.2))
     for ax, key, title in ((axes[0], "timeperf/train_step", "actor train"),
                            (axes[1], "timeperf/recompute_logp", "recompute logp")):
@@ -130,9 +145,9 @@ def _fraction(stats: list[dict], num: str, den: str) -> list[float]:
 
 
 def consistency_sync() -> None:
-    native = _stats("round1/S3-sync-observe", "native")
-    rlk = _stats("round1/S3-sync-graph", "rlkernel")
-    native_r3 = native or _stats("baseline/S3-sync-graph", "native")
+    native = _stats(f"{RR}/S1-sync-native", "native")  # --native-observe
+    rlk = _stats(f"{RR}/S3-sync-rlk-round1", "rlkernel")
+    native_r3 = native
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.2))
     top = 1.0
     if native:
@@ -167,12 +182,7 @@ def consistency_sync() -> None:
 
 
 def consistency_async() -> None:
-    arms = [
-        ("native\n(baseline run)", _stats("baseline/S4-async-graph", "native")),
-        ("RL-Kernel\nbefore", _stats("baseline/S4-async-graph", "rlkernel")),
-        ("native\n(round 1 run)", _stats("round1/S4-async-graph", "native")),
-        ("RL-Kernel\nround 1", _stats("round1/S4-async-graph", "rlkernel")),
-    ]
+    arms = [(label, _stats(f"{RR}/{run}", arm)) for label, run, arm, _ in ASYNC]
     arms = [(label, stats) for label, stats in arms if stats]
     prefix = "compute_logp/consistency/"
     parts = (
@@ -218,27 +228,25 @@ def _profile(stage: str, arm: str, kind: str) -> dict | None:
 
 
 def attribution() -> None:
-    arms = [("native", "round1/S3-profile", "native", NATIVE),
-            ("RL-Kernel before", "round1/S3-profile-base", "rlkernel", BEFORE),
-            ("RL-Kernel round 1", "round1/S3-profile", "rlkernel", ROUND1)]
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.5), sharey=True)
+    arms = [(label, f"{RR}/{run}", arm, color) for label, run, arm, color in PROFILES]
+    fig, axes = plt.subplots(1, 2, figsize=(14, 4.5), sharey=True)
     for ax, kind, title in ((axes[0], "forward_batch", "recompute logp (forward_batch)"),
                             (axes[1], "train_batch", "actor train (train_batch)")):
         names = ["GPU kernels\n(total)"] + [label for _, label in RANGES]
-        width = 0.27
+        width = 0.2
         for j, (label, stage, arm, color) in enumerate(arms):
             data = _profile(stage, arm, kind)
             if data is None:
                 continue
             values = [data["device_kernel_s"]] + [
                 data["ranges"].get(key, {}).get("device_s", 0.0) for key, _ in RANGES]
-            xs = [i + (j - 1) * width for i in range(len(names))]
+            xs = [i + (j - 1.5) * width for i in range(len(names))]
             ax.bar(xs, values, width=width, color=color, label=label)
         ax.set_xticks(range(len(names)))
         ax.set_xticklabels(names, fontsize=8)
         ax.set_title(title)
         ax.set_ylabel("GPU seconds, rank 0, one profiled step")
-    axes[0].legend()
+    axes[1].legend()
     fig.suptitle("torch.profiler attribution (forward ranges; CUPTI inflates many small kernels)",
                  y=1.02)
     _save(fig, "attribution.png")
@@ -247,9 +255,9 @@ def attribution() -> None:
 def vllm_probe() -> None:
     probes = RUNS / "round1" / "probes"
     capture = [
-        ("native", _perf("baseline/S3-sync-graph", "native"), NATIVE),
-        ("RL-Kernel before", _perf("baseline/S3-sync-graph", "rlkernel"), BEFORE),
-        ("RL-Kernel round 1", _perf("round1/S3-sync-graph", "rlkernel"), ROUND1),
+        ("native", _perf(f"{RR}/S1-sync-native", "native"), NATIVE),
+        ("RL-Kernel before", _perf(f"{RR}/S4-sync-rlk-before", "rlkernel"), BEFORE),
+        ("RL-Kernel round 1", _perf(f"{RR}/S3-sync-rlk-round1", "rlkernel"), ROUND1),
     ]
     decode = [("native", "native", NATIVE), ("RL-Kernel before", "rlkernel-before", BEFORE),
               ("RL-Kernel round 1", "rlkernel-round1", ROUND1)]
