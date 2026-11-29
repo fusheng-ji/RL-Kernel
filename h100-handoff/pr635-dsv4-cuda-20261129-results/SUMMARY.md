@@ -30,6 +30,11 @@ Data only; the conclusions are the owner session's. **S0 is done** (with enroot,
   - `tests/models/deepseek_v4/test_dsv4_model.py::test_load_from_directory`: `torch.OutOfMemoryError` in `sm90_moe_expand_w8` (`rl_engine/moe/backends/sm90_fused_mlp.py:243`), allocating 4.00 GiB with 1.87 GiB free of 93.09 GiB; the pytest process held 91.21 GiB at that point.
   - Skip reasons (`-rs`): Ascend NPU required (48), requires at least two CUDA devices (20; R1 has one GPU visible), `triton_kernels` and `torchao` optional baselines (1 each), `DSV4_REF` not set (1), `DSV4_META` not set (1).
 - Not rerun. On the user's go-ahead, R2 started anyway (the README gates on R2).
+- Count: 2 + 1181 + 72 = 1255 collected (H200: 1217 + 72 = 1289). Per-directory counts cannot be taken from this log: `pytest -q` prints progress dots, no per-test lines (`grep -oE '^tests/[^:]+'` only finds the three traceback lines of the two failures).
+- **Isolation checks, diagnostic data only** (`R1/diag/`; node-a of `<JOB_4>`, GPU 0, 19:47–19:48Z, same container and R1 exports, each test in its own process; R1 stays at 2 failed):
+  - `test_dsv4_model.py::test_load_from_directory` alone: **1 passed** in 26.1 s (`load-alone.txt`).
+  - `test_dsv4_mhc_golden.py::test_batch_invariant[cpu]` alone: **1 failed** (`mhc-cpu-alone.txt`); with `OMP_NUM_THREADS=1`: **1 failed** (`mhc-cpu-omp1.txt`).
+  - `cpu.txt`: AMD EPYC 9254 24-Core, 2 sockets × 24 cores × 2 threads, 2 NUMA nodes; torch CPU capability `AVX512`; ATen OpenMP backend, 46 threads (`OMP_NUM_THREADS` not set), MKL 2024.2, oneDNN v3.12.0.
 
 ## Steps
 

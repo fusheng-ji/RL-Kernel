@@ -1,0 +1,22 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+__________________________ test_batch_invariant[cpu] ___________________________
+
+device = 'cpu'
+
+    @pytest.mark.parametrize("device", DEVICES)
+    def test_batch_invariant(device):
+        res, fn, scale, base = _inputs(6, 128, device, seed=5)
+        full = _pre(res, fn, scale, base)
+        part = _pre(res[2:4].contiguous(), fn, scale, base)
+        for a, b in zip(full, part):
+>           assert torch.equal(a[2:4], b)
+E           assert False
+E            +  where False = <built-in method equal of type object at 0x72ebde9f4f20>(tensor([[0.8922, 0.4763, 1.3680, 0.5771],\n        [1.1243, 0.3996, 1.3824, 1.8523]]), tensor([[0.8922, 0.4763, 1.3680, 0.5771],\n        [1.1243, 0.3996, 1.3824, 1.8523]]))
+E            +    where <built-in method equal of type object at 0x72ebde9f4f20> = torch.equal
+
+tests/ops/mhc/test_dsv4_mhc_golden.py:188: AssertionError
+=========================== short test summary info ============================
+FAILED tests/ops/mhc/test_dsv4_mhc_golden.py::test_batch_invariant[cpu] - ass...
+1 failed in 1.98s
+exit=1
