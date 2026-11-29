@@ -1,0 +1,14 @@
+B200, clean frozen trees, one node per job (8 GPUs), strict extension built in the checkout (h3-cuda-strict-v1, Triton 3.7.1).
+Inputs: t2i_upscaled (768 x 1024, 4,383 rows) and edit_two_refs (2048 x 2048, two references, 17,203 rows), captured from the released pipeline for #869.
+
+At a1ca4b230 (head):
+pytest tests/models/minimax_h3_image/test_h3_image_lora_gate.py, 8 GPUs: 26 passed in 178.55s (0:02:58)
+
+At 737a0a3c6 (the gate commit; a1ca4b230 changes only the head record of the training step):
+canonical run Grid(1, 1), released weights, t2i_upscaled steps 0-5 + edit_two_refs steps 0, 5: ok; controls repeat_bitwise, no_lora_training_equals_rollout, recipe_init_dA_zero, recipe_init_dB_nonzero, recipe_init_velocity_equals_rollout all true; 671 gradients per step, none non-finite, none zero.
+grids TP2, CP2 ring, CP2 Ulysses, CP3 ring, CP4 ring, TP2 x CP2 ring, TP4 x CP2 ring on the same 8 steps: all ok; 1,600 rank checks (finite, nonzero, base_frozen, head_is_step, train_equals_rollout, same_plan_on_every_rank, gradients_equal_canonical, velocity_equals_canonical), none false.
+pytest test_h3_image_parallel.py + test_h3_image_output_gather.py + test_h3_image_geometry.py, 8 GPUs: 68 passed in 351.38s (0:05:51)
+pytest tests/models/minimax_h3_image, one GPU visible, OMP_NUM_THREADS=16: 1 failed, 595 passed, 33 skipped in 474.39s (0:07:54). The failure: test_training_and_rollout_share_the_velocity_and_the_artifacts (the training step's head record lacked the rollout's projection key; velocity equal). Fixed in a1ca4b230; passes in the 26 above.
+pytest test_h3_image_lora_gate.py at 737a0a3c6, 8 GPUs: 1 failed (the same test), 25 passed.
+
+Local CPU (no CUDA), at a1ca4b230: pytest tests/models/minimax_h3_image: 476 passed, 153 skipped.
