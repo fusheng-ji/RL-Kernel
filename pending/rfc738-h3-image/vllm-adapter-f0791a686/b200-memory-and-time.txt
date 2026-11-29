@@ -1,0 +1,40 @@
+B200 (183,359 MiB per GPU), released weights, fixtures t2i_upscaled (4,383 rows) and edit_two_refs (17,203 rows).
+Memory is nvidia-smi memory.used sampled every 2 s (MiB, caching allocator included); 1 GiB = 1024 MiB.
+"install" = from engine start until the first request; "serving" = while the two requests run.
+
+Head 4c4ac0d24 (engine DiT released before the strict transformer loads), one job, arms of a phase in parallel:
+
+Arm (engine grid)                      GPUs   install peak (MiB)        serving peak (MiB)        engine DiT released per rank
+strict, DiT TP4, text-encoder TP4      0-3    83,764 (81.8 GiB)         88,810 (86.7 GiB) each    15.4 GiB
+strict, Ulysses SP2                    4,5    118,436 / 69,270          126,458 / 76,662          61.7 GiB
+strict, DiT TP2                        6,7    117,614 / 68,484          127,526 / 78,060          30.9 GiB
+strict, 1 GPU                          0      116,186                   125,856 (122.9 GiB)       61.7 GiB
+replay, canonical Grid(1,1), no vLLM   1 each 75,498 (73.7 GiB)
+
+TP4 / text-encoder TP4, rank 0 over time at 4c4ac0d24:
+  engine loaded (DiT share + text-encoder share + VAE)   33,952 MiB
+  engine DiT share released                               19,492 MiB
+  strict transformer loaded (full weights per rank)       81,976 MiB
+  serving both fixtures                                   88,096-88,810 MiB (86.7 GiB)
+
+The same arms at e4b8ac648 (DiT released after the strict load), for comparison:
+  strict TP4 / TE TP4    99,648 MiB (97.3 GiB) at install, 88,966 MiB serving   (2 s samples)
+  strict 1 GPU           179,390 peak, 125,064 serving                          (10 s samples)
+  strict Ulysses SP2     181,606 / 132,442 peak, 125,258 / 75,920 serving       (10 s samples)
+  strict DiT TP2         149,406 / 101,472 peak, 127,598 / 77,752 serving       (10 s samples)
+  observe, 1 GPU         121,864                                                (10 s samples)
+  observe TP4 / TE TP4   38,036 each                                            (2 s samples; the observe path is unchanged by 4c4ac0d24)
+
+Every engine and replay digest at 4c4ac0d24 equals the e4b8ac648 run of the same arm
+(step records, final rows, output bytes, text states, heads, weights): 1,094 digests, 0 differ.
+
+Times (s), 4c4ac0d24        T2I     edit    install   whole arm (wall, incl. engine start)
+strict DiT TP4 / TE TP4     12.1    171.8   284.8     710
+strict Ulysses SP2          21.5    271.9   282.5     816
+strict DiT TP2              19.6    272.4   283.3     814
+strict 1 GPU                48.2    533.4   141.8     842
+(the three phase-A arms loaded their strict weights at the same time from one filesystem; alone, the
+ TP4 install took 196 s at e4b8ac648)
+observe DiT TP4 / TE TP4    1.0     3.5     0.2       ~250   (e4b8ac648)
+replay canonical (1 GPU)    33.5    470.0   -         723 (incl. load; e4b8ac648, same result at 4c4ac0d24)
+tests (test_h3_image_omni_rollout.py, 1 GPU): 20 passed in 83.9 s at 4c4ac0d24, 20 passed in 100.6 s at f0791a686
