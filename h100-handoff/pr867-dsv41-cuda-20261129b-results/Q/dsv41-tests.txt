@@ -1,0 +1,39 @@
+........................................................................ [ 35%]
+........................................................................ [ 70%]
+....................F......................................              [100%]
+=================================== FAILURES ===================================
+__________________________ test_batch_invariant[cpu] ___________________________
+
+device = 'cpu'
+
+    @pytest.mark.parametrize("device", DEVICES)
+    def test_batch_invariant(device):
+        res, fn, scale, base = _inputs(6, 128, device, seed=5)
+        full = _pre(res, fn, scale, base)
+        part = _pre(res[2:4].contiguous(), fn, scale, base)
+        for a, b in zip(full, part):
+>           assert torch.equal(a[2:4], b)
+E           assert False
+E            +  where False = <built-in method equal of type object at 0x75fc217f4f20>(tensor([[0.8922, 0.4763, 1.3680, 0.5771],\n        [1.1243, 0.3996, 1.3824, 1.8523]]), tensor([[0.8922, 0.4763, 1.3680, 0.5771],\n        [1.1243, 0.3996, 1.3824, 1.8523]]))
+E            +    where <built-in method equal of type object at 0x75fc217f4f20> = torch.equal
+
+tests/ops/mhc/test_dsv4_mhc_golden.py:188: AssertionError
+=============================== warnings summary ===============================
+tests/models/deepseek_v41/test_dsv41_act_quant.py::test_equals_the_reference_kernel
+  <WORK>/e2e635/envs/rlk/lib/python3.12/site-packages/tilelang/utils/deprecated.py:34: DeprecationWarning: T.symbolic(...) is deprecated, use T.dynamic(...) instead and will be removed in v0.1.9
+    deprecated_warning(method_name, new_method_name, phaseout_version)
+
+tests/models/deepseek_v41/test_dsv41_act_quant.py::test_equals_the_reference_kernel
+tests/models/deepseek_v41/test_dsv41_act_quant.py::test_equals_the_reference_kernel
+  <WORK>/e2e635/envs/rlk/lib/python3.12/site-packages/tilelang/language/tir/op.py:2220: DeprecationWarning: T.reinterpret(dtype, value) is deprecated, use reinterpret(value, dtype) instead
+    deprecated_warning("T.reinterpret(dtype, value)", "reinterpret(value, dtype)")
+
+tests/models/deepseek_v41/test_dsv41_act_quant.py::test_equals_the_reference_kernel
+  <WORK>/e2e635/envs/rlk/lib/python3.12/site-packages/tilelang/jit/kernel.py:161: DeprecationWarning: `tl.disable_tma_lower` is deprecated and will be removed in v0.1.10. Use `T.copy(..., disable_tma=True)` per-copy instead.
+    instance = cls(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/integrations/test_dsv4_verl_provider.py:9: needs RL-Align/verl with the engine provider boundary
+1 failed, 202 passed, 1 skipped, 4 warnings in 134.65s (0:02:14)
+exit=1
