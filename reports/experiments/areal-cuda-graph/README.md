@@ -521,7 +521,7 @@ Raw runs of the original placement work and a layout map:
 `areal-ropefusion-placement-run.tar.gz` in the
 [release](https://github.com/fusheng-ji/RL-Kernel/releases/tag/areal-perf-round1-logs).
 Follow-up runs, scheduler records and launch scripts:
-[`h100-handoff/areal-placement-20261124-results/`](https://github.com/fusheng-ji/RL-Kernel/tree/76b393b9b822649496c780b6293e4c1df440b75f/h100-handoff/areal-placement-20261124-results)
+[`h100-handoff/areal-placement-20261124-results/`](https://github.com/fusheng-ji/RL-Kernel/tree/77f08e747b566d21c8f6f1b011f3d2a8612064c0/h100-handoff/areal-placement-20261124-results)
 (`SUMMARY.md`, `C/`, `rootcause/`; the graph-capture retest is in `rootcause/graph-capture/`).
 
 ## Tests
@@ -578,7 +578,7 @@ the JSON summary and `key_averages` table for each profiled `forward_batch` and
 
 The joint re-run's complete logs (driver, Ray, AReaL services and the per-minute
 process snapshots of both nodes) are on the
-[`handoff/h100-areal-rerun-results-20261129`](https://github.com/fusheng-ji/RL-Kernel/tree/a34872534/h100-handoff/areal-rerun-20261129-results)
+[`handoff/h100-areal-rerun-results-20261129`](https://github.com/fusheng-ji/RL-Kernel/tree/117f447930fc5b75ec5d4e5ea6f9c2dad0213603/h100-handoff/areal-rerun-20261129-results)
 branch.
 
 The complete run directories of the earlier runs are attached to the
