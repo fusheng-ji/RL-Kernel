@@ -1,0 +1,31 @@
+# fp8-M2c-b on <JOB_1>: Slurm steps and file times (written 2026-11-29 for the reviewer's question)
+## sacct -j <JOB_1> (Start/End in UTC, converted from sacct's local CET)
+<JOB_1>|h100_8l|TIMEOUT|2026-11-27T06:38:39Z|2026-11-29T06:38:40Z
+<JOB_1>.438|rm|COMPLETED|2026-11-29T04:45:27Z|2026-11-29T04:45:42Z|<NODES>
+<JOB_1>.439|bash|CANCELLED by <UID>|2026-11-29T04:46:39Z|2026-11-29T04:51:51Z|node-a
+<JOB_1>.440|bash|COMPLETED|2026-11-29T04:46:40Z|2026-11-29T04:47:13Z|<NODES>
+<JOB_1>.441|bash|COMPLETED|2026-11-29T04:47:13Z|2026-11-29T04:57:36Z|node-a
+<JOB_1>.442|bash|COMPLETED|2026-11-29T04:47:13Z|2026-11-29T04:57:06Z|node-b
+## file modification times (UTC)
+2026-11-29 07:10:09.304566534 +0000 vime/runs/drift/progress.txt
+2026-11-29 04:47:15.261916000 +0000 vime/runs/drift/fp8-M2c-b/env.txt
+2026-11-29 04:51:44.903949992 +0000 vime/runs/drift/fp8-M2c-b/node0.log
+2026-11-29 04:51:48.410597590 +0000 vime/runs/drift/fp8-M2c-b/node1.log
+2026-11-29 04:56:54.450829996 +0000 vime/runs/drift/fp8-M2c-b/probe-rank0.jsonl
+2026-11-29 04:56:59.226348813 +0000 vime/runs/drift/fp8-M2c-b/train.log
+2026-11-29 04:57:01.800971339 +0000 vime/runs/drift/fp8-M2c-b/rc
+2026-11-29 04:57:01.802596571 +0000 vime/runs/drift/fp8-M2c-b/DONE
+## writer of rc (handoff node_run.sh line 43)
+echo ${PIPESTATUS[0]} > $RUN/rc; touch $RUN/DONE
+## driver loop (handoff common.sh lines 42-44)
+  wait ${pids[0]}; st=$?; touch $RUN/DONE; wait
+  [ ! -f $RUN/rc ] && [ $st = 124 ] && echo timeout > $RUN/rc
+  echo "$(date -u +%T) END $1 rc=$(cat $RUN/rc 2>/dev/null || echo none)" >> $S/progress.txt
+## progress.txt lines for round 3 V4
+04:20:30 START qat-M2c-a
+04:35:04 END qat-M2c-a rc=0
+04:35:19 START fp8-M2c-a
+04:45:12 END fp8-M2c-a rc=0
+04:47:13 START fp8-M2c-b
+06:55:38 START qat-M2c-b
+07:10:09 END qat-M2c-b rc=0

@@ -46,6 +46,7 @@ Megatron-run ae76c60e6c35d913867d6dd7bad0f30b128b54e7 diff=95f19b25da8b1ff7  1 f
 - QAT stays within 0.08–0.10 (B200: 0.079 and 0.083 at step 23), and its entropy does not collapse (B200: 2.57, 2.66).
 - The training peak is about 57 GiB (README: about 57 GiB on H100), against round 1's M2 OOM.
 - Rollouts are not deterministic, so the curves compare by trend only.
+- **`fp8-M2c-b` has no `END` line in `progress.txt`.** The case ran to the end, and its `rc` `0` was written by the handoff's own `node_run.sh` (line 43, `echo ${PIPESTATUS[0]} > $RUN/rc; touch $RUN/DONE`) at 04:57:01Z, 2 ms before `DONE`, not by hand; the head and worker steps `<JOB_1>.441` / `.442` ended `COMPLETED` at 04:57:36Z / 04:57:06Z. What ended early, at 04:51:51Z, was the driver step `<JOB_1>.439`: the `common.sh` loop that writes `START`/`END`, carries `node0.log`/`node1.log` through its `srun` clients and starts the next case. It ran as a background shell of our coordinating session, which lost its connection to its host at that time, so Slurm shows the step as cancelled by our user. It was neither cancelled on purpose nor `<JOB_1>`'s time limit (06:38:40Z); so `qat-M2c-b` did not start on `<JOB_1>` and was run on `<JOB_3>` at 06:55:38Z (`round3/V4/fp8-M2c-b-steps.txt`).
 
 **V3 det replays** (`round3/V3det/V3det-summary.json`, 1024 tokens each):
 - `det-R0b_vs_det-R0a`: **bitwise_equal_frac 1.0**.
