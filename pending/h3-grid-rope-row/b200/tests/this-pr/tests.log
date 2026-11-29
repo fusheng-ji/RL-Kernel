@@ -1,0 +1,187 @@
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+...sssss..................................................s......s...... [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+......................................sss.............................ss [ 18%]
+sss..............................................................sss.... [ 21%]
+ss...................................................................... [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+.....s.................................................................. [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+.....................ssssssss...........s............................... [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+...s.ssssssssssssssssssssssssssssss..................ss................. [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+.......................................s................................ [ 63%]
+..........sssssssss..................................................... [ 66%]
+.........................................s.............................. [ 68%]
+..........F............................................................. [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+..........s............................................................. [ 80%]
+........................................................................ [ 82%]
+.......................................................................F [ 84%]
+........................................................................ [ 87%]
+.........................................F.............................. [ 89%]
+........................................................................ [ 92%]
+.......................................................sssssss.......... [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+............................                                             [100%]
+=================================== FAILURES ===================================
+_____________ test_nodes_accuracy_repeat_batch_and_isolated[1-257] _____________
+
+refiner_weights = {'token_refiner.refiner_blocks.0.norm1.weight': tensor([0.9492, 0.7734, 0.9023,  ..., 0.8359, 0.7656, 0.8984], device=...     [-0.0776,  0.0403,  0.0126,  ..., -0.0128,  0.0439,  0.0193]],
+       device='cuda:0', dtype=torch.bfloat16), ...}
+block = 1, tokens = 257
+
+    @needs_gpu
+    @pytest.mark.parametrize("tokens", [1, 64, 257])
+    @pytest.mark.parametrize("block", [0, 1])
+    def test_nodes_accuracy_repeat_batch_and_isolated(refiner_weights, block, tokens):
+        report = hr.run_refiner_case(refiner_weights, block=block, tokens=tokens, seed=3)
+        assert report["first_repeat_drift"] is None
+        assert report["first_batch_drift"] is None
+        for entry in report["nodes"]:
+            name = entry["node"]
+>           assert entry["candidate_rel_err_vs_golden"] <= (
+                FORWARD_FACTOR * entry["provider_rel_err_vs_golden"] + FORWARD_FLOOR
+            ), name
+E           AssertionError: swiglu
+E           assert 0.012112910519658411 <= ((1.25 * 0.008155954869872396) + 0.001)
+
+tests/models/minimax_h3/test_h3_token_refiner.py:93: AssertionError
+----------------------------- Captured stdout call -----------------------------
+INFO 11-29 14:39:29 [RL-Kernel]: KernelRegistry initialized for cuda
+INFO 11-29 14:39:29 [RL-Kernel]: TritonDetGemmOp ready (deterministic, autotune disabled).
+INFO 11-29 14:39:29 [RL-Kernel]: Successfully linked to _C.deterministic_attention_forward/backward.
+INFO 11-29 14:39:29 [RL-Kernel]: Successfully linked to precompiled _C.swiglu_forward kernel.
+------------------------------ Captured log call -------------------------------
+INFO     RL-Kernel:registry.py:1424 KernelRegistry initialized for cuda
+INFO     RL-Kernel:det_gemm.py:1425 TritonDetGemmOp ready (deterministic, autotune disabled).
+INFO     RL-Kernel:deterministic_attn.py:118 Successfully linked to _C.deterministic_attention_forward/backward.
+INFO     RL-Kernel:swiglu.py:112 Successfully linked to precompiled _C.swiglu_forward kernel.
+____________________ test_cpu_refusal_preserves_provenance _____________________
+
+tmp_path = PosixPath('<TMP>/pytest-of-<user>/pytest-0/test_cpu_refusal_preserves_pro0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ffc567de1e0>
+
+    def test_cpu_refusal_preserves_provenance(tmp_path, monkeypatch):
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+        path = tmp_path / "report.json"
+        assert runner.main(["--output", str(path)]) == 2
+        report = json.loads(path.read_text())
+        assert report["status"] == "error"
+>       assert "SM90 GPU is required" in report["error"]
+E       assert 'SM90 GPU is required' in "CalledProcessError: Command '['git', 'rev-parse', 'HEAD']' returned non-zero exit status 128."
+
+tests/validation/operators/test_h3_projection_runner.py:32: AssertionError
+----------------------------- Captured stderr call -----------------------------
+fatal: not a git repository (or any of the parent directories): .git
+____________ test_ws1_cuda_and_triton_candidate_runtime_provenance _____________
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="WS1 candidate evidence requires CUDA")
+    def test_ws1_cuda_and_triton_candidate_runtime_provenance():
+        proc = subprocess.run(
+            [sys.executable, str(EVIDENCE_SCRIPT), "--emit-json", "-"],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+            timeout=600,
+        )
+>       assert proc.returncode == 0, proc.stderr
+E       AssertionError: error: strict RL-Kernel SM90 GEMM was requested, but the extension was built without KERNEL_ALIGN_DET_GEMM_SM90=1; refusing naive fallback
+E         
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['<E>/bin/python', '<TMP>/wt/tools/validation/opera... SM90 GEMM was requested, but the extension was built without KERNEL_ALIGN_DET_GEMM_SM90=1; refusing naive fallback\n').returncode
+
+tests/validation/operators/test_ws1_candidate_evidence.py:30: AssertionError
+=============================== warnings summary ===============================
+tests/models/minimax_h3/test_h3_audio_vae.py::test_module_is_bitwise_diffusers
+tests/models/minimax_h3/test_h3_audio_vae.py::test_rows_and_waveform_match_diffusers_pipeline_blocks
+tests/models/minimax_h3/test_h3_audio_vae.py::test_strict_policy_is_close_to_diffusers
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors0]
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors1]
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors2]
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors3]
+tests/models/minimax_h3/test_h3_ref2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline
+  <E>/lib/python3.12/site-packages/torch/nn/utils/weight_norm.py:144: FutureWarning: `torch.nn.utils.weight_norm` is deprecated in favor of `torch.nn.utils.parametrizations.weight_norm`.
+    WeightNorm.apply(module, name, dim)
+
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors0]
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors1]
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors2]
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors3]
+tests/models/minimax_h3/test_h3_ref2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline
+  <E>/lib/python3.12/site-packages/huggingface_hub/utils/_validators.py:206: UserWarning: The `local_dir_use_symlinks` argument is deprecated and ignored in `hf_hub_download`. Downloading to a local directory does not use symlinks anymore.
+    warnings.warn(
+
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors0]
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors1]
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors2]
+tests/models/minimax_h3/test_h3_fl2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline[anchors3]
+tests/models/minimax_h3/test_h3_ref2va_pipeline.py::test_preprocessing_matches_the_tiny_diffusers_pipeline
+  <PROVIDER>/src/diffusers/utils/deprecation_utils.py:23: FutureWarning: `torch_dtype` is deprecated and will be removed in version 1.0.0. Please use `dtype` instead.
+    deprecate("torch_dtype", "1.0.0", _TORCH_DTYPE_DEPRECATION_MESSAGE)
+
+tests/models/minimax_h3/test_h3_sglang_rollout.py: 14 warnings
+  <E>/lib/python3.12/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/models/minimax_h3/test_h3_token_refiner.py::test_nodes_accuracy_repeat_batch_and_isolated[1-257]
+FAILED tests/validation/operators/test_h3_projection_runner.py::test_cpu_refusal_preserves_provenance
+FAILED tests/validation/operators/test_ws1_candidate_evidence.py::test_ws1_cuda_and_triton_candidate_runtime_provenance
+SKIPPED [1] tests/models/minimax_h3/test_h3_audio_vae.py:809: RL_KERNEL_H3_AUDIO_VAE not set (path to the Hub FL2VA/audio_vae directory)
+SKIPPED [1] tests/models/minimax_h3/test_h3_audio_vae.py:827: RL_KERNEL_H3_AUDIO_VAE not set (path to the Hub FL2VA/audio_vae directory)
+SKIPPED [2] tests/models/minimax_h3/test_h3_audio_vae.py:839: RL_KERNEL_H3_AUDIO_VAE not set (path to the Hub FL2VA/audio_vae directory)
+SKIPPED [1] tests/models/minimax_h3/test_h3_audio_vae.py:850: RL_KERNEL_H3_AUDIO_VAE not set (path to the Hub FL2VA/audio_vae directory)
+SKIPPED [1] tests/models/minimax_h3/test_h3_checkpoint_mapper_vllm.py:72: could not import 'vllm_omni.diffusion.models.minimax_h3.fasth3': No module named 'vllm_omni'
+SKIPPED [1] tests/models/minimax_h3/test_h3_checkpoint_mapper_vllm.py:215: could not import 'vllm_omni.diffusion.models.minimax_h3.minimax_h3_transformer': No module named 'vllm_omni'
+SKIPPED [3] tests/models/minimax_h3/test_h3_fixed_fp32_gemm.py:178: the GEMM rows' operators run on SM90 only
+SKIPPED [5] tests/models/minimax_h3/_tiny_pipeline.py:90: hf-internal-testing/tiny-minimax-h3-modular-pipe unavailable: hf-internal-testing/tiny-minimax-h3-modular-pipe: components not loaded: ['processor']
+SKIPPED [1] tests/models/minimax_h3/test_h3_fl2va_pipeline.py:477: could not import 'sglang.multimodal_gen.runtime.pipelines_core.stages.model_specific_stages.minimax_h3.packed_sequence': No module named 'sglang'
+SKIPPED [2] tests/models/minimax_h3/test_h3_full_chain.py:882: RL_KERNEL_H3_QWEN3VL_DIR not set (tokenizer/ and processor/ of the release)
+SKIPPED [1] tests/models/minimax_h3/test_h3_full_chain.py:897: RL_KERNEL_H3_QWEN3VL_DIR not set (tokenizer/ and processor/ of the release)
+SKIPPED [2] tests/models/minimax_h3/test_h3_full_chain.py:1024: set RL_KERNEL_H3_REPLAY_CHAIN_FIXTURES=1 on the host that sealed the fixtures
+SKIPPED [1] tests/models/minimax_h3/test_h3_one_block.py:457: the GEMM rows (#535, #554) need SM90 and Triton
+SKIPPED [7] tests/models/minimax_h3/test_h3_packed_layout.py:1110: named tensors unavailable
+SKIPPED [1] tests/models/minimax_h3/test_h3_packed_layout.py:1122: named tensors unavailable
+SKIPPED [1] tests/models/minimax_h3/test_h3_packed_layout.py:1185: named tensors unavailable
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:500: needs SGLang
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:556: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:562: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [21] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:587: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:597: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:604: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:609: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:636: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:660: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:538: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [1] tests/models/minimax_h3/test_h3_qwen3vl_layer50.py:753: RL_KERNEL_H3_QWEN3VL_DIR not set (download of MiniMaxAI/MiniMax-H3 with tokenizer/processor)
+SKIPPED [1] tests/models/minimax_h3/test_h3_ref2va_pipeline.py:802: could not import 'sglang.multimodal_gen.runtime.pipelines_core.stages.model_specific_stages.minimax_h3.packed_sequence': No module named 'sglang'
+SKIPPED [1] tests/models/minimax_h3/test_h3_runtime_integration.py:320: set VERL_OMNI_PATH to a verl-omni checkout
+SKIPPED [9] tests/models/minimax_h3/test_h3_sglang_rollout.py:582: could not import 'sglang.multimodal_gen.runtime.models.dits.minimax_h3': No module named 'sglang'
+SKIPPED [1] tests/models/minimax_h3/test_h3_timestep_sinusoid.py:129: could not import 'sglang.kernels.ops.diffusion.modulate.timestep_embedding_jit': No module named 'sglang'
+SKIPPED [1] tests/models/minimax_h3/test_h3_visual_vae.py:737: RL_KERNEL_H3_VAE_DIR not set (path to the released vae/ folder)
+SKIPPED [3] tests/ops/rope/test_rope.py:390: rope_apply_ascend is not compiled (requires an Ascend NPU build).
+SKIPPED [1] tests/ops/rope/test_rope.py:406: rope_apply_ascend is not compiled (requires an Ascend NPU build).
+SKIPPED [1] tests/ops/rope/test_rope.py:413: rope_apply_ascend is not compiled (requires an Ascend NPU build).
+SKIPPED [1] tests/ops/rope/test_rope.py:420: rope_apply_ascend is not compiled (requires an Ascend NPU build).
+SKIPPED [1] tests/ops/rope/test_rope.py:433: rope_apply_ascend is not compiled (requires an Ascend NPU build).
+3 failed, 2967 passed, 82 skipped, 32 warnings in 2824.83s (0:47:04)
