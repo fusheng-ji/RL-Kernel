@@ -1,0 +1,165 @@
+..........................................................F...........F. [  5%]
+ss...................................................................... [ 11%]
+........................................................................ [ 17%]
+.......................ss............................................... [ 22%]
+........................................................................ [ 28%]
+........................................................................ [ 34%]
+........................................................................ [ 40%]
+........................................................................ [ 45%]
+........................................................................ [ 51%]
+........................................................................ [ 57%]
+........................................................................ [ 63%]
+........................................................................ [ 68%]
+........................................................................ [ 74%]
+........................................................................ [ 80%]
+........................................................................ [ 86%]
+.........ssssssssssssssssssss.........................ssssssssssssssssss [ 91%]
+ssssssssssssssssssssssssssssss.......................................... [ 97%]
+...............................                                          [100%]
+=================================== FAILURES ===================================
+__________________________ test_batch_invariant[cpu] ___________________________
+
+device = 'cpu'
+
+    @pytest.mark.parametrize("device", DEVICES)
+    def test_batch_invariant(device):
+        res, fn, scale, base = _inputs(6, 128, device, seed=5)
+        full = _pre(res, fn, scale, base)
+        part = _pre(res[2:4].contiguous(), fn, scale, base)
+        for a, b in zip(full, part):
+>           assert torch.equal(a[2:4], b)
+E           assert False
+E            +  where False = <built-in method equal of type object at 0x74afacff4f20>(tensor([[0.8922, 0.4763, 1.3680, 0.5771],\n        [1.1243, 0.3996, 1.3824, 1.8523]]), tensor([[0.8922, 0.4763, 1.3680, 0.5771],\n        [1.1243, 0.3996, 1.3824, 1.8523]]))
+E            +    where <built-in method equal of type object at 0x74afacff4f20> = torch.equal
+
+tests/ops/mhc/test_dsv4_mhc_golden.py:188: AssertionError
+___________________________ test_load_from_directory ___________________________
+
+tmp_path = PosixPath('/tmp/pytest-of-<USER>/pytest-0/test_load_from_directory0')
+ckpt = {'embed.weight': tensor([[-0.0145, -0.0067, -0.0413,  ...,  0.0250, -0.0167,  0.0250],
+        [ 0.0359,  0.0024,  0.0... [ 4.9039e-03, -4.9935e-03, -6.6348e-03,  ..., -1.4181e-03,
+         -1.1119e-02, -6.5570e-03]], device='cuda:0'), ...}
+
+    @gpu
+    def test_load_from_directory(tmp_path, ckpt):
+        from safetensors.torch import save_file
+    
+        from rl_engine.models.deepseek_v4.attention import Dsv4Batch
+        from rl_engine.models.deepseek_v4.loader import load_model
+    
+        cfg = _config(num_hidden_layers=3, compress_ratios=[0, 0, 4])
+        shards: dict[str, dict] = {}
+        for name, t in ckpt.items():
+            if name.startswith("layers.3."):
+                continue
+            shard = name.split(".")[1] if name.startswith("layers.") else "top"
+            shards.setdefault(f"model-{shard}.safetensors", {})[name] = t.cpu().contiguous()
+        weight_map = {}
+        for shard, tensors in shards.items():
+            save_file(tensors, str(tmp_path / shard))
+            weight_map.update({k: shard for k in tensors})
+        (tmp_path / "model.safetensors.index.json").write_text(json.dumps({"weight_map": weight_map}))
+        d = {f: getattr(cfg, f) for f in cfg.__dataclass_fields__}
+        (tmp_path / "config.json").write_text(json.dumps(d))
+    
+        from_dir = load_model(tmp_path, max_model_len=MAX_LEN, load_head=False)
+        from_map = load_model(ckpt, cfg, max_model_len=MAX_LEN, load_head=False)
+        ids = torch.randint(cfg.vocab_size, (64,), generator=torch.Generator().manual_seed(2)).cuda()
+        batch = Dsv4Batch.from_lens([64], [64], cfg.sliding_window)
+        a = from_dir.forward_batch(ids, batch, from_dir.new_caches(1, MAX_LEN))
+>       b = from_map.forward_batch(ids, batch, from_map.new_caches(1, MAX_LEN))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/models/deepseek_v4/test_dsv4_model.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../e2e635/envs/rlk/lib/python3.12/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/deepseek_v4/model.py:188: in forward_batch
+    streams = layer.forward_batch(streams, batch, cache, input_ids)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/deepseek_v4/model.py:80: in forward_batch
+    y = self.moe.forward(x, None, input_ids if self.hash_routing else None)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/deepseek_v4/moe.py:580: in forward
+    return _MoEBlockFn.apply(x.contiguous(), residual, input_ids, self, *self.lora_params())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../e2e635/envs/rlk/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/deepseek_v4/moe.py:609: in forward
+    y_rows, state = moe.routed_rows(x, weights, plan)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/deepseek_v4/moe.py:339: in routed_rows
+    return self._expert_forward(rows, hidden), (rows, None)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/deepseek_v4/moe.py:291: in _expert_forward
+    return self._routed.forward(batch, x_q)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/moe/backends/sm90_fused_mlp.py:253: in forward
+    return self.fc3(batch, self.fc1_swiglu_quant(batch, x_q))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/moe/backends/sm90_fused_mlp.py:181: in fc1_swiglu_quant
+    self._expanded_w8(w1, batch.expert_offsets, batch.rows),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <rl_engine.moe.backends.sm90_fused_mlp.Sm90FusedMoeMlp object at 0x74aa51189c70>
+w = PreparedWeight(codes=tensor([[[139,  75,  93,  ...,  99, 251, 173],
+         [ 41, 213, 149,  ..., 194,   0, 171],
+   ...        [12, 12, 13,  ..., 13, 12, 13],
+         [14, 13, 13,  ..., 13, 14, 14]]], device='cuda:0', dtype=torch.uint8))
+offsets = tensor([  0,   3,   5,   7,   8,   8,  10,  12,  15,  20,  21,  21,  23,  24,
+         25,  25,  29,  30,  32,  33,  3...367, 367, 368, 370, 371, 374, 376, 376, 376, 378,
+        380, 380, 380, 383, 384], device='cuda:0', dtype=torch.int32)
+rows = 384
+
+    def _expanded_w8(
+        self, w: PreparedWeight, offsets: torch.Tensor, rows: int
+    ) -> torch.Tensor | None:
+        """Folded E4M3 ``W`` scratch for the forward GEMM, or None for in-kernel expansion."""
+        num_experts, n, k_half = w.codes.shape
+        if not hasattr(self._ext, _EXPAND_SYMBOL):
+            return None
+        if self._persist_w8 and self._preexpand is not False:
+            key = (w.codes.data_ptr(), w.res.data_ptr(), "w8")
+            hit = self._cache.get(key)
+            if hit is None or hit[0] is not w.codes:
+                # Every expert (one row each), indexed by expert like the per-call scratch.
+                every = torch.arange(num_experts + 1, dtype=torch.int32, device=offsets.device)
+>               hit = (w.codes, self._ext.sm90_moe_expand_w8(w.codes, w.res, every))
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 4.00 GiB. GPU 0 has a total capacity of 93.09 GiB of which 1.87 GiB is free. Including non-PyTorch memory, this process has 91.21 GiB memory in use. Of the allocated memory 89.46 GiB is allocated by PyTorch, and 962.81 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
+
+rl_engine/moe/backends/sm90_fused_mlp.py:243: OutOfMemoryError
+----------------------------- Captured stderr call -----------------------------
+[W1129 20:36:18.947924384 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 2147483648 bytes (free: 2018902016, total: 99949674496).
+[W1129 20:36:18.970592258 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 4294967296 bytes (free: 395706368, total: 99949674496).
+[W1129 20:36:19.976739198 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 4294967296 bytes (free: 2006319104, total: 99949674496).
+=============================== warnings summary ===============================
+tests/models/deepseek_v4/test_dsv4_model.py: 14 warnings
+  <WORK>/e2e635/envs/rlk/lib/python3.12/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/models/test_dsv4_attention_backward.py::test_attention_backward_matches_reference[1]
+  <WORK>/rlk635/tests/models/test_dsv4_attention_backward.py:177: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:822.)
+    rel_y = float((y.float() - y_ref).norm() / y_ref.norm())
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/models/deepseek_v4/test_dsv4_model.py:309: set DSV4_REF to DeepSeek-V4's inference directory
+SKIPPED [1] tests/models/deepseek_v4/test_dsv4_model.py:335: set DSV4_META to a directory with headers.json and config.json
+SKIPPED [1] tests/ops/moe/test_mxfp8_act_quant.py:162: torchao is an optional baseline
+SKIPPED [1] tests/ops/moe/test_mxfp8_act_quant.py:179: triton_kernels is an optional baseline
+SKIPPED [2] tests/ops/activation/test_swiglu.py:598: requires at least two CUDA devices
+SKIPPED [12] tests/ops/activation/test_swiglu.py:609: requires at least two CUDA devices
+SKIPPED [6] tests/ops/activation/test_swiglu.py:660: requires at least two CUDA devices
+SKIPPED [39] tests/ops/activation/test_swiglu.py:928: Ascend NPU required
+SKIPPED [3] tests/ops/activation/test_swiglu.py:972: Ascend NPU required
+SKIPPED [3] tests/ops/activation/test_swiglu.py:990: Ascend NPU required
+SKIPPED [1] tests/ops/activation/test_swiglu.py:1013: Ascend NPU required
+SKIPPED [1] tests/ops/activation/test_swiglu.py:1030: Ascend NPU required
+SKIPPED [1] tests/ops/activation/test_swiglu.py:1046: Ascend NPU required
+2 failed, 1181 passed, 72 skipped, 15 warnings in 884.67s (0:14:44)
+exit=1

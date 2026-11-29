@@ -1,6 +1,6 @@
 # H100 results: #635 DeepSeek-V4 batch-invariant stack (handoff `13413e022`, code `7377e0b3d`)
 
-Data only; the conclusions are the owner session's. **S0 is done** (with enroot, README "S0 on this cluster"); the R steps follow and are added as they finish.
+Data only; the conclusions are the owner session's. **S0 is done** (with enroot, README "S0 on this cluster"). R1 is done (2 failures); the other R steps are added as they finish.
 
 ## Head check
 - Code under test: `7377e0b3df232ce4fdad1647daf53ddc3171093a`, equal to upstream `refs/pull/635/head` (checked with `git ls-remote` on 2026-11-29 at 03:09Z, 14:01Z and before each update).
@@ -22,9 +22,19 @@ Data only; the conclusions are the owner session's. **S0 is done** (with enroot,
   - The env is on `<E2E>` (`<E2E>/envs/rlk/bin/python` exists); `<HOME>/dsv4-lora-e2e` does not exist inside the container; no file left under `<E2E>/home/.enroot_run/` (`S0/s0b3-env-location.txt`).
 - No package was installed at a nearest version.
 
+## R1: single-GPU regression (node-a of `<JOB_4>`, GPU 0, 19:28–19:43Z)
+- Inside the container (`bash $HO/enroot_run.sh bash -c '…'`, the README's exports, the `python -c` check and `pytest`). Only this job on the node and no other step of it there (`R1/exclusive.txt`); the #635 setup had ended, grid-fa4 F1 ran on node-b of the same job.
+- `R1/ext-check.txt`: `_C` inside `<RLK>`, `sm90_moe_fc1_swiglu_quant_forward` present, SM count `132`.
+- `R1/pytest.txt`: **`2 failed, 1181 passed, 72 skipped`** in 884.7 s (H200: 1217 passed, 72 skipped).
+  - `tests/ops/mhc/test_dsv4_mhc_golden.py::test_batch_invariant[cpu]` (line 188): `torch.equal(a[2:4], b)` is false; the CPU mHC pre-op over rows 2–3 of a batch of 6 differs bitwise from the same rows alone (the printed values agree to 4 digits).
+  - `tests/models/deepseek_v4/test_dsv4_model.py::test_load_from_directory`: `torch.OutOfMemoryError` in `sm90_moe_expand_w8` (`rl_engine/moe/backends/sm90_fused_mlp.py:243`), allocating 4.00 GiB with 1.87 GiB free of 93.09 GiB; the pytest process held 91.21 GiB at that point.
+  - Skip reasons (`-rs`): Ascend NPU required (48), requires at least two CUDA devices (20; R1 has one GPU visible), `triton_kernels` and `torchao` optional baselines (1 each), `DSV4_REF` not set (1), `DSV4_META` not set (1).
+- Not rerun. On the user's go-ahead, R2 started anyway (the README gates on R2).
+
 ## Steps
 
 | Step | Verdict |
 |---|---|
 | S0 preflight, data, image, `setup.sh rlkernel` | done (third S0b attempt) |
-| R1, R2, R3a, R4, R3b, R5 | to follow |
+| R1 | **2 failed**, 1181 passed, 72 skipped |
+| R2, R3a, R4, R3b, R5 | to follow |
