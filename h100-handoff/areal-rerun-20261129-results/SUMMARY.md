@@ -1,10 +1,10 @@
-# H100 joint AReaL re-run: partial results (2026-11-29)
+# H100 joint AReaL re-run: results (2026-11-29, interim: A1 re-checked, queue running)
 
-Data only; the conclusions are the owner session's. The queue stopped at the first run, as the runbook asks.
+Data only; the conclusions are the owner session's. The queue first stopped at A1 (NOT_TRUSTED under the old PYTHONPATH rule). With runbook `5e2145b03`, A1 was re-checked in place and is TRUSTED; the queue was restarted from A2 at 14:05:46Z. This is an interim push: A2 onward are added when the queue ends.
 
 ## Allocation
 - `<JOB_3>`: 2 nodes (node-a, node-b), 4 H100 each, exclusive; NumCPUs=184 (92 per node used, `cpus/task=92`).
-- Start 2026-11-29 06:38Z, end 22:38Z. The re-run ran 06:41–06:55Z; only this job was on both nodes and no other step ran.
+- Start 2026-11-29 06:38Z, end 22:38Z. A1 ran 06:43–06:55Z; the queue was restarted at 14:05:46Z. Before each start only this job was on both nodes and no other step ran (`rr.log`).
 
 ## Step 0 (`step0/step0.txt`)
 - `grep -n PYTHONPATH` over the bundle's `activate.sh`, `start_ray.sh` and `cluster_env.sh`: no match (exit 1), so `RR_START_RAY` was not changed.
@@ -23,10 +23,14 @@ before 05bf54f31 _C sha256 2a192c1ada16de3f round1_fast_path False
 BUILD OK
 ```
 
-## `python3 rr_table.py "$RR_OUT/runs"` (run before A1 was moved to `not-green/`)
+## Runbook update to `5e2145b03` (no rebuild)
+- `git ls-remote`: `handoff/h100-areal-rerun-20261129` at `5e2145b034e451cdaaf88da9af2b1c01eba9ba18`. `git -C $RR_TREE_R1 pull --ff-only` from `25617bba1`; it changed only `h100-handoff/areal-rerun-20261129/` (`README.md`, `rr_check.py`, `rr_env.sh`).
+- `git diff --stat 25617bba1 HEAD -- rl_engine csrc setup.py build_tools pyproject.toml`: empty. `RLK_TREE_ID` (`round1 25617bba1`) and the built `_C` were kept.
+
+## `python3 rr_table.py "$RR_OUT/runs"` (A1 only, after the re-check)
 | run | verdict | arm | mode | fusion | actor node | steps | train_step | recompute_logp | step | rollout | update_weights | startup s | capture s | consistency |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| A1-pair-actor-head | NOT_TRUSTED | native | sync |  | head | 4 | 8.259 | 4.163 | 27.63 | 12.42 | 1.94 | 441 | 7 | REPORT_ONLY, 0 of 516866 differ |
+| A1-pair-actor-head | TRUSTED | native | sync |  | head | 4 | 8.259 | 4.163 | 27.63 | 12.42 | 1.94 | 441 | 7 | REPORT_ONLY, 0 of 516866 differ |
 
 Profiles (rank 0, actor version 3; GPU time of each range in seconds):
 
@@ -35,16 +39,13 @@ Profiles (rank 0, actor version 3; GPU time of each range in seconds):
 
 Fused-RoPE evidence (largest per-file line count = actor ranks seen; 4 expected):
 
+**A1:** A1 failed only the old rule that every process must have the same first PYTHONPATH entry. That rule was wrong for AReaL's rpc_server workers, which put their own dirs, none containing rl_engine, ahead of the tree. Runbook 5e2145b03 gates on where rl_engine actually resolves instead. A1 re-checked in place, no rerun, code and build unchanged.
 
-## Not green
-- `not-green/A1-pair-actor-head/`: `driver_exit=0`, 4 stats rows, `check_exit=1`, verdict **NOT_TRUSTED**. The one problem in `check.json`:
-  `processes use different PYTHONPATH heads: ['<BUNDLE>/AReaL', '<WORK>/areal-rerun/trees/rlk-round1']`.
-  - The snapshots (`snap/node-a.txt`, `snap/node-b.txt`) show where the second head comes from: the AReaL `rpc_server` workers (roles actor, rollout, eval; 72 such process entries on node-a, 35 on node-b) run with
-    `PYTHONPATH=<BUNDLE>/AReaL:<BUNDLE>/AReaL/examples/math:<BUNDLE>/AReaL/.venv/.../ray/thirdparty_files:<WORK>/areal-rerun/trees/rlk-round1:...`,
-    so the round1 tree is 4th, not 1st. Neither `AReaL/` nor `AReaL/examples/math/` contains an `rl_engine` package. The other processes have the round1 tree first.
-  - `probe.json`: both nodes report `tree_id` `round1 25617bba1`, `pythonpath_first` true, `c_ext` true; `run/driver-import.txt`: the driver imported `rl_engine` from the round1 tree.
-  - It was not rerun and no workaround was tried. The rest of the queue (A B C1 D C2, then E) did not start.
+- `runs/A1-pair-actor-head/check.json`: the new `rr_check.py`, verdict `TRUSTED`, `problems` empty. Per node: `pythonpath_heads` still 2 (the bundle's `AReaL/` and the tree), `rl_engine_roots` only the round1 tree, `rl_engine_tree_ids` `round1 25617bba1`.
+  - `c_ext_mapped` and `c_ext_tree_ids` are empty and `cwd_rl_engine` is `{}` on both nodes: A1's snapshots were taken with the old `rr_env.sh`, which did not record the `maps` / `cwd` lines.
+- `runs/A1-pair-actor-head/check-old-rule.json`: the old check (NOT_TRUSTED), kept as it was. `not-green-reason-old-rule.txt` is the one-line reason written when A1 was moved to `not-green/`.
 
 ## Deviations
 - The arm has no `rollout.log` at `run/native/`; the rollout logs are under `run/native/fileroot/**/` (copied with the other `*.log`).
 - Left out as the runbook says: `rollout/*.jsonl`, `name_resolve/`, `*.lock`.
+- Redaction fix: in the first push of this branch, the `PYTHONPATH=` lists of the rpc_server processes in `snap/node-a.txt` (72 lines) and `snap/node-b.txt` (35 lines) lost every entry before the first home-directory entry: the generic home-path rule let a path segment run across `:`. The rule now stops a segment at `:` `;` `,` `=`, and both files are regenerated from the raw snapshots with every entry kept, as placeholders.
