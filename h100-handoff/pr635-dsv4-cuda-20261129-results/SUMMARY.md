@@ -49,6 +49,9 @@ Data only; the conclusions are the owner session's. **S0 is done** (with enroot,
 | `verl_engine` | **VERL ENGINE PASS** |
 
 - Not rerun, no setting changed. Per the README, R3a, R4, R3b and R5 were not started.
+- **Diagnostic, data only** (`R2/diag/`; node-a of `<JOB_3>`, GPU 0, 20:08Z): the `vllm_gate` vLLM phase alone, R2's settings plus `VLLM_LOGGING_LEVEL=DEBUG` (`check_dsv4_vllm_gate.py --ckpt <L2> --gpu-util 0.8 --phase vllm`, `--dump`/`--out` under `R2/diag/`, `use_rlk_env`'s variables and `PYTHONPATH=<RLK>` as in `run.sh gate`). It failed the same way (`exit=1`, `RuntimeError: dsv4_q_norm_rope: cache must be uint8 [blocks, >= block_size * 584]`), during the sparse MLA warm-up inside `_initialize_kv_caches` (`Warming up DeepSeek V4 sparse MLA attention for mixed tokens=16`).
+  - KV cache lines in `vllm_gate-debug.log`: `Setting kv cache block size to 256 for DEEPSEEK_SPARSE_SWA backend`; `Initial free memory: 92.54 GiB; Requested memory: 0.800000 (util), 74.47 GiB`; `Available KV cache memory: 52.72 GiB`; `GPU KV cache size: 281,488,290 tokens, Maximum concurrency for 4,096 tokens per request: 68722.73x`.
+  - The debug log has no line listing the KV cache groups or each group's block size / page size (no `kv_cache_config` / `KVCacheSpec` output at this log level).
 
 ## Steps
 
