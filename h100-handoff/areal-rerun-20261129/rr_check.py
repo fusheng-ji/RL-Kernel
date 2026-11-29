@@ -5,6 +5,10 @@ Prints one JSON object and exits 0 only if the run can be used ("TRUSTED"):
     when a native-only run fails, so its exit code is not used);
   - the probe saw 8 GPUs and the expected RL-Kernel tree on both nodes, and the driver imported it;
   - the actor ran on the expected node and vLLM on the other one (from the snapshots);
+  - every snapshotted process resolves `rl_engine` to the expected tree: the first PYTHONPATH entry
+    that holds rl_engine/__init__.py (AReaL's rpc_server puts its own dirs before the tree, so the
+    head itself is not used), any rl_engine/_C*.so it has mapped, and its working directory
+    (sys.path[0] under `python -m`);
   - fused-RoPE native runs logged the patch, the TE THD check and path=fused_thd; other native runs
     logged none of them;
   - RL-Kernel sync runs have 0 mismatching tokens; RL-Kernel async runs 0 same-version mismatches.
@@ -43,9 +47,29 @@ def _log_files(run: Path) -> list[Path]:
     ]
 
 
+def _tree_id_of(root: str) -> str | None:
+    return _read(Path(root) / "RLK_TREE_ID").strip() or None
+
+
+def _rl_engine_root(pythonpath: str) -> str | None:
+    """The PYTHONPATH entry rl_engine is imported from: the first one with rl_engine/__init__.py.
+
+    Entries are searched in order, before site-packages, so earlier entries without rl_engine
+    (AReaL, examples/math, ray/thirdparty_files) do not matter, and an editable install in
+    site-packages (its finder runs after the path finder) cannot win once an entry has rl_engine.
+    The working directory (sys.path[0] under `python -m`) comes first; it is checked separately.
+    None: no entry has it, so the process would import whatever the venv has installed.
+    """
+    for entry in pythonpath.split(":"):
+        if entry and (Path(entry) / "rl_engine" / "__init__.py").is_file():
+            return entry
+    return None
+
+
 def _snap_processes(text: str) -> dict:
     """Actor and vLLM process counts, PYTHONPATH heads and cpuset sizes in one snapshot file."""
     actor, vllm, heads, sizes = set(), set(), set(), set()
+    pythonpaths, c_maps, cwds = set(), set(), set()
     pid = None
     for line in text.splitlines():
         if line.startswith("-- pid "):
@@ -57,7 +81,12 @@ def _snap_processes(text: str) -> dict:
             if re.search(r"--role[ =]rollout\b|areal_vllm_server|EngineCore|Worker_TP", line):
                 vllm.add(pid)
         if line.startswith("env PYTHONPATH="):
+            pythonpaths.add(line.split("=", 1)[1])
             heads.add(line.split("=", 1)[1].split(":")[0])
+        if line.startswith("maps "):
+            c_maps.add(line.split(" ", 1)[1].strip())
+        if line.startswith("cwd "):
+            cwds.add(line.split(" ", 1)[1].strip())
         m = re.match(r"Cpus_allowed_list:\s*(\S+)", line)
         if m:
             n = 0
@@ -69,6 +98,16 @@ def _snap_processes(text: str) -> dict:
         "actor_pids": len(actor),
         "vllm_pids": len(vllm),
         "pythonpath_heads": sorted(heads),
+        "pythonpath_variants": len(pythonpaths),
+        "rl_engine_roots": sorted({str(_rl_engine_root(v)) for v in pythonpaths}),
+        "rl_engine_tree_ids": sorted(
+            {str(_tree_id_of(r) if r else None) for r in (_rl_engine_root(v) for v in pythonpaths)}
+        ),
+        "c_ext_mapped": sorted(c_maps),
+        "c_ext_tree_ids": sorted({str(_tree_id_of(str(Path(m).parents[1]))) for m in c_maps}),
+        "cwd_rl_engine": {
+            c: _tree_id_of(c) for c in sorted(cwds) if (Path(c) / "rl_engine").is_dir()
+        },
         "cpuset_sizes": sorted(sizes),
     }
 
@@ -147,9 +186,22 @@ def main() -> int:
             f"vLLM not seen on node-{other} only (a/b): "
             f"{snaps['a']['vllm_pids']}/{snaps['b']['vllm_pids']}"
         )
-    heads = set(snaps["a"]["pythonpath_heads"]) | set(snaps["b"]["pythonpath_heads"])
-    if len(heads) > 1:
-        problems.append(f"processes use different PYTHONPATH heads: {sorted(heads)}")
+    # The PYTHONPATH head differs by design (Ray processes: the tree; AReaL rpc_server workers:
+    # AReaL's own dirs, then the tree), so the gate is where rl_engine resolves, not the head.
+    for n in ("a", "b"):
+        sn = snaps[n]
+        if not sn["pythonpath_variants"]:
+            problems.append(f"node-{n}: no PYTHONPATH in the snapshots")
+        if sn["rl_engine_tree_ids"] != [args.tree_id]:
+            problems.append(
+                f"node-{n}: processes import rl_engine from trees {sn['rl_engine_tree_ids']} "
+                f"({sn['rl_engine_roots']}), expected only {args.tree_id!r}"
+            )
+        if sn["c_ext_mapped"] and sn["c_ext_tree_ids"] != [args.tree_id]:
+            problems.append(f"node-{n}: rl_engine._C mapped from {sn['c_ext_mapped']}")
+        bad_cwd = {c: t for c, t in sn["cwd_rl_engine"].items() if t != args.tree_id}
+        if bad_cwd:
+            problems.append(f"node-{n}: a process runs in another dir with rl_engine: {bad_cwd}")
     out["step_nproc"] = {
         s: (re.search(r"nproc (\d+)", _read(root / f"step-{s}.txt")) or [None, None])[1]
         for s in ("head", "worker", "driver")

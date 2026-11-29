@@ -42,7 +42,8 @@ rr_stop() {
 RR_REC='echo "host=$(hostname -s | md5sum | cut -c1-6) date=$(date -u +%FT%TZ)"; grep -E "Cpus_allowed_list|Mems_allowed_list" /proc/self/status; echo "nproc $(nproc)"'
 
 # One snapshot of a node: load, top CPU users, and every tracked process of this account with its cpuset,
-# thread count, OMP_NUM_THREADS and PYTHONPATH (the PYTHONPATH shows which RL-Kernel tree the process uses).
+# thread count, OMP_NUM_THREADS, PYTHONPATH, any mapped rl_engine/_C*.so and working directory (together
+# they show which RL-Kernel tree the process imports; rr_check.py resolves it).
 RR_SNAP='echo "== $(date -u +%FT%TZ) host=$(hostname -s | md5sum | cut -c1-6)"; uptime; echo "-- top 10 by CPU"
 ps -eo pid,nlwp,psr,pcpu,comm --sort=-pcpu | head -11
 for p in $(pgrep -u "$USER" -f "rpc_server|ray::|vllm|run_trainer|raylet|gcs_server"); do
@@ -50,6 +51,8 @@ for p in $(pgrep -u "$USER" -f "rpc_server|ray::|vllm|run_trainer|raylet|gcs_ser
   echo "-- pid $p"; ps -o pid,nlwp,psr,pcpu,args -p "$p" | tail -n +2 | cut -c1-800
   taskset -cp "$p" 2>&1; grep -E "Cpus_allowed_list|Mems_allowed_list" /proc/$p/status 2>/dev/null
   tr "\0" "\n" < /proc/$p/environ 2>/dev/null | grep -E "^(OMP_NUM_THREADS|PYTHONPATH)=" | sed "s/^/env /"
+  grep -oE "/[^ ]*/rl_engine/_C[^ /]*\.so" /proc/$p/maps 2>/dev/null | sort -u | sed "s/^/maps /"
+  echo "cwd $(readlink /proc/$p/cwd 2>/dev/null)"
 done'
 
 # Variables a top-level srun would inherit from the launching shell and that could shrink a step's CPU set.

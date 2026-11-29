@@ -78,7 +78,8 @@ This is the layout the report recommends, used in attempt 3 and R1:
   - `RR_ACTOR_NODE=worker` swaps this, but only if the owner session asks.
   - The pair A1/A2 measures both placements first.
 - **Snapshots:** both nodes, every 60 s, from the driver start until `stats.jsonl` has 2 rows.
-  - Each records the cpusets, thread counts, `OMP_NUM_THREADS` and `PYTHONPATH` of the tracked processes.
+  - Each records the cpusets, thread counts, `OMP_NUM_THREADS`, `PYTHONPATH`, any mapped
+    `rl_engine/_C*.so` and the working directory of the tracked processes.
   - The check reads the actor's node from them.
 - **FA4 CuTe cache:** node-local `RR_FA4_CACHE`, the same path on both nodes. Only the round 1 RL-Kernel
   arm uses it. File counts are recorded before and after each run.
@@ -164,6 +165,25 @@ Then report to the coordinator, with the remaining allocation time, and do not i
 - Re-starting the queue skips the runs that are already `TRUSTED`.
 - A run that is not trusted has to be moved to `not-green/<id>/` with a one-line reason before the queue
   will continue.
+- **A1 from the 2026-11-29 attempt** failed only the old `PYTHONPATH` head rule. Re-check it instead of
+  re-running it. It was snapshotted before the fix, so it has no `maps`/`cwd` lines and only the
+  `PYTHONPATH` check applies.
+  1. Bring the round 1 tree, where the scripts run from, to the fix head. The fix only changes
+     `h100-handoff/`, so keep `RLK_TREE_ID` and the built `_C` and do not rebuild. The `diff` below must
+     print nothing:
+     ```bash
+     git -C "$RR_TREE_R1" pull --ff-only
+     git -C "$RR_TREE_R1" diff --stat 25617bba1 HEAD -- rl_engine csrc setup.py build_tools pyproject.toml
+     ```
+  2. Re-check A1 in place:
+     ```bash
+     A1=$RR_OUT/runs/A1-pair-actor-head
+     mv "$RR_OUT/not-green/A1-pair-actor-head" "$A1"
+     mv "$A1/check.json" "$A1/check-old-rule.json"
+     python3 rr_check.py "$A1" --actor-node head --tree-id "$(cat "$RR_TREE_R1/RLK_TREE_ID")" \
+       --cpus "$(sed -n 's/^cpus_per_node_used=//p' "$A1/job-cpus-tres.txt")" > "$A1/check.json"
+     ```
+  3. If the verdict is `TRUSTED`, restart the queue: it skips A1 and starts A2. Otherwise report and stop.
 
 **What `TRUSTED` means** (`rr_check.py`):
 
@@ -171,8 +191,14 @@ Then report to the coordinator, with the remaining allocation time, and do not i
   native-only run fails);
 - the probe saw 8 GPUs and the expected tree on both nodes, and the driver imported that tree;
 - the actor processes ran on the expected node and the rollout on the other;
-- all snapshotted processes have one `PYTHONPATH` head, and the head, worker and driver steps have
-  `nproc` = CPUs per node;
+- every snapshotted process imports `rl_engine` from the expected tree, and the head, worker and
+  driver steps have `nproc` = CPUs per node. "Imports from" means three checks:
+  - the first `PYTHONPATH` entry that holds `rl_engine/__init__.py` is the tree. The head itself
+    is not checked: AReaL's rpc_server workers put `AReaL/`, `AReaL/examples/math` and
+    `ray/thirdparty_files` before the tree. Those have no `rl_engine`, and the bundle venv's editable
+    `rl_kernel` install loses to any `PYTHONPATH` entry that has one;
+  - any mapped `rl_engine/_C*.so` comes from the tree;
+  - no working directory holds another tree (`python -m` puts the working directory first);
 - the `Ray role resources` line is logged;
 - **fused-RoPE runs:** `TransformerConfig.__post_init__ patched`, the TE THD check
   (`apply_rope_fusion=True, TE fused THD rope available`) and `path=fused_thd` from all 4 actor ranks,
