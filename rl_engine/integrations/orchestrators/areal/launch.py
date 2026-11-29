@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -252,16 +251,10 @@ def arm_environment(
             "CUBLAS_WORKSPACE_CONFIG": ":16:8",
             "CUBLASLT_WORKSPACE_SIZE": "1",
             "NCCL_NVLS_ENABLE": "0",
-            # FA4 CuTe JIT-compiles every kernel on first use (the decode kernel
-            # alone costs ~6 s of vLLM graph capture). The persistent cache is
-            # keyed by the compile key and a fingerprint of the FA4 sources, so
-            # later runs load the identical kernel instead of rebuilding it.
-            "FLASH_ATTENTION_CUTE_DSL_CACHE_ENABLED": "1",
         }
     )
-    cache_dir = os.environ.get("FLASH_ATTENTION_CUTE_DSL_CACHE_DIR")
-    if cache_dir:
-        env["FLASH_ATTENTION_CUTE_DSL_CACHE_DIR"] = cache_dir
+    # Measurement build "before round 1": the persistent FA4 CuTe JIT cache
+    # (round 1, change 7) is not enabled here.
     env.update({str(k): str(v) for k, v in spec.extra_env.items()})
     return env
 

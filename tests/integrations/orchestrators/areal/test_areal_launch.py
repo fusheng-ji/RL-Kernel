@@ -56,18 +56,12 @@ def test_rlkernel_arm_swaps_only_the_actor_worker_command(tmp_path):
     assert env["RL_KERNEL_VLLM_CUDAGRAPH_MAX_CAPTURE_SIZE"] == str(spec.max_num_seqs)
 
 
-def test_fa4_jit_cache_is_persistent_on_the_rlkernel_arm_only(tmp_path, monkeypatch):
-    monkeypatch.delenv("FLASH_ATTENTION_CUTE_DSL_CACHE_DIR", raising=False)
-    kwargs = dict(readback_dir=tmp_path / "rb", stats_path=tmp_path / "s.jsonl")
-    env = launch.arm_environment(_spec(), "rlkernel", **kwargs)
-    assert env["FLASH_ATTENTION_CUTE_DSL_CACHE_ENABLED"] == "1"
-    assert "FLASH_ATTENTION_CUTE_DSL_CACHE_DIR" not in env
-    native = launch.arm_environment(_spec(), "native", **kwargs)
-    assert not any(key.startswith("FLASH_ATTENTION_CUTE_DSL") for key in native)
-
+def test_fa4_jit_cache_is_off_in_the_before_round1_build(tmp_path, monkeypatch):
     monkeypatch.setenv("FLASH_ATTENTION_CUTE_DSL_CACHE_DIR", str(tmp_path / "fa4"))
-    env = launch.arm_environment(_spec(), "rlkernel", **kwargs)
-    assert env["FLASH_ATTENTION_CUTE_DSL_CACHE_DIR"] == str(tmp_path / "fa4")
+    kwargs = dict(readback_dir=tmp_path / "rb", stats_path=tmp_path / "s.jsonl")
+    for arm in ("rlkernel", "native"):
+        env = launch.arm_environment(_spec(), arm, **kwargs)
+        assert not any(key.startswith("FLASH_ATTENTION_CUTE_DSL") for key in env)
 
 
 def test_native_sync_arm_is_stock_and_async_native_only_observes(tmp_path):
