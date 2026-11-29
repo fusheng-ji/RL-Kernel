@@ -1,0 +1,42 @@
+.....F...........F........                                               [100%]
+=================================== FAILURES ===================================
+______ test_a_start_that_did_not_enter_step_0_is_refused[text_token_tags] ______
+
+field = 'text_token_tags'
+
+    @pytest.mark.parametrize(
+        "field", ["image_rows", "target_noise", "prompt_embeds", "text_token_tags"]
+    )
+    def test_a_start_that_did_not_enter_step_0_is_refused(field) -> None:
+        run, start = _reference("edit")
+        bad = {k: v.clone() for k, v in start.items()}
+        flat = bad[field].view(-1)
+        if flat.dtype.is_floating_point:
+            flat[-1] = torch.nextafter(flat[-1], flat[-1] + 1)
+        else:
+            flat[-1] = 1 - flat[-1]
+>       with pytest.raises(fr.SealError, match=field if field != "image_rows" else "image_rows"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'text_token_tags'
+E         Actual message: "the rebuilt layout is not the chain's: ['token_tags_sha256']"
+
+tests/models/minimax_h3_image/test_h3_image_final_run.py:179: AssertionError
+_________________ test_geometry_of_another_topology_is_refused _________________
+
+    def test_geometry_of_another_topology_is_refused() -> None:
+        run, _ = _reference("t2i")
+        traj = run.artifact["trajectory"]
+        entry = fr.fixture_entry(
+            traj,
+            geometry=_plan(run, geo.Topology(1, 2, "ring")),
+            per_rank=[{"steps_sha256": fr.steps_sha256(traj)}] * 2,
+        )
+>       with pytest.raises(fr.SealError, match="topology"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'topology'
+E         Actual message: 't2i: one per-rank entry per rank, in rank order'
+
+tests/models/minimax_h3_image/test_h3_image_final_run.py:249: AssertionError
+2 failed, 24 passed in 90.15s (0:01:30)

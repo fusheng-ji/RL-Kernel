@@ -1,0 +1,446 @@
+{
+ "binding_counts": {
+  "interim": 14,
+  "reference": 2,
+  "row": 23
+ },
+ "bindings": {
+  "block.adaln_projection": {
+   "backend": "H3AdaLNProjectionCudaOp",
+   "rfc_row": "adaln_projection_3mod",
+   "status": "row"
+  },
+  "block.attention": {
+   "backend": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+   "rfc_row": "h3_full_attention",
+   "status": "row"
+  },
+  "block.ffn_down": {
+   "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+   "rfc_row": "h3_ffn_down_gemm",
+   "status": "interim"
+  },
+  "block.ffn_gate_up": {
+   "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+   "rfc_row": "h3_ffn_gate_up_gemm",
+   "status": "interim"
+  },
+  "block.k_norm": {
+   "backend": "H3RMSNormCudaOp.forward",
+   "rfc_row": "h3_qk_rmsnorm_d128",
+   "status": "interim"
+  },
+  "block.k_proj": {
+   "backend": "H3QKVGemmCudaOp.forward",
+   "rfc_row": "h3_qkv_gemm",
+   "status": "row"
+  },
+  "block.norm1": {
+   "backend": "H3RMSNormCudaOp.forward_modulated",
+   "rfc_row": "h3_rmsnorm",
+   "status": "row"
+  },
+  "block.norm2": {
+   "backend": "H3RMSNormCudaOp.forward_modulated",
+   "rfc_row": "h3_rmsnorm",
+   "status": "row"
+  },
+  "block.o_proj": {
+   "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+   "rfc_row": "h3_attention_o_gemm",
+   "status": "interim"
+  },
+  "block.q_norm": {
+   "backend": "H3RMSNormCudaOp.forward",
+   "rfc_row": "h3_qk_rmsnorm_d128",
+   "status": "interim"
+  },
+  "block.q_proj": {
+   "backend": "H3QKVGemmCudaOp.forward",
+   "rfc_row": "h3_qkv_gemm",
+   "status": "row"
+  },
+  "block.residual_attn": {
+   "backend": "H3GateResidualCudaOp",
+   "rfc_row": "adaln_gate_residual",
+   "status": "row"
+  },
+  "block.residual_mlp": {
+   "backend": "H3GateResidualCudaOp",
+   "rfc_row": "adaln_gate_residual",
+   "status": "row"
+  },
+  "block.rope_k": {
+   "backend": "provider_apply_rotary",
+   "rfc_row": "h3_mm_rope_3axis_partial",
+   "status": "reference"
+  },
+  "block.rope_q": {
+   "backend": "provider_apply_rotary",
+   "rfc_row": "h3_mm_rope_3axis_partial",
+   "status": "reference"
+  },
+  "block.swiglu": {
+   "backend": "SwiGLUCudaOp",
+   "rfc_row": "h3_swiglu",
+   "status": "interim"
+  },
+  "block.v_proj": {
+   "backend": "H3QKVGemmCudaOp.forward",
+   "rfc_row": "h3_qkv_gemm",
+   "status": "row"
+  },
+  "context_embedder": {
+   "backend": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3TextContextProjectionCudaOp",
+   "rfc_row": "text_context_projection",
+   "status": "row"
+  },
+  "norm_out": {
+   "backend": "rl_engine.backends.cuda.model_specific.minimax_h3.final_adaln_out.H3FinalAdaLNOutCudaOp",
+   "rfc_row": "final_adaln_out",
+   "status": "row"
+  },
+  "packed": {
+   "backend": "rl_engine.backends.cuda.packing.packed_index_copy.PackedIndexCopyCudaOp",
+   "rfc_row": "packed_index_copy",
+   "status": "row"
+  },
+  "pdd_proj_out": {
+   "backend": "triton _det_gemm_fp32_kernel (FP32)",
+   "rfc_row": "video_output_projection_fp32",
+   "status": "interim"
+  },
+  "proj_in": {
+   "backend": "triton _det_gemm_fp32_kernel (FP32)",
+   "rfc_row": "video_input_projection_fp32",
+   "status": "interim"
+  },
+  "refiner.attention": {
+   "backend": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+   "rfc_row": "h3_full_attention",
+   "status": "row"
+  },
+  "refiner.ffn_down": {
+   "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+   "rfc_row": "h3_ffn_down_gemm",
+   "status": "interim"
+  },
+  "refiner.ffn_gate_up": {
+   "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+   "rfc_row": "h3_ffn_gate_up_gemm",
+   "status": "interim"
+  },
+  "refiner.k_norm": {
+   "backend": "H3RMSNormCudaOp.forward",
+   "rfc_row": "h3_qk_rmsnorm_d128",
+   "status": "interim"
+  },
+  "refiner.k_proj": {
+   "backend": "H3QKVGemmCudaOp.forward",
+   "rfc_row": "h3_qkv_gemm",
+   "status": "row"
+  },
+  "refiner.norm1": {
+   "backend": "H3RMSNormCudaOp.forward",
+   "rfc_row": "h3_rmsnorm",
+   "status": "row"
+  },
+  "refiner.norm2": {
+   "backend": "H3RMSNormCudaOp.forward",
+   "rfc_row": "h3_rmsnorm",
+   "status": "row"
+  },
+  "refiner.o_proj": {
+   "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+   "rfc_row": "h3_attention_o_gemm",
+   "status": "interim"
+  },
+  "refiner.q_norm": {
+   "backend": "H3RMSNormCudaOp.forward",
+   "rfc_row": "h3_qk_rmsnorm_d128",
+   "status": "interim"
+  },
+  "refiner.q_proj": {
+   "backend": "H3QKVGemmCudaOp.forward",
+   "rfc_row": "h3_qkv_gemm",
+   "status": "row"
+  },
+  "refiner.residual_attn": {
+   "backend": "torch.add (BF16 elementwise)",
+   "rfc_row": "token_refiner_block",
+   "status": "row"
+  },
+  "refiner.residual_mlp": {
+   "backend": "torch.add (BF16 elementwise)",
+   "rfc_row": "token_refiner_block",
+   "status": "row"
+  },
+  "refiner.swiglu": {
+   "backend": "SwiGLUCudaOp",
+   "rfc_row": "h3_swiglu",
+   "status": "interim"
+  },
+  "refiner.v_proj": {
+   "backend": "H3QKVGemmCudaOp.forward",
+   "rfc_row": "h3_qkv_gemm",
+   "status": "row"
+  },
+  "time_embedder": {
+   "backend": "rl_engine.backends.cuda.model_specific.minimax_h3.timestep_mlp.H3TimestepMLPCudaOp",
+   "rfc_row": "timestep_mlp_fp32",
+   "status": "row"
+  },
+  "time_proj": {
+   "backend": "rl_engine.backends.cuda.model_specific.minimax_h3.timestep_sinusoid.H3TimestepSinusoidCudaOp",
+   "rfc_row": "timestep_sinusoid_h3",
+   "status": "row"
+  },
+  "velocity": {
+   "backend": "rl_engine.models.minimax_h3_image.output_gather.gather (h3-parallel-v2 gather_selected; index_select on one rank)",
+   "rfc_row": "image_transformer_output_gather",
+   "status": "row"
+  }
+ },
+ "contract": "h3-image-runtime-v1",
+ "environment": {
+  "compute_capability": [
+   10,
+   0
+  ],
+  "cuda": "13.0",
+  "diffusers": "0.42.0.dev0",
+  "extension_in_checkout": true,
+  "gpu": "NVIDIA B200",
+  "python": "3.12.14",
+  "torch": "2.13.0+cu130",
+  "triton": "3.7.1"
+ },
+ "fixtures": {
+  "edit_two_refs": {
+   "P/P": {
+    "artifact_sha256": "5ac9baefe2cd1d225ca7ff2a3526895d8ec29b0a524f3ed9629076d397338871",
+    "decoded_sha256": "03e23f4f517eef8f4d0f0eb857e232ea9abe08f47f3e796d9c6fa04841297268",
+    "final_latent_sha256": "7b993f9d27adc11cb5931e72d9e8c91363f31c85edbf7cd980f4f79e221193d0",
+    "off_bound": false,
+    "off_equal_to_unbound": true,
+    "seconds": 11.7,
+    "strict_trajectory_differs": true,
+    "strict_vs_pinned": {
+     "output_psnr_db": 30.24690756638781,
+     "per_step": [
+      {
+       "latent": 0.0014158019645992303,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.029622316360473633,
+       "step": 0,
+       "velocity_bitwise": false,
+       "velocity_reference": 0.18180870958581055,
+       "velocity_target": 0.027422839227714078
+      },
+      {
+       "latent": 0.005437845038909485,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.07162588834762573,
+       "step": 1,
+       "velocity_bitwise": false,
+       "velocity_reference": 0.21143844951170407,
+       "velocity_target": 0.04014170466219689
+      },
+      {
+       "latent": 0.01942278926856467,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.4923197478055954,
+       "step": 2,
+       "velocity_bitwise": false,
+       "velocity_reference": 0.23856142950942746,
+       "velocity_target": 0.07119158788735873
+      },
+      {
+       "latent": 0.04897841519622075,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.3159430027008057,
+       "step": 3,
+       "velocity_bitwise": false,
+       "velocity_reference": 0.2649320830101536,
+       "velocity_target": 0.08323416713142283
+      },
+      {
+       "latent": 0.08380398096945708,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.5784480571746826,
+       "step": 4,
+       "velocity_bitwise": false,
+       "velocity_reference": 0.2890468948521766,
+       "velocity_target": 0.09910806607320222
+      },
+      {
+       "latent": 0.0932043208488154,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.53522527217865,
+       "step": 5,
+       "velocity_bitwise": false,
+       "velocity_reference": 0.27716000176098576,
+       "velocity_target": 0.11915024480153798
+      }
+     ]
+    }
+   },
+   "P/R": {
+    "artifact_sha256": "cacc5f9be4d8ef31c58b0786335bb1305f2da2def2bae21e8fc3e5e556d4a9ff",
+    "calls": 6,
+    "decoded_sha256": "ca6d84b1abee9273b8d5d158b2b64cb472f8f3e9f5d8f078068a3feb2d445224",
+    "final_latent_sha256": "3ab950e2e63c142a772596605162d58e4d4fb9cf09f4e84ec858826726c3c62d",
+    "first_drift": null,
+    "gate": true,
+    "head_digests_released": true,
+    "heads": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "node_digests_equal_per_call": [
+     true,
+     true,
+     true,
+     true,
+     true,
+     true
+    ],
+    "node_order_equal": true,
+    "nodes_per_call": [
+     61
+    ],
+    "output_equal": true,
+    "peak_memory_gib": 69.8,
+    "provider_module_calls": 0,
+    "readback_ok": true,
+    "secondary_equal": true,
+    "seconds": 631.0,
+    "stages_equal": {
+     "decode": true,
+     "denoise": true,
+     "media_preprocess": true,
+     "packed_layout": true,
+     "reference_conditioning": true,
+     "reference_encode": true,
+     "request": true,
+     "resize": true,
+     "schedule": true,
+     "text_conditions": true,
+     "unpack": true
+    },
+    "trajectory_first_drift": null,
+    "updates": [
+     {
+      "backend": "H3ImageVelocityStepTritonOp",
+      "sigma": "0x1.0000000000000p+0",
+      "sigma_next": "0x1.ef5f440000000p-1",
+      "step": 0
+     },
+     {
+      "backend": "H3ImageVelocityStepTritonOp",
+      "sigma": "0x1.ef5f440000000p-1",
+      "sigma_next": "0x1.c66cc20000000p-1",
+      "step": 1
+     },
+     {
+      "backend": "H3ImageVelocityStepTritonOp",
+      "sigma": "0x1.c66cc20000000p-1",
+      "sigma_next": "0x1.8000000000000p-1",
+      "step": 2
+     },
+     {
+      "backend": "H3ImageVelocityStepTritonOp",
+      "sigma": "0x1.8000000000000p-1",
+      "sigma_next": "0x1.10c7be0000000p-1",
+      "step": 3
+     },
+     {
+      "backend": "H3ImageVelocityStepTritonOp",
+      "sigma": "0x1.10c7be0000000p-1",
+      "sigma_next": "0x1.db27780000000p-3",
+      "step": 4
+     },
+     {
+      "backend": "H3ImageVelocityStepTritonOp",
+      "sigma": "0x1.db27780000000p-3",
+      "sigma_next": "0x0.0p+0",
+      "step": 5
+     }
+    ],
+    "vae_calls": [
+     {
+      "kind": "encode",
+      "pixels": [
+       1024,
+       1024
+      ],
+      "tiling": "tiled-256x256-o64x64"
+     },
+     {
+      "kind": "encode",
+      "pixels": [
+       1024,
+       5504
+      ],
+      "tiling": "tiled-256x256-o64x64"
+     },
+     {
+      "kind": "decode",
+      "pixels": [
+       2048,
+       2048
+      ],
+      "tiling": "tiled-256x256-o64x64"
+     },
+     {
+      "kind": "decode",
+      "pixels": [
+       2048,
+       2048
+      ],
+      "tiling": "tiled-256x256-o64x64"
+     }
+    ],
+    "vae_runtime": {
+     "cudnn_allow_tf32": true,
+     "cudnn_benchmark": false,
+     "cudnn_deterministic": true,
+     "matmul_allow_tf32": false
+    }
+   },
+   "R/R": {
+    "artifact_sha256": "065f9cb3ce73d4899064af8df27e1cf97dc8599497ab7eb85968f11754dafada",
+    "decoded_sha256": "ca6d84b1abee9273b8d5d158b2b64cb472f8f3e9f5d8f078068a3feb2d445224",
+    "final_latent_sha256": "3ab950e2e63c142a772596605162d58e4d4fb9cf09f4e84ec858826726c3c62d",
+    "seconds": 629.2
+   },
+   "audit": {
+    "bound": true,
+    "equal_to_strict": true,
+    "fell_back": null,
+    "readback_ok": true,
+    "seconds": 503.1
+   },
+   "canvas": [
+    2048,
+    2048
+   ],
+   "num_reference_rows": 6528,
+   "ok": true,
+   "sequence_length": 17203,
+   "size": [
+    2048,
+    2048
+   ],
+   "source": "reference1.png + assets/showcase/photo.jpg, 2048x2048, seed 7",
+   "task": "edit"
+  }
+ },
+ "heads_released": true,
+ "ok": true,
+ "schema": "rlkernel.h3_image.runtime_adapter_evidence.v1"
+}

@@ -1,0 +1,35 @@
+B200 per-call CUDA peaks (GiB), torch.cuda.max_memory_reserved / max_memory_allocated,
+reset before each call. 'process_max' is the maximum of the process. Wrapper measurement
+only; the H100 run samples nvidia-smi instead (gpu-mem-*.csv).
+
+shard-0: process max reserved 109.27 GiB, allocated 93.77 GiB
+shard-1: process max reserved 73.26 GiB, allocated 70.37 GiB
+shard-2: process max reserved 73.56 GiB, allocated 69.83 GiB
+shard-3: process max reserved 72.53 GiB, allocated 69.84 GiB
+shard-4: process max reserved 72.53 GiB, allocated 69.83 GiB
+shard-5: process max reserved 72.53 GiB, allocated 69.83 GiB
+shard-6: process max reserved 72.55 GiB, allocated 69.83 GiB
+shard-7: process max reserved 72.53 GiB, allocated 69.83 GiB
+text: process max reserved 65.34 GiB, allocated 63.95 GiB
+
+ten largest calls (reserved GiB, process, call, label, seconds):
+  109.27  shard-0  trace_step ablation(I16:untiled)  121.4 s
+  109.27  shard-0  run        ablation(I16:untiled)  505.0 s
+   73.56  shard-2  trace_step ablation(A6:native_attention)  44.8 s
+   73.56  shard-2  run        ablation(A6:native_attention)  45.7 s
+   73.26  shard-1  trace_step ablation(I10:target_geometry)  141.6 s
+   73.26  shard-1  run        ablation(I10:target_geometry)  603.0 s
+   72.55  shard-6  trace_step ablation(I24:rewrite)  120.7 s
+   72.55  shard-6  run        ablation(I24:rewrite)  501.7 s
+   72.55  shard-2  trace_step ablation(I17:minus1_1)  121.3 s
+   72.55  shard-2  run        ablation(I17:minus1_1)  504.4 s
+
+nvidia-smi memory.used peak per GPU over the whole job (MiB, sampled every 2 s; GPU 0 ran the text phase, then shard 0, then the new tests; GPU 1 shard 1, then the image suite):
+  GPU 0: 112704 MiB = 110.1 GiB
+  GPU 1: 75832 MiB = 74.1 GiB
+  GPU 2: 76138 MiB = 74.4 GiB
+  GPU 3: 75082 MiB = 73.3 GiB
+  GPU 4: 75080 MiB = 73.3 GiB
+  GPU 5: 75080 MiB = 73.3 GiB
+  GPU 6: 75100 MiB = 73.3 GiB
+  GPU 7: 75080 MiB = 73.3 GiB
