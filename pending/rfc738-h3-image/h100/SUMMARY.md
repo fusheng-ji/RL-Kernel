@@ -114,3 +114,19 @@ T11 is the T10-edit second process at `4cfa3cbfc`, on one idle H100 of a shared 
 | Task | Exit | Headline |
 |---|---|---|
 | `run-b` (`edit_two_refs`, `edit_example`, strict only, `--against` T10-edit `run-a`) | 0 | `equal_to_other_process` true for both fixtures (step records and output); six calls in order; reference rows fixed at all six steps (6,528 and 1,024 rows); strict chain 608.8 s / 730.3 s, peak 69.3 / 69.8 GiB |
+
+## T12: output gather + PDD head under TP / CP (handoff `3d76845b9`, code `c4c53fc20`)
+
+Built strict (`T12/ext.txt`: `True h3-cuda-strict-v1`, Triton 3.7.1). T12-a on one node with 4 H100; T12-b on two nodes x 4 H100 (8 ranks, `NCCL_RUNTIME_CONNECT=0`). Tracked status empty before, after a and after b.
+
+| Task | Exit | Headline |
+|---|---|---|
+| a: pytest `test_h3_image_output_gather.py` + `test_h3_image_parallel.py` (4 GPUs) | 0 | **47 passed, 1 skipped** (the skip needs 8 GPUs), as on B200 |
+| a: pytest `tests/models/minimax_h3_image` (one GPU) | 0 | **567 passed, 16 skipped**, as on B200 |
+| a: capture (`t2i_upscaled`, `edit_two_refs`) | 0 | sequence lengths 4,383 and 17,203 |
+| a: 7 grids (TP2, TP4 Ulysses, CP2 Ulysses / ring, CP4 ring, TP2 x CP2 ring / Ulysses) | 0 x 7 | every grid `ok`; every `per_rank` flag true; `step0_first_drift` and `first_record_drift` null |
+| b: 5 grids of 8 ranks (TP4 x CP2 ring / Ulysses, TP2 x CP4 ring, CP8 ring, TP8 Ulysses across the two nodes: hierarchical TP collective) | 0 x 5 | every grid `ok`; every `per_rank` flag true; drifts null |
+| a: `tp2-cp1-ring --ws1` (reported) | 0 | WS1 strict loop vs the canonical grid, final latent rel 2.10e-1 (T2I) / 1.56e-1 (edit); first drift at the step-0 velocity (the O / down summation tree) |
+| a: Diffusers probe, Ulysses / ring / TP on 2 and 4 GPUs (reported) | 0 x 6 | `parallel_repeat_equal` and `ranks_agree` true, `parallel_equal_single` false; step-0 rel L2 1.3e-2 to 4.0e-2 |
+
+All 12 grids: 1,364 rank checks, all true. `collective_bytes` is 370147328 on TP2 / TP4 (CP 1), 268435456 on TP x CP, and null on CP-only grids and on TP8 across nodes: the cross-node `HierarchicalCollective` keeps its buffer in its in-node stage, which the runner at `c4c53fc20` does not read (the TP8 edit run, about 353 MiB per reduction, passed with the buffer the runner sized).
