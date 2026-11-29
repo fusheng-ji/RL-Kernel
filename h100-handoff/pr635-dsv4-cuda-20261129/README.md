@@ -81,11 +81,15 @@ enroot rounds: `ENROOT_MOUNT_HOME=n`, the enroot data/runtime/temp directories o
 `PYTHONNOUSERSITE=1`, `<E2E>`, `<RLK>` (and `<RLK867>` for the #867 round) and the conda install
 mounted at their host paths, and host variables that would point at host tools or trees
 (`PYTHONPATH`, `LD_LIBRARY_PATH`, `CUDA_HOME`, `CC`, `CXX`, `CONDA_*`, `CONTAINER`, `TMPDIR`) unset.
-`PATH` inside is set by the command it runs in the container (the conda install's `bin`, then the
-image's own `PATH`), because enroot applies the image's `/etc/environment` after the host environment
-and that file sets `PATH`; a `PATH` given to `enroot start` never arrives (first S0b attempt,
-2026-11-29). `LD_LIBRARY_PATH` inside is the image's own (`/usr/local/nvidia/lib{,64}`,
-`/usr/local/cuda/lib64`: image directories only), as in the guide's container route.
+On this cluster enroot passes no host variable into the container, and the image's
+`/etc/environment` sets `PATH` and `LD_LIBRARY_PATH` (S0b attempts 1 and 2, 2026-11-29: first no
+`conda` on `PATH`, then `LORA_E2E_ROOT` / `HOME` unset, so `setup.sh` wrote its env into the
+container's own filesystem). So `enroot_run.sh` writes the caller's environment (for example
+`LORA_E2E_ROOT=…`, `LAYERS=…`, `N_GPUS=…` in front of the call, `CUDA_VISIBLE_DEVICES`, the `SLURM_*`
+variables) to a private file under `<E2E>/home/.enroot_run/`, sources it inside and deletes it, minus
+the host variables above and the enroot / module / `NVIDIA_*` ones; then it sets `PATH` (the conda
+install's `bin`, then the image's own `PATH`), `HOME` and `PYTHONNOUSERSITE=1`. `LD_LIBRARY_PATH` and
+`NVIDIA_*` inside stay the image's own (image directories only), as in the guide's container route.
 `HOME` inside is `<E2E>/home`, so caches stay on `<E2E>` and nothing from the real home is seen. It
 keeps the working directory. Export before using it:
 

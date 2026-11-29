@@ -6,7 +6,9 @@
 #
 #   bash enroot_run.sh <command> [args...]
 #
-# HOME inside is <E2E>/home (caches stay on <E2E>, never the real home).
+# HOME inside is <E2E>/home (caches stay on <E2E>, never the real home). The caller's environment
+# (for example LORA_E2E_ROOT=..., LAYERS=..., N_GPUS=... in front of the call) is carried into the
+# container, except variables that point at host tools or trees (list below).
 # Needs (exported): E2E, RLK, CONDA_ROOT (the conda install whose `conda` setup.sh calls),
 # LOCAL_SCRATCH (node-local disk), SLURM_JOB_ID; optional RLK867, IMG_SQSH.
 set -euo pipefail
@@ -24,15 +26,27 @@ enroot list | grep -qx "$name" || enroot create --name "$name" "$IMG_SQSH" > /de
 mounts=(-m "$E2E:$E2E" -m "$RLK:$RLK" -m "$CONDA_ROOT:$CONDA_ROOT")
 [[ -n ${RLK867:-} ]] && mounts+=(-m "$RLK867:$RLK867")
 
-# PATH inside the container. enroot applies the image's /etc/environment after the host environment,
-# and that file sets PATH (and LD_LIBRARY_PATH), so a PATH given to `enroot start` never arrives
-# (2026-11-29 S0b: `need conda (or mamba) on PATH`). It is therefore set inside, by the bash -c below:
-# the conda install first, then the image's own PATH as its /etc/environment has it.
-# LD_LIBRARY_PATH inside stays the image's (/usr/local/nvidia/lib{,64}:/usr/local/cuda/lib64: image
-# directories only), as in the guide's own container route; the host value is still dropped below.
+# The environment inside the container. On this cluster enroot passes no host variable into the
+# container, and the image's /etc/environment sets PATH and LD_LIBRARY_PATH (2026-11-29 S0b: first
+# `need conda (or mamba) on PATH`, then LORA_E2E_ROOT/HOME unset, so setup.sh wrote its env into the
+# container's own filesystem). So the caller's environment is written to a file on <E2E> (mounted)
+# and sourced inside, minus what would point at host tools or trees; then PATH, HOME and
+# PYTHONNOUSERSITE are set. LD_LIBRARY_PATH and the NVIDIA_* variables inside stay the image's own
+# (image directories only), as in the guide's own container route.
 cpath=$CONDA_ROOT/bin:/usr/local/nvidia/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+skip='^(PATH|LD_LIBRARY_PATH|LD_PRELOAD|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|PYTHONUSERBASE|CONDA_.*|_CE_.*|MAMBA_.*|CUDA_HOME|CUDA_PATH|CC|CXX|CPATH|LIBRARY_PATH|C_INCLUDE_PATH|CPLUS_INCLUDE_PATH|PKG_CONFIG_PATH|TMPDIR|TMP|TEMP|CONTAINER|SINGULARITY_.*|APPTAINER_.*|HOME|PWD|OLDPWD|SHLVL|_|SHELL|ENROOT_.*|NVIDIA_.*|XDG_.*|MODULEPATH|MODULESHOME|LOADEDMODULES|_LMFILES_|LMOD_.*|__LMOD_.*|MANPATH|INFOPATH|SSH_.*|DISPLAY|PS1|PROMPT_COMMAND|LS_COLORS|BASH_ENV|ENV)$'
+envdir=$E2E/home/.enroot_run
+mkdir -p "$envdir"
+envf=$(mktemp "$envdir/env.$SLURM_JOB_ID.XXXXXX")
+while IFS= read -r -d '' kv; do
+  k=${kv%%=*}
+  [[ $k =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+  [[ $k =~ $skip ]] && continue
+  printf 'export %s=%q\n' "$k" "${kv#*=}"
+done < <(env -0) > "$envf"
+printf 'export PATH=%q HOME=%q PYTHONNOUSERSITE=1\nunset CONTAINER PYTHONPATH CUDA_HOME TMPDIR\n' \
+  "$cpath" "$E2E/home" >> "$envf"
 
-# enroot passes the host environment through: drop what would point at host tools or trees.
 # (The PATH given to env here only finds enroot on the host.)
 exec env -u CC -u CXX -u PYTHONPATH -u PYTHONHOME -u CONDA_PREFIX -u CONDA_DEFAULT_ENV \
   -u CONDA_SHLVL -u LD_LIBRARY_PATH -u LD_PRELOAD -u CUDA_HOME -u CONTAINER \
@@ -40,4 +54,4 @@ exec env -u CC -u CXX -u PYTHONPATH -u PYTHONHOME -u CONDA_PREFIX -u CONDA_DEFAU
   PYTHONNOUSERSITE=1 HOME=$E2E/home \
   PATH=$CONDA_ROOT/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   enroot start --rw "${mounts[@]}" "$name" \
-  bash -c 'export PATH=$2 && cd "$1" && shift 2 && exec "$@"' _ "$PWD" "$cpath" "$@"
+  bash -c '. "$2" && rm -f "$2" && cd "$1" && shift 2 && exec "$@"' _ "$PWD" "$envf" "$@"
