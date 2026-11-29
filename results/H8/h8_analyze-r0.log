@@ -1,0 +1,207 @@
+Filesystem                         Size  Used Avail Use% Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv   98G   55G   39G  60% /
+/dev/mapper/ubuntu--vg-ubuntu--lv   98G   55G   39G  60% /
+tmpfs                              378G  2.7G  376G   1% /dev/shm
+<CLUSTER>                        126T  120T  5.8T  96% <SITE_FS_PATH>
+gpu_check ok
++ source <WORK>/miles/h8.env
+++ H1=<WORK>/miles/runs/h1_env-r0
+++ H2_DIRS='<WORK>/miles/not-green-attempts/round3/h2_memprobe-b3 <WORK>/miles/runs/h2_memprobe-b4'
+++ H3=<WORK>/miles/runs/h3_smoke-r0
+++ H4T=<WORK>/miles/runs/h4_trainer-r0
+++ H4S=<WORK>/miles/runs/h4_sglang-r0
+++ H5A=<WORK>/miles/runs/h5_run-a
+++ H5B=<WORK>/miles/runs/h5_run-b
+++ H6=<WORK>/miles/runs/h6_run100-r0
+++ H7F=<WORK>/miles/runs/h7_fresh-r0
+++ H7R=<WORK>/miles/runs/h7_replay-r0
++ O=<WORK>/miles/runs/report
++ mkdir -p <WORK>/miles/runs/report
++ cd /root
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/probe_summary.py <WORK>/miles/not-green-attempts/round3/h2_memprobe-b3 <WORK>/miles/runs/h2_memprobe-b4
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/analyze_dump.py <WORK>/miles/runs/h3_smoke-r0/dump --out <WORK>/miles/runs/report/h3_consistency.json
++ cat <WORK>/miles/runs/h4_trainer-r0/replay_bitwise.txt
++ for p in probe_r3 probe_top
++ grep -nE 'Error|Traceback|assert|refus|not supported' <WORK>/miles/runs/h4_trainer-r0/probe_r3/train.log
++ head -20
++ for p in probe_r3 probe_top
++ grep -nE 'Error|Traceback|assert|refus|not supported' <WORK>/miles/runs/h4_trainer-r0/probe_top/train.log
++ head -20
++ cp <WORK>/miles/runs/h4_sglang-r0/sglang_default.json <WORK>/miles/runs/h4_sglang-r0/sglang_deterministic.json <WORK>/miles/runs/report/
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/collect.py <WORK>/miles/runs/h5_run-a --stage <WORK>/miles/runs/h5_run-a --name run10_a --out <WORK>/miles/runs/report --h1 <WORK>/miles/runs/h1_env-r0
+steps 10 missing keys []
+{
+ "mode": "native",
+ "capture_mode": "real-weight",
+ "platform": "cuda",
+ "hardware": "H100",
+ "gpu_count": 8,
+ "nodes": 2,
+ "precision": "bf16-dequant",
+ "ep": 8,
+ "rollout_tp": 1,
+ "sglang_mem_fraction": 0.8,
+ "steps": 10,
+ "warmup_steps": 1,
+ "miles_revision": "1e1d3fe8",
+ "sglang_revision": "99f0be56+partial-load-patch",
+ "checkpoint_sha256": "10cb747ebae84b26f35740159a4ba880bc33ffd78e92610af1367320aacc3480",
+ "dataset_sha256": "cc9c39c2aa19177abe9464741e121cf4cac90fd25484ef3cdf86535101e3a5b6",
+ "recipe_sha256": "77a046246fc7ce1aad51ba9f171cdd97c831b4f83e94edd3c96520fc5c39ac5c"
+}
+perf steps 9 without latency/memory: [4, 5, 6, 7, 8, 9]
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/collect.py <WORK>/miles/runs/h5_run-b --stage <WORK>/miles/runs/h5_run-b --name run10_b --out <WORK>/miles/runs/report --h1 <WORK>/miles/runs/h1_env-r0
+steps 10 missing keys []
+{
+ "mode": "native",
+ "capture_mode": "real-weight",
+ "platform": "cuda",
+ "hardware": "H100",
+ "gpu_count": 8,
+ "nodes": 2,
+ "precision": "bf16-dequant",
+ "ep": 8,
+ "rollout_tp": 1,
+ "sglang_mem_fraction": 0.8,
+ "steps": 10,
+ "warmup_steps": 1,
+ "miles_revision": "1e1d3fe8",
+ "sglang_revision": "99f0be56+partial-load-patch",
+ "checkpoint_sha256": "10cb747ebae84b26f35740159a4ba880bc33ffd78e92610af1367320aacc3480",
+ "dataset_sha256": "cc9c39c2aa19177abe9464741e121cf4cac90fd25484ef3cdf86535101e3a5b6",
+ "recipe_sha256": "77a046246fc7ce1aad51ba9f171cdd97c831b4f83e94edd3c96520fc5c39ac5c"
+}
+perf steps 9 without latency/memory: [4, 5, 6, 7, 8, 9]
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/collect.py <WORK>/miles/runs/h6_run100-r0/run --stage <WORK>/miles/runs/h6_run100-r0 --name run100 --out <WORK>/miles/runs/report --h1 <WORK>/miles/runs/h1_env-r0 --dump <WORK>/miles/runs/h6_run100-r0/run/dump
+Traceback (most recent call last):
+  File "<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/collect.py", line 48, in <module>
+    log = open(a.run + "/train.log", errors="replace").read()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<WORK>/miles/runs/h6_run100-r0/run/train.log'
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/summ.py <WORK>/miles/runs/report run100
+Traceback (most recent call last):
+  File "<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/summ.py", line 10, in <module>
+    c = json.load(open(D + NM + "_curve.json"))
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<WORK>/miles/runs/report/run100_curve.json'
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/drift.py <WORK>/miles/runs/h6_run100-r0/run/dump <WORK>/miles/runs/report/run100_drift_rows.pt
+<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/drift.py:74: RuntimeWarning: Mean of empty slice.
+  f"{d[q&(n>=l)&(n<h)].mean():.4f}({(q&(n>=l)&(n<h)).sum()})"
+/opt/sglang/lib/python3.12/site-packages/numpy/_core/_methods.py:144: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/drift.py:78: RuntimeWarning: Mean of empty slice.
+  f"{a:3d} samples {q.sum()} tok {n[q].mean():.0f} per-sample {d[q].mean():.5f} token-weighted {(d[q]*n[q]).sum()/n[q].sum():.5f} nll {(e[q]*n[q]).sum()/n[q].sum():.4f} len-bins {L} conf-share {np.round(z/z.sum(),3)} conf-mean {np.round(bins,5)}"
+<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/drift.py:78: RuntimeWarning: invalid value encountered in scalar divide
+  f"{a:3d} samples {q.sum()} tok {n[q].mean():.0f} per-sample {d[q].mean():.5f} token-weighted {(d[q]*n[q]).sum()/n[q].sum():.5f} nll {(e[q]*n[q]).sum()/n[q].sum():.4f} len-bins {L} conf-share {np.round(z/z.sum(),3)} conf-mean {np.round(bins,5)}"
+<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/drift.py:82: RuntimeWarning: invalid value encountered in scalar divide
+  p1, p2 = N[q1].sum(0) / N[q1].sum(), N[q2].sum(0) / N[q2].sum()
+<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/drift.py:83: RuntimeWarning: invalid value encountered in scalar divide
+  m1, m2 = SD[q1].sum(0) / N[q1].sum(0), SD[q2].sum(0) / N[q2].sum(0)
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/sync_compare.py <WORK>/miles/runs/h6_run100-r0 <WORK>/miles/runs/h7_fresh-r0 0:w32_r33 1:w65_r66 2:w98_r99
+Traceback (most recent call last):
+  File "<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/sync_compare.py", line 18, in <module>
+    f = json.load(open(f"{fr}/{name}_checksum.json"))
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<WORK>/miles/runs/h7_fresh-r0/w32_r33_checksum.json'
++ D=<WORK>/miles/runs/h6_run100-r0/run/dump
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py late_w32_r33 <WORK>/miles/runs/h6_run100-r0/run/dump 33 <WORK>/miles/runs/h7_fresh-r0/w32_r33.pt
+Traceback (most recent call last):
+  File "<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py", line 16, in <module>
+    items = {} if S == "-" else {(i["rl"], key(i["rlp"])): i for i in torch.load(S, weights_only=False)}
+                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 1565, in load
+    with _open_file_like(f, "rb") as opened_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 795, in _open_file_like
+    return _open_file(name_or_buffer, mode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 776, in __init__
+    super().__init__(open(name, mode))  # noqa: SIM115
+                     ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<WORK>/miles/runs/h7_fresh-r0/w32_r33.pt'
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py late_w65_r66 <WORK>/miles/runs/h6_run100-r0/run/dump 66 <WORK>/miles/runs/h7_fresh-r0/w65_r66.pt
+Traceback (most recent call last):
+  File "<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py", line 16, in <module>
+    items = {} if S == "-" else {(i["rl"], key(i["rlp"])): i for i in torch.load(S, weights_only=False)}
+                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 1565, in load
+    with _open_file_like(f, "rb") as opened_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 795, in _open_file_like
+    return _open_file(name_or_buffer, mode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 776, in __init__
+    super().__init__(open(name, mode))  # noqa: SIM115
+                     ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<WORK>/miles/runs/h7_fresh-r0/w65_r66.pt'
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py late_w98_r99 <WORK>/miles/runs/h6_run100-r0/run/dump 99 <WORK>/miles/runs/h7_fresh-r0/w98_r99.pt
+Traceback (most recent call last):
+  File "<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py", line 16, in <module>
+    items = {} if S == "-" else {(i["rl"], key(i["rlp"])): i for i in torch.load(S, weights_only=False)}
+                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 1565, in load
+    with _open_file_like(f, "rb") as opened_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 795, in _open_file_like
+    return _open_file(name_or_buffer, mode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 776, in __init__
+    super().__init__(open(name, mode))  # noqa: SIM115
+                     ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<WORK>/miles/runs/h7_fresh-r0/w98_r99.pt'
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py orig_r0 <WORK>/miles/runs/h6_run100-r0/run/dump 0 <WORK>/miles/runs/h7_fresh-r0/orig_r0.pt
+Traceback (most recent call last):
+  File "<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py", line 16, in <module>
+    items = {} if S == "-" else {(i["rl"], key(i["rlp"])): i for i in torch.load(S, weights_only=False)}
+                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 1565, in load
+    with _open_file_like(f, "rb") as opened_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 795, in _open_file_like
+    return _open_file(name_or_buffer, mode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 776, in __init__
+    super().__init__(open(name, mode))  # noqa: SIM115
+                     ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<WORK>/miles/runs/h7_fresh-r0/orig_r0.pt'
++ python3 <WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py orig_r99 <WORK>/miles/runs/h7_replay-r0/r99/dump 0 <WORK>/miles/runs/h7_fresh-r0/orig_r99.pt
+Traceback (most recent call last):
+  File "<WORK>/wt/h_mi/h100-handoff/miles-inkling2-20261126/scripts/cmp_points.py", line 16, in <module>
+    items = {} if S == "-" else {(i["rl"], key(i["rlp"])): i for i in torch.load(S, weights_only=False)}
+                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 1565, in load
+    with _open_file_like(f, "rb") as opened_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 795, in _open_file_like
+    return _open_file(name_or_buffer, mode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/sglang/lib/python3.12/site-packages/torch/serialization.py", line 776, in __init__
+    super().__init__(open(name, mode))  # noqa: SIM115
+                     ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<WORK>/miles/runs/h7_fresh-r0/orig_r99.pt'
++ ls -la <WORK>/miles/runs/report
+total 30
+drwxr-sr-x  2 root root 4096 Nov 29 07:40 .
+drwxr-sr-x 13 root root 4096 Nov 29 07:40 ..
+-rw-r--r--  1 root root  663 Nov 29 07:40 h2_probe_summary.json
+-rw-r--r--  1 root root 2347 Nov 29 07:40 h3_consistency.json
+-rw-r--r--  1 root root 5077 Nov 29 07:40 h4_probe_r3.txt
+-rw-r--r--  1 root root 3791 Nov 29 07:40 h4_probe_top.txt
+-rw-r--r--  1 root root  180 Nov 29 07:40 h4_replay_bitwise.txt
+-rw-r--r--  1 root root    0 Nov 29 07:40 h7_orig_r0.json
+-rw-r--r--  1 root root    0 Nov 29 07:40 h7_orig_r99.json
+-rw-r--r--  1 root root    0 Nov 29 07:40 h7_sync_compare.json
+-rw-r--r--  1 root root    0 Nov 29 07:40 h7_w32_r33.json
+-rw-r--r--  1 root root    0 Nov 29 07:40 h7_w65_r66.json
+-rw-r--r--  1 root root    0 Nov 29 07:40 h7_w98_r99.json
+-rw-r--r--  1 root root 1321 Nov 29 07:40 run100_drift_rows.pt
+-rw-r--r--  1 root root 1506 Nov 29 07:40 run100_drift.txt
+-rw-r--r--  1 root root    0 Nov 29 07:40 run100_summary.txt
+-rw-r--r--  1 root root 2378 Nov 29 07:40 run10_a_curve.json
+-rw-r--r--  1 root root 5226 Nov 29 07:40 run10_a_perf.json
+-rw-r--r--  1 root root 2375 Nov 29 07:40 run10_b_curve.json
+-rw-r--r--  1 root root 5227 Nov 29 07:40 run10_b_perf.json
+-rw-r--r--  1 root root 1262 Nov 29 07:40 sglang_default.json
+-rw-r--r--  1 root root 1255 Nov 29 07:40 sglang_deterministic.json
+stage rc=0
+stage_rc=0

@@ -9,6 +9,14 @@ Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0
 
 No other settings tried; no offload (README §H2). H2 failed, so H3–H7 not run (README: stop and report).
 
+## Round 4 H8 analysis, `TAG=r0` (2026-11-29 06:39–06:41Z, 1 node, interim)
+- `h8_analyze.sh` as handed off, `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, on node-a of `<JOB_3>`; only this job was on both nodes, and the step was the only one (`extra/h8-exclusive-check.txt`). Exit 0, verdict `DONE` (the wrapper's verdict for H8 is the exit code only).
+- H6 and H7 have not run yet; they are planned for after the maintenance. So this H8 is an interim summary of H2–H5 only:
+  - filled: `h2_probe_summary.json`, `h3_consistency.json`, `h4_probe_r3.txt`, `h4_probe_top.txt`, `h4_replay_bitwise.txt` (768 / 768 files, same set; `train_log_probs`, `old_log_probs`, `advantages`, `rollout_log_probs` each `0/2289460 differ`), `run10_{a,b}_{curve,perf}.json`, `sglang_{default,deterministic}.json`;
+  - empty or `nan`, because their inputs do not exist yet: `run100_summary.txt`, `run100_drift.txt` (0 samples, `nan` at every row), `run100_drift_rows.pt`, and the six `h7_*.json` (0 bytes; not committed, since an empty file is not valid JSON: `h7_orig_r0`, `h7_orig_r99`, `h7_sync_compare`, `h7_w32_r33`, `h7_w65_r66`, `h7_w98_r99`). The log shows the matching `FileNotFoundError`s for `h6_run100-r0/run/train.log`, `report/run100_curve.json` and the `h7_fresh-r0` / `h7_replay-r0` points.
+- H8 is to be rerun after H6 and H7.
+- **Files:** `H8/report-r0/` (the report directory as written, without the six empty `h7_*.json`), `H8/h8_analyze-r0.log`, `H8/h8_analyze-r0_verdict.txt`.
+
 ## Round 4 H5b, 10 steps, `TAG=b` (2026-11-28 23:47 – 2026-11-29 01:41Z)
 
 **PASS:** `train rc=0`, the trainer lines ` - step 0: {` to ` - step 9: {` are all there, and there is no OOM. The run used `h100.env` and `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, and the exclusivity check passed (`extra/h5b-exclusive-check.txt`).
