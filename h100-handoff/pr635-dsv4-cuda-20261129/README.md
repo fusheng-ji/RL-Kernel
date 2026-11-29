@@ -81,6 +81,11 @@ enroot rounds: `ENROOT_MOUNT_HOME=n`, the enroot data/runtime/temp directories o
 `PYTHONNOUSERSITE=1`, `<E2E>`, `<RLK>` (and `<RLK867>` for the #867 round) and the conda install
 mounted at their host paths, and host variables that would point at host tools or trees
 (`PYTHONPATH`, `LD_LIBRARY_PATH`, `CUDA_HOME`, `CC`, `CXX`, `CONDA_*`, `CONTAINER`, `TMPDIR`) unset.
+`PATH` inside is set by the command it runs in the container (the conda install's `bin`, then the
+image's own `PATH`), because enroot applies the image's `/etc/environment` after the host environment
+and that file sets `PATH`; a `PATH` given to `enroot start` never arrives (first S0b attempt,
+2026-11-29). `LD_LIBRARY_PATH` inside is the image's own (`/usr/local/nvidia/lib{,64}`,
+`/usr/local/cuda/lib64`: image directories only), as in the guide's container route.
 `HOME` inside is `<E2E>/home`, so caches stay on `<E2E>` and nothing from the real home is seen. It
 keeps the working directory. Export before using it:
 
@@ -121,10 +126,12 @@ here on is one exclusive 4-GPU node.
    applies the DeepGEMM fix with `patch`. Nothing else is added to the image.
 2. Record the container, into `S0/container.txt`:
    ```bash
-   bash $HO/enroot_run.sh sh -c 'ldd --version | head -1; head -2 /etc/os-release; cat /usr/local/cuda/version.json | head -4; nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader; nproc; dpkg-query -W git curl patch procps; command -v conda; echo CONTAINER=${CONTAINER:-unset} PYTHONPATH=${PYTHONPATH:-unset}'
+   bash $HO/enroot_run.sh sh -c 'ldd --version | head -1; head -2 /etc/os-release; echo CUDA_VERSION=$CUDA_VERSION; nvcc --version | tail -2; nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader; nproc; dpkg-query -W git curl patch procps; command -v conda; echo PATH=$PATH; echo LD_LIBRARY_PATH=$LD_LIBRARY_PATH; echo CONTAINER=${CONTAINER:-unset} PYTHONPATH=${PYTHONPATH:-unset} CUDA_HOME=${CUDA_HOME:-unset}'
    ```
-   Also `sha256sum cuda13-u2404.sqsh` and the digest line from `img-import.log`. **Expected:** glibc
-   2.39, Ubuntu 24.04, CUDA 13.0, the 4 GPUs, `conda` found under `CONDA_ROOT`, both variables `unset`.
+   Also `sha256sum` of both `.sqsh` files. (This image has no `/usr/local/cuda/version.json`, and
+   `enroot import` prints no digest; `CUDA_VERSION`, `nvcc` and the two hashes stand in for them.)
+   **Expected:** glibc 2.39, Ubuntu 24.04, CUDA 13.0, the 4 GPUs, `conda` found under `CONDA_ROOT`,
+   `PATH` starting with `CONDA_ROOT/bin`, `CONTAINER`, `PYTHONPATH` and `CUDA_HOME` `unset`.
    If the GPUs are not visible inside, stop and report.
 3. The RL-Kernel env, inside the container, with all 4 GPUs visible (`_C` is built for the GPU it sees):
    ```bash
@@ -267,7 +274,7 @@ under `h100-handoff/pr635-dsv4-cuda-20261129-results/`:
   `actor/old_logprobs_mismatch_count`, mean `timing_s/step`, `gen`, `old_log_prob`, `update_actor`,
   `update_weights`, peak memory, any setting changed after an OOM. Data only; the conclusions are the
   owner session's.
-- `S0/`: `preflight.txt` (both attempts), `container.txt` with the image digest, `sqsh` hash and the
+- `S0/`: `preflight.txt` (both attempts), `container.txt` with the two `sqsh` hashes and the
   apt versions, `img-import.log`, `img-apt.log`, `data-L2.log`, `data-L4.log`, `setup-rlkernel.log` (or
   its last 200 lines if it is long), the `rlkernel env ok` and `setup.sh data` lines,
   `src/vllm-build.log` only if the build failed.

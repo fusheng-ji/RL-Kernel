@@ -24,10 +24,20 @@ enroot list | grep -qx "$name" || enroot create --name "$name" "$IMG_SQSH" > /de
 mounts=(-m "$E2E:$E2E" -m "$RLK:$RLK" -m "$CONDA_ROOT:$CONDA_ROOT")
 [[ -n ${RLK867:-} ]] && mounts+=(-m "$RLK867:$RLK867")
 
+# PATH inside the container. enroot applies the image's /etc/environment after the host environment,
+# and that file sets PATH (and LD_LIBRARY_PATH), so a PATH given to `enroot start` never arrives
+# (2026-11-29 S0b: `need conda (or mamba) on PATH`). It is therefore set inside, by the bash -c below:
+# the conda install first, then the image's own PATH as its /etc/environment has it.
+# LD_LIBRARY_PATH inside stays the image's (/usr/local/nvidia/lib{,64}:/usr/local/cuda/lib64: image
+# directories only), as in the guide's own container route; the host value is still dropped below.
+cpath=$CONDA_ROOT/bin:/usr/local/nvidia/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
 # enroot passes the host environment through: drop what would point at host tools or trees.
+# (The PATH given to env here only finds enroot on the host.)
 exec env -u CC -u CXX -u PYTHONPATH -u PYTHONHOME -u CONDA_PREFIX -u CONDA_DEFAULT_ENV \
   -u CONDA_SHLVL -u LD_LIBRARY_PATH -u LD_PRELOAD -u CUDA_HOME -u CONTAINER \
   -u SINGULARITY_CONTAINER -u TMPDIR \
   PYTHONNOUSERSITE=1 HOME=$E2E/home \
   PATH=$CONDA_ROOT/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-  enroot start --rw "${mounts[@]}" "$name" bash -c 'cd "$1" && shift && exec "$@"' _ "$PWD" "$@"
+  enroot start --rw "${mounts[@]}" "$name" \
+  bash -c 'export PATH=$2 && cd "$1" && shift 2 && exec "$@"' _ "$PWD" "$cpath" "$@"
