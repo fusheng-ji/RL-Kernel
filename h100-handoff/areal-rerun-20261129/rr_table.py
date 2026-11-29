@@ -1,0 +1,75 @@
+"""Markdown tables for SUMMARY.md, generated from runs/*/check.json (no hand-copied numbers).
+
+usage: python3 rr_table.py RUNS_DIR > tables.md
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+RUN_COLUMNS = (
+    "run", "verdict", "arm", "mode", "fusion", "actor node", "steps", "train_step",
+    "recompute_logp", "step", "rollout", "update_weights", "startup s", "capture s", "consistency",
+)  # fmt: skip
+PROFILE_COLUMNS = (
+    "run", "call", "device kernels", "rope", "attention", "mlp", "lm_head", "det all_reduce",
+)  # fmt: skip
+
+
+def _f(value, digits=2):
+    return "" if value is None else f"{value:.{digits}f}"
+
+
+def _header(columns) -> None:
+    print("| " + " | ".join(columns) + " |")
+    print("|" + "|".join("---" if i < 2 else "---:" for i in range(len(columns))) + "|")
+
+
+def _consistency(c: dict) -> str:
+    cons = c.get("consistency") or {}
+    if c.get("arm") == "rlkernel":
+        key = "mismatch" if c.get("mode") == "sync" else "same_mismatch"
+        return f"{cons.get('verdict')}, {int(cons.get(key) or 0)} {key.replace('_', '-')}"
+    differ, compared = int(cons.get("mismatch") or 0), int(cons.get("compared") or 0)
+    return f"{cons.get('verdict')}, {differ} of {compared} differ"
+
+
+def main() -> int:
+    checks = [json.loads(p.read_text()) for p in sorted(Path(sys.argv[1]).glob("*/check.json"))]
+    _header(RUN_COLUMNS)
+    for c in checks:
+        perf = c.get("perf") or {}
+        m = perf.get("means") or {}
+        row = [
+            c["run"], c["verdict"], c.get("arm"), c.get("mode"),
+            "fused" if c.get("native_rope_fusion") else "", c.get("actor_node"), c.get("steps"),
+            _f(m.get("train_step"), 3), _f(m.get("recompute_logp"), 3), _f(m.get("step_seconds")),
+            _f(m.get("rollout")), _f(m.get("update_weights")), _f(perf.get("startup_seconds"), 0),
+            _f(perf.get("capture_seconds"), 0), _consistency(c),
+        ]  # fmt: skip
+        print("| " + " | ".join(str(v) for v in row) + " |")
+    print()
+    print("Profiles (rank 0, actor version 3; GPU time of each range in seconds):")
+    print()
+    _header(PROFILE_COLUMNS)
+    for c in checks:
+        for stem, p in sorted((c.get("profile") or {}).items()):
+            r = p.get("ranges_device_s") or {}
+            row = [c["run"], stem, _f(p.get("device_kernel_s"))]
+            row += [_f(r.get(k)) for k in ("rope", "attention", "mlp", "lm_head")]
+            row.append(_f(r.get("det_collective.all_reduce")))
+            print("| " + " | ".join(row) + " |")
+    print()
+    print("Fused-RoPE evidence (largest per-file line count = actor ranks seen; 4 expected):")
+    print()
+    for c in checks:
+        if c.get("native_rope_fusion"):
+            lines = (c.get("fusion_lines") or {}).get("max_per_file")
+            print(f"- {c['run']}: {json.dumps(lines)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
