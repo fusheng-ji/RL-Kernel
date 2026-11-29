@@ -1,0 +1,387 @@
+.......FF...........                                                     [100%]
+=================================== FAILURES ===================================
+___________ test_bound_pipeline_runs_only_the_bound_components[edit] ___________
+
+request_ = ImageRequest(prompt='edit <Picture 1>', height=64, width=64, seed=9, references=(<PIL.Image.Image image mode=RGB size=1030x1100 at 0x7FFCE6B2E180>,), min_generation_area=1024, generator_device='cpu')
+device = 'cuda'
+
+    @pytest.mark.parametrize(
+        ("request_", "device"),
+        [
+            (chain_tests.T2I, "cpu"),
+            # references are resized to >= 1024 px: the tiled tiny VAE is too slow on the CPU
+            pytest.param(chain_tests.EDIT1, "cuda", marks=CUDA),
+            pytest.param(chain_tests.EDIT2, "cuda", marks=CUDA),
+        ],
+        ids=["t2i", "edit", "edit2"],
+    )
+    def test_bound_pipeline_runs_only_the_bound_components(request_, device) -> None:
+>       run, report, pipe = _bound(request_, device=device)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py:181: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py:94: in _bound
+    run = fc.run_diffusers(request, chain_tests._text(request, device), pipe)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/minimax_h3_image/full_chain.py:927: in run_diffusers
+    _, state = blocks.pop("denoise")(pipe, state)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/diffusers/modular_pipelines/minimax_h3_image/denoise.py:200: in __call__
+    components, block_state = self.loop_step(components, block_state, i=i, t=t)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/diffusers/modular_pipelines/modular_pipeline.py:1595: in loop_step
+    components, state = block(components, state, **kwargs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/diffusers/modular_pipelines/minimax_h3_image/denoise.py:103: in __call__
+    block_state.noise_pred = components.transformer(
+<site-packages>/torch/nn/modules/module.py:1778: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1884: in _call_impl
+    return inner()
+           ^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1832: in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/minimax_h3_image/runtime.py:335: in forward
+    velocity = self.strict(inputs, trace=trace)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py:56: in __call__
+    velocity = self.model(
+<site-packages>/torch/nn/modules/module.py:1778: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1789: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py:597: in forward
+    rotary_emb = self.rope(position_ids)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1778: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1789: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = MiniMaxH3ImageRotaryPosEmbed()
+position_ids = tensor([[ 0.,  0.,  0.],
+        [ 1.,  0.,  0.],
+        [ 2.,  0.,  0.],
+        ...,
+        [11.,  0., 16.],
+        [11., 16.,  0.],
+        [11., 16., 16.]])
+
+    def forward(self, position_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        # position_ids: (seq_len, 3) -> cos/sin: (seq_len, 2 * 3 * rope_freq_dim)
+        position_ids = position_ids.to(torch.float32)
+>       freqs = position_ids.unsqueeze(-1) * self.inv_freq.view(1, 1, -1)  # (seq_len, 3, rope_freq_dim)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+
+<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py:76: RuntimeError
+----------------------------- Captured stderr call -----------------------------
+  0%|          | 0/6 [00:00<?, ?it/s]
+Error in block: (denoiser, MiniMaxH3ImageLoopDenoiser)
+Error details: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+Traceback:
+Traceback (most recent call last):
+  File "<site-packages>/diffusers/modular_pipelines/modular_pipeline.py", line 1595, in loop_step
+    components, state = block(components, state, **kwargs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/modular_pipelines/minimax_h3_image/denoise.py", line 103, in __call__
+    block_state.noise_pred = components.transformer(
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1884, in _call_impl
+    return inner()
+           ^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1832, in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/rl_engine/models/minimax_h3_image/runtime.py", line 335, in forward
+    velocity = self.strict(inputs, trace=trace)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py", line 56, in __call__
+    velocity = self.model(
+               ^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py", line 597, in forward
+    rotary_emb = self.rope(position_ids)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py", line 76, in forward
+    freqs = position_ids.unsqueeze(-1) * self.inv_freq.view(1, 1, -1)  # (seq_len, 3, rope_freq_dim)
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+
+  0%|          | 0/6 [00:00<?, ?it/s]
+------------------------------ Captured log call -------------------------------
+ERROR    diffusers.modular_pipelines.modular_pipeline:modular_pipeline.py:1602 
+Error in block: (denoiser, MiniMaxH3ImageLoopDenoiser)
+Error details: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+Traceback:
+Traceback (most recent call last):
+  File "<site-packages>/diffusers/modular_pipelines/modular_pipeline.py", line 1595, in loop_step
+    components, state = block(components, state, **kwargs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/modular_pipelines/minimax_h3_image/denoise.py", line 103, in __call__
+    block_state.noise_pred = components.transformer(
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1884, in _call_impl
+    return inner()
+           ^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1832, in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/rl_engine/models/minimax_h3_image/runtime.py", line 335, in forward
+    velocity = self.strict(inputs, trace=trace)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py", line 56, in __call__
+    velocity = self.model(
+               ^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py", line 597, in forward
+    rotary_emb = self.rope(position_ids)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py", line 76, in forward
+    freqs = position_ids.unsqueeze(-1) * self.inv_freq.view(1, 1, -1)  # (seq_len, 3, rope_freq_dim)
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+__________ test_bound_pipeline_runs_only_the_bound_components[edit2] ___________
+
+request_ = ImageRequest(prompt='<Picture 1> and <Picture 2>', height=64, width=96, seed=9, references=(<PIL.Image.Image image mod...>, <PIL.Image.Image image mode=RGB size=1500x300 at 0x7FFCE6B2E360>), min_generation_area=1024, generator_device='cpu')
+device = 'cuda'
+
+    @pytest.mark.parametrize(
+        ("request_", "device"),
+        [
+            (chain_tests.T2I, "cpu"),
+            # references are resized to >= 1024 px: the tiled tiny VAE is too slow on the CPU
+            pytest.param(chain_tests.EDIT1, "cuda", marks=CUDA),
+            pytest.param(chain_tests.EDIT2, "cuda", marks=CUDA),
+        ],
+        ids=["t2i", "edit", "edit2"],
+    )
+    def test_bound_pipeline_runs_only_the_bound_components(request_, device) -> None:
+>       run, report, pipe = _bound(request_, device=device)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py:181: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py:94: in _bound
+    run = fc.run_diffusers(request, chain_tests._text(request, device), pipe)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/minimax_h3_image/full_chain.py:927: in run_diffusers
+    _, state = blocks.pop("denoise")(pipe, state)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/diffusers/modular_pipelines/minimax_h3_image/denoise.py:200: in __call__
+    components, block_state = self.loop_step(components, block_state, i=i, t=t)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/diffusers/modular_pipelines/modular_pipeline.py:1595: in loop_step
+    components, state = block(components, state, **kwargs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/diffusers/modular_pipelines/minimax_h3_image/denoise.py:103: in __call__
+    block_state.noise_pred = components.transformer(
+<site-packages>/torch/nn/modules/module.py:1778: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1884: in _call_impl
+    return inner()
+           ^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1832: in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/models/minimax_h3_image/runtime.py:335: in forward
+    velocity = self.strict(inputs, trace=trace)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py:56: in __call__
+    velocity = self.model(
+<site-packages>/torch/nn/modules/module.py:1778: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1789: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py:597: in forward
+    rotary_emb = self.rope(position_ids)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1778: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<site-packages>/torch/nn/modules/module.py:1789: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = MiniMaxH3ImageRotaryPosEmbed()
+position_ids = tensor([[ 0.0000,  0.0000,  0.0000],
+        [ 1.0000,  0.0000,  0.0000],
+        [ 2.0000,  0.0000,  0.0000],
+        ...,
+        [15.0000, 16.0000, -3.5959],
+        [15.0000, 16.0000,  9.4680],
+        [15.0000, 16.0000, 22.5320]])
+
+    def forward(self, position_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        # position_ids: (seq_len, 3) -> cos/sin: (seq_len, 2 * 3 * rope_freq_dim)
+        position_ids = position_ids.to(torch.float32)
+>       freqs = position_ids.unsqueeze(-1) * self.inv_freq.view(1, 1, -1)  # (seq_len, 3, rope_freq_dim)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+
+<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py:76: RuntimeError
+----------------------------- Captured stderr call -----------------------------
+  0%|          | 0/6 [00:00<?, ?it/s]
+Error in block: (denoiser, MiniMaxH3ImageLoopDenoiser)
+Error details: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+Traceback:
+Traceback (most recent call last):
+  File "<site-packages>/diffusers/modular_pipelines/modular_pipeline.py", line 1595, in loop_step
+    components, state = block(components, state, **kwargs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/modular_pipelines/minimax_h3_image/denoise.py", line 103, in __call__
+    block_state.noise_pred = components.transformer(
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1884, in _call_impl
+    return inner()
+           ^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1832, in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/rl_engine/models/minimax_h3_image/runtime.py", line 335, in forward
+    velocity = self.strict(inputs, trace=trace)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py", line 56, in __call__
+    velocity = self.model(
+               ^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py", line 597, in forward
+    rotary_emb = self.rope(position_ids)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py", line 76, in forward
+    freqs = position_ids.unsqueeze(-1) * self.inv_freq.view(1, 1, -1)  # (seq_len, 3, rope_freq_dim)
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+
+  0%|          | 0/6 [00:00<?, ?it/s]
+------------------------------ Captured log call -------------------------------
+ERROR    diffusers.modular_pipelines.modular_pipeline:modular_pipeline.py:1602 
+Error in block: (denoiser, MiniMaxH3ImageLoopDenoiser)
+Error details: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+Traceback:
+Traceback (most recent call last):
+  File "<site-packages>/diffusers/modular_pipelines/modular_pipeline.py", line 1595, in loop_step
+    components, state = block(components, state, **kwargs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/modular_pipelines/minimax_h3_image/denoise.py", line 103, in __call__
+    block_state.noise_pred = components.transformer(
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1884, in _call_impl
+    return inner()
+           ^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1832, in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/rl_engine/models/minimax_h3_image/runtime.py", line 335, in forward
+    velocity = self.strict(inputs, trace=trace)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout>/tests/models/minimax_h3_image/test_h3_image_runtime_adapter.py", line 56, in __call__
+    velocity = self.model(
+               ^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py", line 597, in forward
+    rotary_emb = self.rope(position_ids)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<site-packages>/diffusers/models/transformers/transformer_minimax_h3_image.py", line 76, in forward
+    freqs = position_ids.unsqueeze(-1) * self.inv_freq.view(1, 1, -1)  # (seq_len, 3, rope_freq_dim)
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+2 failed, 18 passed in 200.74s (0:03:20)

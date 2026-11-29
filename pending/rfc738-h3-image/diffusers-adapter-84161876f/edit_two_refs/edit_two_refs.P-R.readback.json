@@ -1,0 +1,1385 @@
+{
+ "arm": "P/R",
+ "bound": true,
+ "case_id": "R/R",
+ "contract": "h3-image-runtime-v1",
+ "fell_back": null,
+ "mode": "strict",
+ "model": "minimax_h3_image",
+ "scheduler": {
+  "backend": "H3ImageVelocityStepTritonOp",
+  "schedules": [
+   {
+    "adaln_index": "timestep_index * 3 + token_tag",
+    "config_sigmas": [
+     "0x1.0000000000000p+0",
+     "0x1.ef5f440000000p-1",
+     "0x1.c66cc20000000p-1",
+     "0x1.8000000000000p-1",
+     "0x1.10c7be0000000p-1",
+     "0x1.db27780000000p-3",
+     "0x0.0p+0"
+    ],
+    "contract_id": "h3-image-pdd-schedule-v1",
+    "head_for_step": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "num_model_evals": 6,
+    "reference_timestep": "0x1.ff7cee0000000p-1",
+    "round_trip_moved": [],
+    "sha256": "772530004483a843a4f47ad041f54dcc272191e16b58658bd5105ab25ac5a459",
+    "shift_provided_sigmas": false,
+    "step_sigmas": [
+     "0x1.0000000000000p+0",
+     "0x1.ef5f440000000p-1",
+     "0x1.c66cc20000000p-1",
+     "0x1.8000000000000p-1",
+     "0x1.10c7be0000000p-1",
+     "0x1.db27780000000p-3",
+     "0x0.0p+0"
+    ],
+    "timesteps": [
+     "0x0.0p+0",
+     "0x1.0a0bc00000000p-5",
+     "0x1.cc99f00000000p-4",
+     "0x1.0000000000000p-2",
+     "0x1.de70840000000p-2",
+     "0x1.8936220000000p-1"
+    ]
+   }
+  ],
+  "semantic_op": "h3_image_velocity_step",
+  "updates": [
+   {
+    "backend": "H3ImageVelocityStepTritonOp",
+    "generated_rows": 4096,
+    "sigma": "0x1.0000000000000p+0",
+    "sigma_next": "0x1.ef5f440000000p-1",
+    "step": 0
+   },
+   {
+    "backend": "H3ImageVelocityStepTritonOp",
+    "generated_rows": 4096,
+    "sigma": "0x1.ef5f440000000p-1",
+    "sigma_next": "0x1.c66cc20000000p-1",
+    "step": 1
+   },
+   {
+    "backend": "H3ImageVelocityStepTritonOp",
+    "generated_rows": 4096,
+    "sigma": "0x1.c66cc20000000p-1",
+    "sigma_next": "0x1.8000000000000p-1",
+    "step": 2
+   },
+   {
+    "backend": "H3ImageVelocityStepTritonOp",
+    "generated_rows": 4096,
+    "sigma": "0x1.8000000000000p-1",
+    "sigma_next": "0x1.10c7be0000000p-1",
+    "step": 3
+   },
+   {
+    "backend": "H3ImageVelocityStepTritonOp",
+    "generated_rows": 4096,
+    "sigma": "0x1.10c7be0000000p-1",
+    "sigma_next": "0x1.db27780000000p-3",
+    "step": 4
+   },
+   {
+    "backend": "H3ImageVelocityStepTritonOp",
+    "generated_rows": 4096,
+    "sigma": "0x1.db27780000000p-3",
+    "sigma_next": "0x0.0p+0",
+    "step": 5
+   }
+  ]
+ },
+ "transformer": {
+  "backend": "rl-kernel:StrictImageTransformer",
+  "binding_counts": {
+   "interim": 14,
+   "reference": 2,
+   "row": 23
+  },
+  "bindings": {
+   "block.adaln_projection": {
+    "backend": "H3AdaLNProjectionCudaOp",
+    "rfc_row": "adaln_projection_3mod",
+    "status": "row"
+   },
+   "block.attention": {
+    "backend": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+    "rfc_row": "h3_full_attention",
+    "status": "row"
+   },
+   "block.ffn_down": {
+    "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+    "rfc_row": "h3_ffn_down_gemm",
+    "status": "interim"
+   },
+   "block.ffn_gate_up": {
+    "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+    "rfc_row": "h3_ffn_gate_up_gemm",
+    "status": "interim"
+   },
+   "block.k_norm": {
+    "backend": "H3RMSNormCudaOp.forward",
+    "rfc_row": "h3_qk_rmsnorm_d128",
+    "status": "interim"
+   },
+   "block.k_proj": {
+    "backend": "H3QKVGemmCudaOp.forward",
+    "rfc_row": "h3_qkv_gemm",
+    "status": "row"
+   },
+   "block.norm1": {
+    "backend": "H3RMSNormCudaOp.forward_modulated",
+    "rfc_row": "h3_rmsnorm",
+    "status": "row"
+   },
+   "block.norm2": {
+    "backend": "H3RMSNormCudaOp.forward_modulated",
+    "rfc_row": "h3_rmsnorm",
+    "status": "row"
+   },
+   "block.o_proj": {
+    "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+    "rfc_row": "h3_attention_o_gemm",
+    "status": "interim"
+   },
+   "block.q_norm": {
+    "backend": "H3RMSNormCudaOp.forward",
+    "rfc_row": "h3_qk_rmsnorm_d128",
+    "status": "interim"
+   },
+   "block.q_proj": {
+    "backend": "H3QKVGemmCudaOp.forward",
+    "rfc_row": "h3_qkv_gemm",
+    "status": "row"
+   },
+   "block.residual_attn": {
+    "backend": "H3GateResidualCudaOp",
+    "rfc_row": "adaln_gate_residual",
+    "status": "row"
+   },
+   "block.residual_mlp": {
+    "backend": "H3GateResidualCudaOp",
+    "rfc_row": "adaln_gate_residual",
+    "status": "row"
+   },
+   "block.rope_k": {
+    "backend": "provider_apply_rotary",
+    "rfc_row": "h3_mm_rope_3axis_partial",
+    "status": "reference"
+   },
+   "block.rope_q": {
+    "backend": "provider_apply_rotary",
+    "rfc_row": "h3_mm_rope_3axis_partial",
+    "status": "reference"
+   },
+   "block.swiglu": {
+    "backend": "SwiGLUCudaOp",
+    "rfc_row": "h3_swiglu",
+    "status": "interim"
+   },
+   "block.v_proj": {
+    "backend": "H3QKVGemmCudaOp.forward",
+    "rfc_row": "h3_qkv_gemm",
+    "status": "row"
+   },
+   "context_embedder": {
+    "backend": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3TextContextProjectionCudaOp",
+    "rfc_row": "text_context_projection",
+    "status": "row"
+   },
+   "norm_out": {
+    "backend": "rl_engine.backends.cuda.model_specific.minimax_h3.final_adaln_out.H3FinalAdaLNOutCudaOp",
+    "rfc_row": "final_adaln_out",
+    "status": "row"
+   },
+   "packed": {
+    "backend": "rl_engine.backends.cuda.packing.packed_index_copy.PackedIndexCopyCudaOp",
+    "rfc_row": "packed_index_copy",
+    "status": "row"
+   },
+   "pdd_proj_out": {
+    "backend": "triton _det_gemm_fp32_kernel (FP32)",
+    "rfc_row": "video_output_projection_fp32",
+    "status": "interim"
+   },
+   "proj_in": {
+    "backend": "triton _det_gemm_fp32_kernel (FP32)",
+    "rfc_row": "video_input_projection_fp32",
+    "status": "interim"
+   },
+   "refiner.attention": {
+    "backend": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+    "rfc_row": "h3_full_attention",
+    "status": "row"
+   },
+   "refiner.ffn_down": {
+    "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+    "rfc_row": "h3_ffn_down_gemm",
+    "status": "interim"
+   },
+   "refiner.ffn_gate_up": {
+    "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+    "rfc_row": "h3_ffn_gate_up_gemm",
+    "status": "interim"
+   },
+   "refiner.k_norm": {
+    "backend": "H3RMSNormCudaOp.forward",
+    "rfc_row": "h3_qk_rmsnorm_d128",
+    "status": "interim"
+   },
+   "refiner.k_proj": {
+    "backend": "H3QKVGemmCudaOp.forward",
+    "rfc_row": "h3_qkv_gemm",
+    "status": "row"
+   },
+   "refiner.norm1": {
+    "backend": "H3RMSNormCudaOp.forward",
+    "rfc_row": "h3_rmsnorm",
+    "status": "row"
+   },
+   "refiner.norm2": {
+    "backend": "H3RMSNormCudaOp.forward",
+    "rfc_row": "h3_rmsnorm",
+    "status": "row"
+   },
+   "refiner.o_proj": {
+    "backend": "triton _det_gemm_fp32_kernel (FP32 K loop, one BF16 rounding)",
+    "rfc_row": "h3_attention_o_gemm",
+    "status": "interim"
+   },
+   "refiner.q_norm": {
+    "backend": "H3RMSNormCudaOp.forward",
+    "rfc_row": "h3_qk_rmsnorm_d128",
+    "status": "interim"
+   },
+   "refiner.q_proj": {
+    "backend": "H3QKVGemmCudaOp.forward",
+    "rfc_row": "h3_qkv_gemm",
+    "status": "row"
+   },
+   "refiner.residual_attn": {
+    "backend": "torch.add (BF16 elementwise)",
+    "rfc_row": "token_refiner_block",
+    "status": "row"
+   },
+   "refiner.residual_mlp": {
+    "backend": "torch.add (BF16 elementwise)",
+    "rfc_row": "token_refiner_block",
+    "status": "row"
+   },
+   "refiner.swiglu": {
+    "backend": "SwiGLUCudaOp",
+    "rfc_row": "h3_swiglu",
+    "status": "interim"
+   },
+   "refiner.v_proj": {
+    "backend": "H3QKVGemmCudaOp.forward",
+    "rfc_row": "h3_qkv_gemm",
+    "status": "row"
+   },
+   "time_embedder": {
+    "backend": "rl_engine.backends.cuda.model_specific.minimax_h3.timestep_mlp.H3TimestepMLPCudaOp",
+    "rfc_row": "timestep_mlp_fp32",
+    "status": "row"
+   },
+   "time_proj": {
+    "backend": "rl_engine.backends.cuda.model_specific.minimax_h3.timestep_sinusoid.H3TimestepSinusoidCudaOp",
+    "rfc_row": "timestep_sinusoid_h3",
+    "status": "row"
+   },
+   "velocity": {
+    "backend": "rl_engine.models.minimax_h3_image.output_gather.gather (h3-parallel-v2 gather_selected; index_select on one rank)",
+    "rfc_row": "image_transformer_output_gather",
+    "status": "row"
+   }
+  },
+  "calls": [
+   {
+    "batch": 1,
+    "head": {
+     "bias_sha256": "1fc1f36beef45f19425389c335ec46d063afc064e9ab3ad82e31aade397f6772",
+     "contract_id": "h3-image-pdd-head-v1",
+     "head": 0,
+     "projection": {
+      "backend": "triton _det_gemm_fp32_kernel (FP32)",
+      "rfc_row": "video_output_projection_fp32",
+      "status": "interim"
+     },
+     "sealed": true,
+     "sigma": "0x1.0000000000000p+0",
+     "sigma_next": "0x1.ef5f440000000p-1",
+     "step": 0,
+     "timestep": "0x0.0p+0",
+     "weight_sha256": "29eee7d42047ca6108e889340fbfad667a06ccb76a4557979174f8d4f8cdf415"
+    },
+    "nodes": [
+     "time_proj",
+     "time_embedder",
+     "proj_in",
+     "context_embedder",
+     "refiner.0",
+     "refiner.1",
+     "token_refiner",
+     "packed",
+     "block.0",
+     "block.1",
+     "block.2",
+     "block.3",
+     "block.4",
+     "block.5",
+     "block.6",
+     "block.7",
+     "block.8",
+     "block.9",
+     "block.10",
+     "block.11",
+     "block.12",
+     "block.13",
+     "block.14",
+     "block.15",
+     "block.16",
+     "block.17",
+     "block.18",
+     "block.19",
+     "block.20",
+     "block.21",
+     "block.22",
+     "block.23",
+     "block.24",
+     "block.25",
+     "block.26",
+     "block.27",
+     "block.28",
+     "block.29",
+     "block.30",
+     "block.31",
+     "block.32",
+     "block.33",
+     "block.34",
+     "block.35",
+     "block.36",
+     "block.37",
+     "block.38",
+     "block.39",
+     "block.40",
+     "block.41",
+     "block.42",
+     "block.43",
+     "block.44",
+     "block.45",
+     "block.46",
+     "block.47",
+     "block.48",
+     "block.49",
+     "norm_out",
+     "pdd_proj_out",
+     "velocity"
+    ],
+    "num_image_rows": 10624,
+    "num_reference_rows": 6528,
+    "sequence_length": 17203,
+    "step": 0,
+    "velocity_sha256": "13dff9feb1d9e01ec52c39041d672d2d40d15b9d8f6eabcaf6bfe7a32af8adbc"
+   },
+   {
+    "batch": 1,
+    "head": {
+     "bias_sha256": "d80506f81a2b3feec6ced676b2feed3964d3b644eaf8afcb58ccfe76cca3f6ed",
+     "contract_id": "h3-image-pdd-head-v1",
+     "head": 1,
+     "projection": {
+      "backend": "triton _det_gemm_fp32_kernel (FP32)",
+      "rfc_row": "video_output_projection_fp32",
+      "status": "interim"
+     },
+     "sealed": true,
+     "sigma": "0x1.ef5f440000000p-1",
+     "sigma_next": "0x1.c66cc20000000p-1",
+     "step": 1,
+     "timestep": "0x1.0a0bc00000000p-5",
+     "weight_sha256": "f66adcbfd159d8057d6cce7db1eb6074a1ae76ffcd098137ba8cec45cd2b8692"
+    },
+    "nodes": [
+     "time_proj",
+     "time_embedder",
+     "proj_in",
+     "context_embedder",
+     "refiner.0",
+     "refiner.1",
+     "token_refiner",
+     "packed",
+     "block.0",
+     "block.1",
+     "block.2",
+     "block.3",
+     "block.4",
+     "block.5",
+     "block.6",
+     "block.7",
+     "block.8",
+     "block.9",
+     "block.10",
+     "block.11",
+     "block.12",
+     "block.13",
+     "block.14",
+     "block.15",
+     "block.16",
+     "block.17",
+     "block.18",
+     "block.19",
+     "block.20",
+     "block.21",
+     "block.22",
+     "block.23",
+     "block.24",
+     "block.25",
+     "block.26",
+     "block.27",
+     "block.28",
+     "block.29",
+     "block.30",
+     "block.31",
+     "block.32",
+     "block.33",
+     "block.34",
+     "block.35",
+     "block.36",
+     "block.37",
+     "block.38",
+     "block.39",
+     "block.40",
+     "block.41",
+     "block.42",
+     "block.43",
+     "block.44",
+     "block.45",
+     "block.46",
+     "block.47",
+     "block.48",
+     "block.49",
+     "norm_out",
+     "pdd_proj_out",
+     "velocity"
+    ],
+    "num_image_rows": 10624,
+    "num_reference_rows": 6528,
+    "sequence_length": 17203,
+    "step": 1,
+    "velocity_sha256": "05690951f9219cdd826cb972942e169efb510ca6c9c44220301fd04ba7dab045"
+   },
+   {
+    "batch": 1,
+    "head": {
+     "bias_sha256": "02d3a0b6030c35a1993e1248b811ee5301e6bbbe22f94f0d5826e0912780c558",
+     "contract_id": "h3-image-pdd-head-v1",
+     "head": 2,
+     "projection": {
+      "backend": "triton _det_gemm_fp32_kernel (FP32)",
+      "rfc_row": "video_output_projection_fp32",
+      "status": "interim"
+     },
+     "sealed": true,
+     "sigma": "0x1.c66cc20000000p-1",
+     "sigma_next": "0x1.8000000000000p-1",
+     "step": 2,
+     "timestep": "0x1.cc99f00000000p-4",
+     "weight_sha256": "6248bb0200fe9f822efbd1858b5b4536ac1d3d127b0596c5b93fe7163ba9a9f2"
+    },
+    "nodes": [
+     "time_proj",
+     "time_embedder",
+     "proj_in",
+     "context_embedder",
+     "refiner.0",
+     "refiner.1",
+     "token_refiner",
+     "packed",
+     "block.0",
+     "block.1",
+     "block.2",
+     "block.3",
+     "block.4",
+     "block.5",
+     "block.6",
+     "block.7",
+     "block.8",
+     "block.9",
+     "block.10",
+     "block.11",
+     "block.12",
+     "block.13",
+     "block.14",
+     "block.15",
+     "block.16",
+     "block.17",
+     "block.18",
+     "block.19",
+     "block.20",
+     "block.21",
+     "block.22",
+     "block.23",
+     "block.24",
+     "block.25",
+     "block.26",
+     "block.27",
+     "block.28",
+     "block.29",
+     "block.30",
+     "block.31",
+     "block.32",
+     "block.33",
+     "block.34",
+     "block.35",
+     "block.36",
+     "block.37",
+     "block.38",
+     "block.39",
+     "block.40",
+     "block.41",
+     "block.42",
+     "block.43",
+     "block.44",
+     "block.45",
+     "block.46",
+     "block.47",
+     "block.48",
+     "block.49",
+     "norm_out",
+     "pdd_proj_out",
+     "velocity"
+    ],
+    "num_image_rows": 10624,
+    "num_reference_rows": 6528,
+    "sequence_length": 17203,
+    "step": 2,
+    "velocity_sha256": "25d269e9d52b2236f7d445a29216c27700b000acb92608039d6eaf1956f1324f"
+   },
+   {
+    "batch": 1,
+    "head": {
+     "bias_sha256": "1bc72e7e746d093887d139d31f341eda4956479f35adab7c632490613d919419",
+     "contract_id": "h3-image-pdd-head-v1",
+     "head": 3,
+     "projection": {
+      "backend": "triton _det_gemm_fp32_kernel (FP32)",
+      "rfc_row": "video_output_projection_fp32",
+      "status": "interim"
+     },
+     "sealed": true,
+     "sigma": "0x1.8000000000000p-1",
+     "sigma_next": "0x1.10c7be0000000p-1",
+     "step": 3,
+     "timestep": "0x1.0000000000000p-2",
+     "weight_sha256": "5a6711c5a5515ac8afac83ad9197e103f255ac68912065e1bf6e0e4d4c6437ad"
+    },
+    "nodes": [
+     "time_proj",
+     "time_embedder",
+     "proj_in",
+     "context_embedder",
+     "refiner.0",
+     "refiner.1",
+     "token_refiner",
+     "packed",
+     "block.0",
+     "block.1",
+     "block.2",
+     "block.3",
+     "block.4",
+     "block.5",
+     "block.6",
+     "block.7",
+     "block.8",
+     "block.9",
+     "block.10",
+     "block.11",
+     "block.12",
+     "block.13",
+     "block.14",
+     "block.15",
+     "block.16",
+     "block.17",
+     "block.18",
+     "block.19",
+     "block.20",
+     "block.21",
+     "block.22",
+     "block.23",
+     "block.24",
+     "block.25",
+     "block.26",
+     "block.27",
+     "block.28",
+     "block.29",
+     "block.30",
+     "block.31",
+     "block.32",
+     "block.33",
+     "block.34",
+     "block.35",
+     "block.36",
+     "block.37",
+     "block.38",
+     "block.39",
+     "block.40",
+     "block.41",
+     "block.42",
+     "block.43",
+     "block.44",
+     "block.45",
+     "block.46",
+     "block.47",
+     "block.48",
+     "block.49",
+     "norm_out",
+     "pdd_proj_out",
+     "velocity"
+    ],
+    "num_image_rows": 10624,
+    "num_reference_rows": 6528,
+    "sequence_length": 17203,
+    "step": 3,
+    "velocity_sha256": "f2502c876ca5e758062c8aa92739e425fbb71f28932931fca387ba4c2cb0e1b2"
+   },
+   {
+    "batch": 1,
+    "head": {
+     "bias_sha256": "53d532a6ac4be2df6c0186bf9e11b518af0766ef6522bcc42a3c253a19ba0dfa",
+     "contract_id": "h3-image-pdd-head-v1",
+     "head": 4,
+     "projection": {
+      "backend": "triton _det_gemm_fp32_kernel (FP32)",
+      "rfc_row": "video_output_projection_fp32",
+      "status": "interim"
+     },
+     "sealed": true,
+     "sigma": "0x1.10c7be0000000p-1",
+     "sigma_next": "0x1.db27780000000p-3",
+     "step": 4,
+     "timestep": "0x1.de70840000000p-2",
+     "weight_sha256": "d17982400394f3cc233d5951eb785c2a6821c27ac58126294c349981f08906dd"
+    },
+    "nodes": [
+     "time_proj",
+     "time_embedder",
+     "proj_in",
+     "context_embedder",
+     "refiner.0",
+     "refiner.1",
+     "token_refiner",
+     "packed",
+     "block.0",
+     "block.1",
+     "block.2",
+     "block.3",
+     "block.4",
+     "block.5",
+     "block.6",
+     "block.7",
+     "block.8",
+     "block.9",
+     "block.10",
+     "block.11",
+     "block.12",
+     "block.13",
+     "block.14",
+     "block.15",
+     "block.16",
+     "block.17",
+     "block.18",
+     "block.19",
+     "block.20",
+     "block.21",
+     "block.22",
+     "block.23",
+     "block.24",
+     "block.25",
+     "block.26",
+     "block.27",
+     "block.28",
+     "block.29",
+     "block.30",
+     "block.31",
+     "block.32",
+     "block.33",
+     "block.34",
+     "block.35",
+     "block.36",
+     "block.37",
+     "block.38",
+     "block.39",
+     "block.40",
+     "block.41",
+     "block.42",
+     "block.43",
+     "block.44",
+     "block.45",
+     "block.46",
+     "block.47",
+     "block.48",
+     "block.49",
+     "norm_out",
+     "pdd_proj_out",
+     "velocity"
+    ],
+    "num_image_rows": 10624,
+    "num_reference_rows": 6528,
+    "sequence_length": 17203,
+    "step": 4,
+    "velocity_sha256": "1bc6a9b5caf73e2113c9e87887a4aca1075fe5e4241c33667648ee72e409ae42"
+   },
+   {
+    "batch": 1,
+    "head": {
+     "bias_sha256": "ccac2475fbe33175e45c54ec9e0730729d465c592e086f2d819b283989d931a1",
+     "contract_id": "h3-image-pdd-head-v1",
+     "head": 5,
+     "projection": {
+      "backend": "triton _det_gemm_fp32_kernel (FP32)",
+      "rfc_row": "video_output_projection_fp32",
+      "status": "interim"
+     },
+     "sealed": true,
+     "sigma": "0x1.db27780000000p-3",
+     "sigma_next": "0x0.0p+0",
+     "step": 5,
+     "timestep": "0x1.8936220000000p-1",
+     "weight_sha256": "e5052b420f45845123fa9978ced2ebf5840a685433dc4100111d291ab2f9b6a8"
+    },
+    "nodes": [
+     "time_proj",
+     "time_embedder",
+     "proj_in",
+     "context_embedder",
+     "refiner.0",
+     "refiner.1",
+     "token_refiner",
+     "packed",
+     "block.0",
+     "block.1",
+     "block.2",
+     "block.3",
+     "block.4",
+     "block.5",
+     "block.6",
+     "block.7",
+     "block.8",
+     "block.9",
+     "block.10",
+     "block.11",
+     "block.12",
+     "block.13",
+     "block.14",
+     "block.15",
+     "block.16",
+     "block.17",
+     "block.18",
+     "block.19",
+     "block.20",
+     "block.21",
+     "block.22",
+     "block.23",
+     "block.24",
+     "block.25",
+     "block.26",
+     "block.27",
+     "block.28",
+     "block.29",
+     "block.30",
+     "block.31",
+     "block.32",
+     "block.33",
+     "block.34",
+     "block.35",
+     "block.36",
+     "block.37",
+     "block.38",
+     "block.39",
+     "block.40",
+     "block.41",
+     "block.42",
+     "block.43",
+     "block.44",
+     "block.45",
+     "block.46",
+     "block.47",
+     "block.48",
+     "block.49",
+     "norm_out",
+     "pdd_proj_out",
+     "velocity"
+    ],
+    "num_image_rows": 10624,
+    "num_reference_rows": 6528,
+    "sequence_length": 17203,
+    "step": 5,
+    "velocity_sha256": "a992bad57b9e2db201421b7938d159d3902f717c3529e2468494e5b69bef5131"
+   }
+  ],
+  "provider_module_calls": 0
+ },
+ "vae": {
+  "bound": true,
+  "calls": [
+   {
+    "autocast": "disabled",
+    "input_shape": [
+     1,
+     3,
+     1024,
+     1024
+    ],
+    "kind": "encode",
+    "pixels": [
+     1024,
+     1024
+    ],
+    "runtime": {
+     "cudnn_allow_tf32": true,
+     "cudnn_benchmark": false,
+     "cudnn_deterministic": true,
+     "matmul_allow_tf32": false
+    },
+    "tiling": {
+     "blend": "linear, weights 1 - i/n and i/n in the tile dtype; first the tile above (dim -2), then the tile to the left (dim -1); encode blends latent pixels, decode blends output pixels",
+     "boundary": "every non-last tile drops its trailing overlap before concatenation",
+     "cols": {
+      "length": 1024,
+      "overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "sizes": [
+       256,
+       256,
+       256,
+       256,
+       256
+      ],
+      "starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     },
+     "contract_id": "h3-image-vae-tiles-v1",
+     "latent_overlaps": [
+      [
+       4,
+       4,
+       4,
+       4
+      ],
+      [
+       4,
+       4,
+       4,
+       4
+      ]
+     ],
+     "mode": "tiled-256x256-o64x64",
+     "plan_sha256": "f6521710505f6b3a0a6692aa0b3df3dd7a8b5522e9effa9349647cdd657f1561",
+     "rows": {
+      "length": 1024,
+      "overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "sizes": [
+       256,
+       256,
+       256,
+       256,
+       256
+      ],
+      "starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     },
+     "split": "fewest tiles with every overlap >= min; slack added round-robin in 16px steps (_split_tiles)",
+     "tiles": 25
+    }
+   },
+   {
+    "autocast": "disabled",
+    "input_shape": [
+     1,
+     3,
+     1024,
+     5504
+    ],
+    "kind": "encode",
+    "pixels": [
+     1024,
+     5504
+    ],
+    "runtime": {
+     "cudnn_allow_tf32": true,
+     "cudnn_benchmark": false,
+     "cudnn_deterministic": true,
+     "matmul_allow_tf32": false
+    },
+    "tiling": {
+     "blend": "linear, weights 1 - i/n and i/n in the tile dtype; first the tile above (dim -2), then the tile to the left (dim -1); encode blends latent pixels, decode blends output pixels",
+     "boundary": "every non-last tile drops its trailing overlap before concatenation",
+     "cols": {
+      "length": 5504,
+      "overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "sizes": [
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256
+      ],
+      "starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792,
+       1984,
+       2176,
+       2368,
+       2560,
+       2752,
+       2944,
+       3136,
+       3328,
+       3520,
+       3712,
+       3904,
+       4096,
+       4288,
+       4480,
+       4672,
+       4864,
+       5056,
+       5248
+      ]
+     },
+     "contract_id": "h3-image-vae-tiles-v1",
+     "latent_overlaps": [
+      [
+       4,
+       4,
+       4,
+       4
+      ],
+      [
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4,
+       4
+      ]
+     ],
+     "mode": "tiled-256x256-o64x64",
+     "plan_sha256": "6a88ebd03a9b2e9681289ff7f61314be04a00d3993608f7f79a1127eb422e748",
+     "rows": {
+      "length": 1024,
+      "overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "sizes": [
+       256,
+       256,
+       256,
+       256,
+       256
+      ],
+      "starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     },
+     "split": "fewest tiles with every overlap >= min; slack added round-robin in 16px steps (_split_tiles)",
+     "tiles": 145
+    }
+   },
+   {
+    "autocast": "disabled",
+    "input_shape": [
+     1,
+     24,
+     128,
+     128
+    ],
+    "kind": "decode",
+    "pixels": [
+     2048,
+     2048
+    ],
+    "runtime": {
+     "cudnn_allow_tf32": true,
+     "cudnn_benchmark": false,
+     "cudnn_deterministic": true,
+     "matmul_allow_tf32": false
+    },
+    "tiling": {
+     "blend": "linear, weights 1 - i/n and i/n in the tile dtype; first the tile above (dim -2), then the tile to the left (dim -1); encode blends latent pixels, decode blends output pixels",
+     "boundary": "every non-last tile drops its trailing overlap before concatenation",
+     "cols": {
+      "length": 2048,
+      "overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "sizes": [
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256
+      ],
+      "starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ]
+     },
+     "contract_id": "h3-image-vae-tiles-v1",
+     "latent_overlaps": [
+      [
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       4,
+       4
+      ],
+      [
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       4,
+       4
+      ]
+     ],
+     "mode": "tiled-256x256-o64x64",
+     "plan_sha256": "db62910015c7d4b676aaa9649bbe1faaf0945628ded1a5cae9029b31395bccac",
+     "rows": {
+      "length": 2048,
+      "overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "sizes": [
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256
+      ],
+      "starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ]
+     },
+     "split": "fewest tiles with every overlap >= min; slack added round-robin in 16px steps (_split_tiles)",
+     "tiles": 121
+    }
+   },
+   {
+    "autocast": "disabled",
+    "input_shape": [
+     1,
+     24,
+     128,
+     128
+    ],
+    "kind": "decode",
+    "pixels": [
+     2048,
+     2048
+    ],
+    "runtime": {
+     "cudnn_allow_tf32": true,
+     "cudnn_benchmark": false,
+     "cudnn_deterministic": true,
+     "matmul_allow_tf32": false
+    },
+    "tiling": {
+     "blend": "linear, weights 1 - i/n and i/n in the tile dtype; first the tile above (dim -2), then the tile to the left (dim -1); encode blends latent pixels, decode blends output pixels",
+     "boundary": "every non-last tile drops its trailing overlap before concatenation",
+     "cols": {
+      "length": 2048,
+      "overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "sizes": [
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256
+      ],
+      "starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ]
+     },
+     "contract_id": "h3-image-vae-tiles-v1",
+     "latent_overlaps": [
+      [
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       4,
+       4
+      ],
+      [
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       5,
+       4,
+       4
+      ]
+     ],
+     "mode": "tiled-256x256-o64x64",
+     "plan_sha256": "db62910015c7d4b676aaa9649bbe1faaf0945628ded1a5cae9029b31395bccac",
+     "rows": {
+      "length": 2048,
+      "overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "sizes": [
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256,
+       256
+      ],
+      "starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ]
+     },
+     "split": "fewest tiles with every overlap >= min; slack added round-robin in 16px steps (_split_tiles)",
+     "tiles": 121
+    }
+   }
+  ]
+ }
+}
