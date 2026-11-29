@@ -24,10 +24,14 @@ A1="--actor-num-nodes 2 --actor-num-gpus-per-node 2 --pipeline-model-parallel-si
 A2="--actor-num-nodes 2 --actor-num-gpus-per-node 2 --pipeline-model-parallel-size 1 --expert-model-parallel-size 4"
 # deterministic DSA backward with the cuDNN backend exists only on SM100 (Megatron raises on sm90); elsewhere
 # the replays use the unfused path (--dsa-kernel-backend none). DET_DSA_BACKEND=cudnn|none overrides.
-CC=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1)
-DB=${DET_DSA_BACKEND:-auto}; [ $DB = auto ] && { case $CC in 10.*) DB=cudnn;; *) DB=none;; esac; }
+# The capability is read on the head node; if it cannot be read, the replays are skipped, not run on a guess.
+CC=$(gpu_query ${NODES[0]#* } --query-gpu=compute_cap --format=csv,noheader 2>$S/compute-cap.err | head -1)
+DB=${DET_DSA_BACKEND:-auto}
+[ $DB = auto ] && case $CC in 10.*) DB=cudnn;; [0-9]*.[0-9]*) DB=none;; *) DB=undetected;; esac
 echo "$(date -u +%T) det replays: compute_cap=$CC dsa_backend=$DB" >> $S/progress.txt
-if [ -f $S/roll/0.pt ]; then
+if [ $DB = undetected ]; then
+  echo "$(date -u +%T) SKIP replays: compute capability not read (see compute-cap.err); rerun with DET_DSA_BACKEND=cudnn (SM100) or none" >> $S/progress.txt
+elif [ -f $S/roll/0.pt ]; then
   export EXTRA_ENV="$DET"
   RP="--dsa-kernel-backend $DB --deterministic-mode --load-debug-rollout-data $S/roll/{rollout_id}.pt --save-debug-train-data"
   run det-R0a 1 "2"   "$A0" 1 1e-6 "$RP $S/train-det-R0a-{rollout_id}.pt" 25

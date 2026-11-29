@@ -9,7 +9,10 @@ export DSV4_NUM_LAYERS=4 DSV4_COMPRESS_RATIOS='([0,0,4,128])' CKPT=$W/ckpt/v4-4l
 # nodes sorted by IP; the first is the Ray head (its GPUs come first in vime's placement)
 mapfile -t NODES < <(for n in $(scontrol show hostnames $SLURM_JOB_NODELIST); do echo "$(getent hosts $n | awk '{print $1; exit}') $n"; done | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n)
 HEAD=$(echo ${NODES[0]} | awk '{print $1}')
-{ date -u; nvidia-smi --query-gpu=index,name,memory.total,memory.used --format=csv; } > $S/gpus-$SLURM_JOB_ID.txt 2>&1
+# GPU queries run in a step on the node, like the cases do: the script's own step may hold no GPU
+# (H100 ran this script as an srun --overlap step; nvidia-smi there printed "No devices were found")
+gpu_query() { srun -N1 -n1 --overlap -w "$1" nvidia-smi "${@:2}"; }
+{ date -u; for n in "${NODES[@]}"; do n=${n#* }; echo "== $n"; gpu_query $n --query-gpu=index,name,compute_cap,memory.total,memory.used --format=csv; done; } > $S/gpus-$SLURM_JOB_ID.txt 2>&1
 { git -C $VIMEDIR rev-parse HEAD; git -C $VIMEDIR diff | sha256sum; git -C $W/src/Megatron-run rev-parse HEAD; git -C $W/src/Megatron-run diff | sha256sum; sha256sum $H/patches/*.patch $H/probe/v4probe.py; } > $S/pins-$SLURM_JOB_ID.txt
 srun -N$SLURM_NNODES --ntasks-per-node=1 bash -c "mkdir -p $R/{data,run,tmp}; export ENROOT_MOUNT_HOME=n ENROOT_DATA_PATH=$R/data ENROOT_RUNTIME_PATH=$R/run ENROOT_TEMP_PATH=$R/tmp TMPDIR=$R/tmp; enroot create --name v4 $ENV_SQSH" > $S/create-$SLURM_JOB_ID.log 2>&1
 trap "srun -N$SLURM_NNODES --ntasks-per-node=1 rm -rf $R" EXIT
