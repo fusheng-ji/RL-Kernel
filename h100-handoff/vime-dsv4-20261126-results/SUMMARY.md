@@ -11,6 +11,60 @@ Hardware: 2 nodes × 4 NVIDIA H100 (95830 MiB, sm90), one Slurm allocation held 
 | V3 core (`SUITE=core-r2`) | **FAIL** (4 of 8 cases) | T0-50, T1-50, T2-50: rc 0, 50 steps, 0 non-finite grad records; peaks T0 78.08 / 78.08, T1 57.57 / 57.57 / 21.44 / 21.44, T2 42.08 × 4 GiB (= B200); `logprob_diff` 0.089–0.096 at step 49; median step time from step 2: 14.02 / 14.79 / 11.42 s; T1 and T2 ranks on both nodes, NCCL `NET/IB` only, no `NET/Socket`. `skip-T1-2`: rc 0, 2 steps. **det-R0a, det-R0b, det-R1, det-R2: rc 1**, no replay numbers | the four deterministic replays stop before the first train step with `RuntimeError: deterministic mode: cuDNN's deterministic DSA sparse-attention backward needs an SM100 GPU and a query-head count in [16, 32, 64, 96, 128]; got sm90 with 64 heads` (an explicit check in vime). So `replays` in `summary.json` is empty. Not rerun with `DSA_BACKEND=none` (the README switches backends only when T0-50 fails in DSA; T0-50 passed) |
 | V4 drift | **FAIL** (OOM, all 4 cases) | fp8-M2-a, qat-M2-a, fp8-M2-b, qat-M2-b: rc 1, 0 steps. Every case: rollout done, gradients of step 0 finite (per-rank finite grad norm 2.06–3.28, no non-finite tensors), then **OOM in the optimizer step of step 0 on ranks 0 and 3** (PP1 × EP4 on node-a): tried 1.51 GiB with 92.2–92.3 GiB in use, 84.46 GiB allocated by PyTorch. Probe peaks before the step: 59.64 / 57.56 / 57.56 / 57.56 GiB | M2 (FP32 main params) does not fit 4 × 94 GB at PP1 × EP4 (B200 smoke peaked at 85.4–87.5 GiB). Reported as is: no offload, no other split, no `--max-tokens-per-gpu` change. No drift numbers, so the fp8 vs QAT comparison could not be made on H100 |
 
+## Round 3 (handoff `1e327ef93`, fix branch `f8220368`): gate, V4 with M2c, V3 det replays, V2 (2026-11-29)
+
+All round 3 outputs are in `round3/`. The round 1 folders `V2/` and `V3/det-*` stay as committed. In the run tree they were moved to `not-green-attempts/vime_V2_round1_smoke/` and `vime_V3_det_round1_cudnn_sm90/` before the reruns.
+- **Jobs:** the gate, the first three V4 cases and AReaL ran on `<JOB_1>`. `qat-M2c-b`, V3-det and V2 ran on a second 2 × 4 allocation, `<JOB_3>`, on the same two machines (`node-a` / `node-b`).
+- **Exclusivity:** checked before every step (`round3/*/*.exclusive.txt`).
+
+`setup_sources.sh` (`round3/setup_sources.log`, `setup_exit=0`, bundle verified):
+
+```
+vime aebf8fea6e2ccaf772f54368ad7356f7e90ad11b diff=e3b0c44298fc1c14
+vime-fix-run f8220368eb5ca092a19167782c4af96e772d978f diff=ea9498d46771cd6e  1 file changed, 1 insertion(+), 1 deletion(-)
+Megatron-LM ae76c60e6c35d913867d6dd7bad0f30b128b54e7 diff=e3b0c44298fc1c14
+Megatron-run ae76c60e6c35d913867d6dd7bad0f30b128b54e7 diff=95f19b25da8b1ff7  1 file changed, 25 insertions(+), 15 deletions(-)
+```
+
+| Step | Result | vs README Expected |
+|---|---|---|
+| gate: `V4_ALLOW_NUMPY2=1 pytest -q tests/test_stateless_adam.py` in `vime-fix-run`, in the container (`round3/gate/`) | **25 passed** in 5.9 s | as expected |
+| V4 drift, M2c, PP1 × EP4, 24 steps (`round3/V4/`) | all 4 cases rc 0, 24 steps, 0 non-finite grad records, **no OOM** | as expected |
+| V3 det replays, `SUITE=core-r2 ONLY="det-R0a det-R0b det-R1 det-R2"` (`round3/V3det/`) | all 4 rc 0, `dsa_backend=none` | as expected |
+| V2 full rerun (`round3/V2/`) | **PASS** | as expected |
+
+**V4** (`round3/V4/V4-summary.json`). `logprob_diff` at steps 0 / 4 / 23, QAT range, entropy at step 23, per-rank training peak, median step time:
+
+| case | step 0 / 4 / 23 | entropy step 23 | peak GiB rank 0–3 | median step s |
+|---|---|---|---|---|
+| fp8-M2c-a | 0.095 / 0.593 / **1.482** | 1.54 | 57.17 / 51.21 / 50.47 / 57.17 | 11.2 |
+| fp8-M2c-b | 0.097 / 0.508 / **2.458** | 1.51 | 57.17 / 51.22 / 50.47 / 57.17 | 11.2 |
+| qat-M2c-a | 0.090 / 0.086 / 0.080 (range 0.080–0.100) | 2.51 | 57.17 / 51.22 / 50.47 / 57.17 | 22.5 |
+| qat-M2c-b | 0.094 / 0.090 / 0.083 (range 0.081–0.097) | 2.57 | 57.17 / 51.22 / 50.47 / 57.18 | 22.3 |
+
+- fp8 grows from about 0.09 to above 1 at step 23 (B200 with M2: 3.2 and 4.3).
+- QAT stays within 0.08–0.10 (B200: 0.079 and 0.083 at step 23), and its entropy does not collapse (B200: 2.57, 2.66).
+- The training peak is about 57 GiB (README: about 57 GiB on H100), against round 1's M2 OOM.
+- Rollouts are not deterministic, so the curves compare by trend only.
+
+**V3 det replays** (`round3/V3det/V3det-summary.json`, 1024 tokens each):
+- `det-R0b_vs_det-R0a`: **bitwise_equal_frac 1.0**.
+- `det-R1_vs_det-R0a`: **1.0** (bitwise).
+- `det-R2_vs_det-R0a` (EP4 vs EP2): mean_abs **0.00337**, max 0.243, bitwise_equal_frac 0.672. README: at most about 0.004; B200 0.0035, 72 % bitwise.
+- train vs rollout: mean_abs 0.0941 for R0a, R0b and R1, and 0.0944 for R2.
+- The comparisons use the `none` DSA path (README) and are not directly comparable with B200's cudnn path.
+- **Note:** `progress.txt` reads `compute_cap=No devices were found dsa_backend=none`. `core.sbatch` runs `nvidia-smi` in its driver step, which holds no GPU here, so the capability was not read and the auto choice fell to `none`. That is also the README's choice for sm90 (10.x → cudnn, else none). The backend is right; only the recorded capability is missing. No setting was changed.
+
+**V2** (`round3/V2/V2-verdict.txt`, `PASS`):
+- `pr-pytest`: rc 0, 96 passed.
+- `smoke--layer-index_2`, `_3`: rc 0.
+- `smoke--num-layers_4`: `rc=skip_card_too_small`, counted as a pass.
+- `rollout_smoke`, `runtime_checks`: rc 0.
+- **`smoke-fix--num-layers_4`: rc 0**.
+- **`fix-pytest`: 115 passed, 3 skipped** (rc 0).
+
+Per case, the files are as in round 1: `train.log`, `node0.log`, `node1.log`, `probe-rank*.jsonl`, `rc`, `env.txt`, `nccl-NET.txt` (the `NET/` lines of the NCCL logs) and `vllm-patch-node-{a,b}.log`. The `*.pt` replay data are not included.
+
 ## Deviations from the README
 
 - **V3 and V4 ran although V2's verdict is FAIL.** The schedule's V2 gate was set by hand to "OK known: num-layers_4 OOM structural (94 GB)" on 2026-11-27 22:39Z, because the only failing V2 item is the 4-layer smoke OOM that the 1-GPU smoke cannot avoid on a 94 GB card. `V2-verdict.txt` itself says `FAIL` and is shipped unchanged.
