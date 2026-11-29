@@ -135,9 +135,12 @@ def _wrap(actor):
                 zero += v == 0.0
         _log({"kind": "grads", "step": _state["step"], "with_grad": n_grad, "nonfinite_tensors": len(bad),
               "zero_grad_tensors": zero, "finite_grad_norm": sq ** 0.5, "bad": bad[:12]})
+        qat = os.environ.get("V4_QAT") == "1"
+        if qat:
+            _qat_restore()
         out = orig(*a, **k)
-        if os.environ.get("V4_QAT") == "1":
-            _qat_round(actor)
+        if qat:
+            _qat_round(actor, save=_compact_master(actor))
         _log({"kind": "optimizer", "step": _state["step"], "ret": [str(x)[:80] for x in out] if isinstance(out, tuple) else str(out)[:80]})
         return out
     opt.step = step
@@ -242,13 +245,39 @@ QAT_NAMES = ("self_attention.linear_q_down_proj.weight", "self_attention.linear_
              "mlp.experts.", "mlp.shared_experts.")
 
 
-def _qat_round(actor):
+# With the compact fp32 master (--stateless-adam-compact-fp32-master) the bf16 parameter is part of the
+# master (master = bf16 + remainder kept by the optimizer), so the rounded values must not reach the
+# optimizer: the unrounded bf16 values are kept on the host and put back right before the next optimizer
+# step. Between steps (log-prob pass, forward/backward, weight sync) the model holds the same rounded
+# weights as without the compact master, so the two runs see the same numbers.
+def _compact_master(actor):
+    for o in getattr(actor.optimizer, "chained_optimizers", [actor.optimizer]):
+        if getattr(getattr(o, "optimizer", None), "compact_fp32_master", False):
+            return True
+    return False
+
+
+def _qat_restore():
+    saved = _state.pop("qat_saved", None)
+    if saved:
+        with torch.no_grad():
+            for p, host in saved:
+                p.data.copy_(host)
+
+
+def _qat_round(actor, save=False):
     n = changed = total = 0
+    saved = []
     with torch.no_grad():
         for name, p in _named(actor):
             if p.dim() != 2 or min(p.shape) < 128 or not any(q in name for q in QAT_NAMES):
                 continue
             r = _round_to_fp8(p).to(p.dtype)
             changed += int((r != p).sum()); total += p.numel(); n += 1
+            if save:
+                saved.append((p, p.detach().to("cpu")))
             p.data.copy_(r)
-    _log({"kind": "qat", "step": _state["step"], "tensors": n, "elements_moved_frac": changed / max(total, 1)})
+    if save:
+        _state["qat_saved"] = saved
+    _log({"kind": "qat", "step": _state["step"], "tensors": n, "elements_moved_frac": changed / max(total, 1),
+          "saved_for_compact_master": bool(save)})

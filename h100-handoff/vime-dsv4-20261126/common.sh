@@ -2,7 +2,10 @@
 set -uo pipefail
 : "${H:?export H=<THIS_DIR> before sbatch}"; source $H/env.sh
 S=$W/runs/$SUITE; mkdir -p $S; R=$SCRATCH/vime-dsv4-$SLURM_JOB_ID
-export DSV4_NUM_LAYERS=4 DSV4_COMPRESS_RATIOS='([0,0,4,128])' CKPT=${CKPT:-$W/ckpt/v4-4l} VIMEDIR=$W/src/vime-fix-run
+# nothing case-specific is taken from the caller's environment (enroot passes it into the container):
+# CKPT is fixed here (drift.sbatch sets it per case), the probe switches start empty, DSA_BACKEND stays a caller choice
+unset V4_ROUND_SYNC V4_QAT V4REWARD VIME_SKIP_GRAD_NORM EXTRA_ENV
+export DSV4_NUM_LAYERS=4 DSV4_COMPRESS_RATIOS='([0,0,4,128])' CKPT=$W/ckpt/v4-4l VIMEDIR=$W/src/vime-fix-run
 # nodes sorted by IP; the first is the Ray head (its GPUs come first in vime's placement)
 mapfile -t NODES < <(for n in $(scontrol show hostnames $SLURM_JOB_NODELIST); do echo "$(getent hosts $n | awk '{print $1; exit}') $n"; done | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n)
 HEAD=$(echo ${NODES[0]} | awk '{print $1}')
@@ -14,7 +17,11 @@ VARS="CUDA_VISIBLE_DEVICES W H RUN TOPO STEPS LR EXTRA EXTRA_ENV OPT_ARGS NNODES
 EARGS=""; for v in $VARS; do EARGS="$EARGS -e $v"; done
 M1="--use-stateless-adam --use-precision-aware-optimizer --no-save-optim --reset-optimizer-states"
 M2="--use-stateless-adam --no-save-optim --reset-optimizer-states"
-DET="NVTE_ALLOW_NONDETERMINISTIC_ALGO=0 CUBLAS_WORKSPACE_CONFIG=:4096:8"
+# M2c: M2's numerics (fp32 master, bitwise identical) with the master kept as bf16 + 16-bit remainder (fix branch)
+M2C="--use-stateless-adam --use-precision-aware-optimizer --stateless-adam-compact-fp32-master --no-save-optim --reset-optimizer-states"
+# TORCHINDUCTOR_DETERMINISTIC: torch.compile (mHC helpers, MoE router) otherwise benchmarks reduction configs on
+# the device and may pick a different one per process, which changes gradients run to run (B200, 2026-11-28)
+DET="NVTE_ALLOW_NONDETERMINISTIC_ALGO=0 CUBLAS_WORKSPACE_CONFIG=:4096:8 TORCHINDUCTOR_DETERMINISTIC=1"
 B="--dsa-kernel-backend ${DSA_BACKEND:-cudnn}"
 
 # run NAME NNODES "GPUS_NODE0 [GPUS_NODE1]" TOPO_ARGS STEPS LR EXTRA MAXMIN

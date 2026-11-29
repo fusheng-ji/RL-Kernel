@@ -22,13 +22,18 @@ run T2-50 2 "2 3" "$T2A" $STEPS_50 1e-6 "$B" 60
 A0="--actor-num-nodes 1 --actor-num-gpus-per-node 2 --pipeline-model-parallel-size 1 --expert-model-parallel-size 2"
 A1="--actor-num-nodes 2 --actor-num-gpus-per-node 2 --pipeline-model-parallel-size 2 --expert-model-parallel-size 2 --pipeline-model-parallel-layout Et*3|t*1L"
 A2="--actor-num-nodes 2 --actor-num-gpus-per-node 2 --pipeline-model-parallel-size 1 --expert-model-parallel-size 4"
+# deterministic DSA backward with the cuDNN backend exists only on SM100 (Megatron raises on sm90); elsewhere
+# the replays use the unfused path (--dsa-kernel-backend none). DET_DSA_BACKEND=cudnn|none overrides.
+CC=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1)
+DB=${DET_DSA_BACKEND:-auto}; [ $DB = auto ] && { case $CC in 10.*) DB=cudnn;; *) DB=none;; esac; }
+echo "$(date -u +%T) det replays: compute_cap=$CC dsa_backend=$DB" >> $S/progress.txt
 if [ -f $S/roll/0.pt ]; then
   export EXTRA_ENV="$DET"
-  RP="--deterministic-mode --load-debug-rollout-data $S/roll/{rollout_id}.pt --save-debug-train-data"
-  run det-R0a 1 "2"   "$A0" 1 1e-6 "$B $RP $S/train-det-R0a-{rollout_id}.pt" 25
-  run det-R0b 1 "2"   "$A0" 1 1e-6 "$B $RP $S/train-det-R0b-{rollout_id}.pt" 25
-  run det-R1  2 "2 2" "$A1" 1 1e-6 "$B $RP $S/train-det-R1-{rollout_id}.pt" 25
-  run det-R2  2 "2 2" "$A2" 1 1e-6 "$B $RP $S/train-det-R2-{rollout_id}.pt" 25
+  RP="--dsa-kernel-backend $DB --deterministic-mode --load-debug-rollout-data $S/roll/{rollout_id}.pt --save-debug-train-data"
+  run det-R0a 1 "2"   "$A0" 1 1e-6 "$RP $S/train-det-R0a-{rollout_id}.pt" 25
+  run det-R0b 1 "2"   "$A0" 1 1e-6 "$RP $S/train-det-R0b-{rollout_id}.pt" 25
+  run det-R1  2 "2 2" "$A1" 1 1e-6 "$RP $S/train-det-R1-{rollout_id}.pt" 25
+  run det-R2  2 "2 2" "$A2" 1 1e-6 "$RP $S/train-det-R2-{rollout_id}.pt" 25
   export EXTRA_ENV=""
 else
   echo "$(date -u +%T) SKIP replays: no $S/roll/0.pt" >> $S/progress.txt

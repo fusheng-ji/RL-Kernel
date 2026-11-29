@@ -193,5 +193,143 @@
    }
   },
   "replays": {}
+ },
+ "round3": {
+  "_note": "B200, round-3 package (fix branch with --stateless-adam-compact-fp32-master, DET incl. TORCHINDUCTOR_DETERMINISTIC=1). m2c_vs_m2_bitwise: deterministic replays of the same 3 rollouts at PP1 x EP4 (1 node), train log-probs of all 1024 tokens per rollout; rep6/rep5 are separate jobs. M2 = plain fp32 master, M2c = compact master; qat = V4_QAT=1.",
+  "m2c_vs_m2_bitwise_per_rollout": {
+   "rep6-M2a vs rep5-M2a": [
+    true,
+    true,
+    true
+   ],
+   "rep7-M2c vs rep6-M2a": [
+    true,
+    true,
+    true
+   ],
+   "rep7-qat-M2c vs rep6-qat-M2": [
+    true,
+    true,
+    true
+   ]
+  },
+  "replay_trainer_peak_gib": {
+   "M2": 87.7,
+   "M2c": 57.39
+  },
+  "drift_2_steps": {
+   "cases": {
+    "fp8-M2c-a": {
+     "rc": "0",
+     "steps": [
+      {
+       "step": 0,
+       "logprob_diff": 0.08837494999170303,
+       "entropy": 2.706362724304199,
+       "raw_reward": 0.7070034671885893,
+       "step_time_s": 57.95564675331116
+      },
+      {
+       "step": 1,
+       "logprob_diff": 0.1418079286813736,
+       "entropy": 2.6817164421081543,
+       "raw_reward": 0.728357821628573,
+       "step_time_s": 10.874497890472412
+      }
+     ],
+     "n_steps": 2,
+     "ranks": {
+      "0": {
+       "host": "node-a",
+       "peak_gib": 49.09
+      },
+      "1": {
+       "host": "node-a",
+       "peak_gib": 47.43
+      },
+      "2": {
+       "host": "node-a",
+       "peak_gib": 47.43
+      },
+      "3": {
+       "host": "node-a",
+       "peak_gib": 47.42
+      }
+     },
+     "grad_records": 8,
+     "grad_records_nonfinite": 0
+    },
+    "qat-M2c-a": {
+     "rc": "0",
+     "steps": [
+      {
+       "step": 0,
+       "logprob_diff": 0.08868318796157837,
+       "entropy": 2.7741074562072754,
+       "raw_reward": 0.7312194393426394,
+       "step_time_s": 66.27535510063171
+      },
+      {
+       "step": 1,
+       "logprob_diff": 0.09151074290275574,
+       "entropy": 2.7656302452087402,
+       "raw_reward": 0.753410563423417,
+       "step_time_s": 20.60403275489807
+      }
+     ],
+     "n_steps": 2,
+     "ranks": {
+      "0": {
+       "host": "node-a",
+       "peak_gib": 49.09
+      },
+      "1": {
+       "host": "node-a",
+       "peak_gib": 47.43
+      },
+      "2": {
+       "host": "node-a",
+       "peak_gib": 47.43
+      },
+      "3": {
+       "host": "node-a",
+       "peak_gib": 47.43
+      }
+     },
+     "grad_records": 8,
+     "grad_records_nonfinite": 0,
+     "qat_moved_frac_rank0": [
+      0.1193,
+      0.1222
+     ]
+    }
+   },
+   "replays": {}
+  },
+  "det_auto_backend": {
+   "compute_cap": "10.0",
+   "dsa_backend": "cudnn",
+   "replays": {
+    "det-R0a_train_vs_rollout": {
+     "tokens": 1024,
+     "mean_abs": 0.08627112209796906
+    },
+    "det-R0b_train_vs_rollout": {
+     "tokens": 1024,
+     "mean_abs": 0.08627112209796906
+    },
+    "det-R0b_vs_det-R0a": {
+     "tokens": 1024,
+     "mean_abs": 0.0,
+     "max_abs": 0.0,
+     "bitwise_equal_frac": 1.0
+    }
+   }
+  },
+  "v2": {
+   "verdict": "PASS",
+   "fix_pytest": "115 passed, 3 skipped",
+   "smoke_fix_num_layers_4": "loaded=2164 finite_gradient_tensors=2160 peak_allocated_gib=60.49"
+  }
  }
 }
