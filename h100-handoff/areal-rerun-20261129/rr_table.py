@@ -31,8 +31,13 @@ def _consistency(c: dict) -> str:
     cons = c.get("consistency") or {}
     if c.get("arm") == "rlkernel":
         key = "mismatch" if c.get("mode") == "sync" else "same_mismatch"
-        return f"{cons.get('verdict')}, {int(cons.get(key) or 0)} {key.replace('_', '-')}"
-    differ, compared = int(cons.get("mismatch") or 0), int(cons.get("compared") or 0)
+        bad = cons.get(key)
+        bad_s = "not measured" if bad is None else f"{int(bad)} {key.replace('_', '-')}"
+        return f"{cons.get('verdict')}, {bad_s}"
+    if cons.get("mismatch") is None:
+        diff = _f(cons.get("max_abs_diff"))
+        return f"{cons.get('verdict')}, mismatch not measured, max abs diff {diff}"
+    differ, compared = int(cons["mismatch"]), int(cons.get("compared") or 0)
     return f"{cons.get('verdict')}, {differ} of {compared} differ"
 
 

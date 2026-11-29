@@ -44,9 +44,11 @@ RR_REC='echo "host=$(hostname -s | md5sum | cut -c1-6) date=$(date -u +%FT%TZ)";
 # One snapshot of a node: load, top CPU users, and every tracked process of this account with its cpuset,
 # thread count, OMP_NUM_THREADS, PYTHONPATH, any mapped rl_engine/_C*.so and working directory (together
 # they show which RL-Kernel tree the process imports; rr_check.py resolves it).
+# Actor ranks run as AReaL's rpc_server or, in observe/strict/profile/fused runs, as RL-Kernel's
+# orchestrators.areal.worker wrapper around it; the filter matches both.
 RR_SNAP='echo "== $(date -u +%FT%TZ) host=$(hostname -s | md5sum | cut -c1-6)"; uptime; echo "-- top 10 by CPU"
 ps -eo pid,nlwp,psr,pcpu,comm --sort=-pcpu | head -11
-for p in $(pgrep -u "$USER" -f "rpc_server|ray::|vllm|run_trainer|raylet|gcs_server"); do
+for p in $(pgrep -u "$USER" -f "rpc_server|orchestrators\.areal\.worker|ray::|vllm|run_trainer|raylet|gcs_server"); do
   [ "$p" = "$$" ] && continue; grep -q "top 10 by CPU" /proc/$p/cmdline 2>/dev/null && continue
   echo "-- pid $p"; ps -o pid,nlwp,psr,pcpu,args -p "$p" | tail -n +2 | cut -c1-800
   taskset -cp "$p" 2>&1; grep -E "Cpus_allowed_list|Mems_allowed_list" /proc/$p/status 2>/dev/null

@@ -76,7 +76,10 @@ def _snap_processes(text: str) -> dict:
             pid = line.split()[2]
             continue
         if pid and re.match(rf"^\s*{pid}\s", line):
-            if "rpc_server" in line and re.search(r"--role[ =]actor\b", line):
+            # Actor ranks run AReaL's rpc_server directly or, when an adapter mode, the profiler or
+            # native RoPE fusion is on, RL-Kernel's worker wrapper (launch.py WORKER_CMD).
+            is_rpc = "rpc_server" in line or "orchestrators.areal.worker" in line
+            if is_rpc and re.search(r"--role[ =]actor\b", line):
                 actor.add(pid)
             if re.search(r"--role[ =]rollout\b|areal_vllm_server|EngineCore|Worker_TP", line):
                 vllm.add(pid)
@@ -245,11 +248,18 @@ def main() -> int:
     # 5. consistency
     summary = json.loads(_read(run / "summary.json") or "{}").get(arm, {})
     st = summary.get("steps", [])
+
+    def _total(key: str) -> float | None:
+        # None when no step measured it: plain sync native runs (no --native-observe) report
+        # n_valid and abs diffs but no mismatch count, which is "not measured", not 0.
+        vals = [s.get(key) for s in st if s.get(key) is not None]
+        return sum(vals) if vals else None
+
     cons = {
-        "compared": sum(s.get("n_valid") or 0 for s in st),
-        "mismatch": sum(s.get("mismatch") or 0 for s in st),
-        "same_version": sum(s.get("n_same") or 0 for s in st),
-        "same_mismatch": sum(s.get("same_mismatch") or 0 for s in st),
+        "compared": _total("n_valid"),
+        "mismatch": _total("mismatch"),
+        "same_version": _total("n_same"),
+        "same_mismatch": _total("same_mismatch"),
         "max_abs_diff": max([s.get("abs_diff_max") or 0 for s in st], default=None),
     }
     vm = re.search(rf"^\| {arm} \| (\w+) \|", _read(run / "REPORT.md"), re.M)

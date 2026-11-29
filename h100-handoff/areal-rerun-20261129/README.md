@@ -184,13 +184,27 @@ Then report to the coordinator, with the remaining allocation time, and do not i
        --cpus "$(sed -n 's/^cpus_per_node_used=//p' "$A1/job-cpus-tres.txt")" > "$A1/check.json"
      ```
   3. If the verdict is `TRUSTED`, restart the queue: it skips A1 and starts A2. Otherwise report and stop.
+- **S1 from the 2026-11-29 attempt** stopped with "actor not seen on node-a only (a/b): 0/0". Runs with
+  `--native-observe`, RL-Kernel strict, profiles or native RoPE fusion start the actor ranks through
+  RL-Kernel's wrapper (`python3 -m rl_engine.integrations.orchestrators.areal.worker … --role actor`,
+  `launch.py` `WORKER_CMD`). Its command line does not contain `rpc_server`, so the old snapshot filter
+  never recorded those processes. Snapshots and `rr_check.py` now match both commands. S1 cannot be
+  re-checked, because its snapshots have no actor processes. Re-run it instead:
+  1. `git -C "$RR_TREE_R1" pull --ff-only`, with the same empty code `diff` as above, no rebuild;
+  2. move `runs/S1-sync-native` to `not-green/S1-sync-native/` with a one-line reason;
+  3. re-check A1 and A2 in place, as in step 2 above (`--actor-node head` for A1, `worker` for A2),
+     keeping the old file as `check-before-consistency-fix.json`. Their verdict must stay `TRUSTED`.
+     Only the consistency field changes: runs without observe report no mismatch count, and it now
+     reads `None` (not measured) instead of 0;
+  4. restart the queue. It skips A1 and A2 and starts S1 again.
 
 **What `TRUSTED` means** (`rr_check.py`):
 
 - the trainer exited 0, and `stats.jsonl` has one row per step (`verify run` exits 0 even when a
   native-only run fails);
 - the probe saw 8 GPUs and the expected tree on both nodes, and the driver imported that tree;
-- the actor processes ran on the expected node and the rollout on the other;
+- the actor processes ran on the expected node and the rollout on the other. Actor ranks are
+  `rpc_server --role actor`, or RL-Kernel's `orchestrators.areal.worker --role actor` wrapper;
 - every snapshotted process imports `rl_engine` from the expected tree, and the head, worker and
   driver steps have `nproc` = CPUs per node. "Imports from" means three checks:
   - the first `PYTHONPATH` entry that holds `rl_engine/__init__.py` is the tree. The head itself
