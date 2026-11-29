@@ -1,0 +1,303 @@
+{
+  "fallbacks": [],
+  "framework": "vllm",
+  "installed_hooks": {
+    "attention": "rl_engine.integrations.engines.rollout.vllm.runtime.RlKernelAttentionBackend",
+    "ffn": "vllm.model_executor.models.qwen2.Qwen2MLP.forward",
+    "logp": "vllm.model_executor.models.qwen3.Qwen3ForCausalLM.compute_logits,vllm.v1.sample.sampler.Sampler.forward"
+  },
+  "operators": {
+    "attention": {
+      "backend_id": "rlkernel.attention.deterministic.v1",
+      "call_count": 10872,
+      "case_id": "R/R",
+      "execution_mode": "eager",
+      "framework": "vllm",
+      "implementation": "rl_kernel",
+      "module": "attention",
+      "provenance": {
+        "execution": {
+          "captured_attention_phases": [
+            "prefill"
+          ],
+          "dense_kv_materialized": false,
+          "deterministic_all_reduce_backend": "none",
+          "deterministic_projection": {
+            "accumulation_dtype": "fp32",
+            "backend_id": "rlkernel.det_gemm.cublaslt_nosplitk.v1",
+            "deterministic": true,
+            "reduction_order": "k_ascending",
+            "roles": [
+              "qkv",
+              "o_proj"
+            ],
+            "split_k": false,
+            "triton_used": false
+          },
+          "direct_output_buffer": true,
+          "framework_layout": "vllm_paged_kv",
+          "kv_token_range": "device_dynamic",
+          "launch_group_count": 1,
+          "materialization": "direct_paged_fa4",
+          "metadata_reused_across_layers": true,
+          "metadata_source": "vllm_gpu",
+          "operator": {
+            "accum_dtype": "fp32",
+            "actual_backend": "rlkernel.cuda.attention.fa4_ag_rs.v1",
+            "attention_backend": "flash_attention_4.cute.paged",
+            "communication_backend": "none",
+            "communication_executed": false,
+            "core_actual_backends": [
+              "flash_attention_4.cute.paged"
+            ],
+            "core_batch_size": 1127,
+            "core_launch_count": 1,
+            "core_row_count": 1127,
+            "deterministic_backward": true,
+            "downcast_at": "final_write",
+            "dropout_p": 0.0,
+            "fa_api_source": "flash_attn.cute.interface",
+            "fa_package_version": "unknown",
+            "fallback": false,
+            "fallback_reason": null,
+            "kv_layout": "paged_direct",
+            "merge_order": "global_block_index",
+            "native_attention_arithmetic": true,
+            "num_splits": 1,
+            "output_buffer_reused": true,
+            "production_ready": true,
+            "query_schedule": "paged_single_query_batch",
+            "query_tile_m": 64,
+            "reference_only": false,
+            "split_kv": {
+              "actual_split_boundaries": [
+                [
+                  0,
+                  368
+                ]
+              ],
+              "actual_split_kv_count": 1,
+              "actual_split_kv_policy": "disabled",
+              "actual_split_kv_size": null,
+              "requested_split_kv_policy": "disabled",
+              "requested_split_kv_size": null,
+              "split_kv_accum_dtype": "fp32",
+              "split_kv_backend": "flash_attention_4.cute",
+              "split_kv_downcast_at": "final_write",
+              "split_kv_fallback": false,
+              "split_kv_fallback_reason": null,
+              "split_kv_merge_order": "global_block_index",
+              "split_kv_plan_source": "contract_exact"
+            },
+            "strict_core_id": "rlkernel.attention.flash_attention4.num_splits1.v1",
+            "strict_schedule": "single_batch_flash_attention4_num_splits1"
+          },
+          "query_position_range": "device_dynamic",
+          "row_count": 1127,
+          "runtime_platform": "cuda",
+          "tp_group_bound": true,
+          "tp_world_size": 4,
+          "triton_used": false
+        },
+        "fallback": false,
+        "interface": "vllm.attention.forward",
+        "operator": "rlkernel.attention.deterministic.v1",
+        "semantic_instance": {
+          "backend_id": "rlkernel.attention.deterministic.v1",
+          "concrete_implementation": "rl_engine.reference.attention.ablation.AttentionAblationOp",
+          "descriptor_fingerprint": "49de9a9e9c4e6c367a23218bb18b777ee0973c52ddc9129dc3b16af6f5e1c9d5",
+          "factory_options": {},
+          "factory_options_fingerprint": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "factory_reference": "rl_engine.reference.attention.ablation.AttentionAblationOp",
+          "implementation_fingerprint": "0f7a7906b84fb20b19c2eac892ce5ec8b3f4e51747ae8c96e31595ca1c7311a0",
+          "instance_fingerprint": "19747ab372ce060b37a23aa9c182181a24363199ebc5842b96a95c62f2708466",
+          "schema_version": "rlkernel.semantic_operator.instance_provenance.v1",
+          "semantic_op": "attention",
+          "target": "rollout"
+        }
+      },
+      "target": "rollout"
+    },
+    "ffn": {
+      "backend_id": "rlkernel.ffn.qwen3.deterministic.v1",
+      "call_count": 10873,
+      "case_id": "R/R",
+      "execution_mode": "eager",
+      "framework": "vllm",
+      "implementation": "rl_kernel",
+      "module": "ffn",
+      "provenance": {
+        "execution": {
+          "actual_backend": "rlkernel.cuda.det_gemm_swiglu",
+          "deterministic_all_reduce_backend": "cuda_ipc_fixed_tree",
+          "fallback": false,
+          "framework_layout": "vllm_tensor_parallel",
+          "gate_up_projection": "packed_single_launch",
+          "gemm_backend": "rlkernel.det_gemm.cublaslt_nosplitk.v1",
+          "runtime_platform": "cuda",
+          "tp_world_size": 4,
+          "triton_used": false
+        },
+        "fallback": false,
+        "interface": "vllm.qwen3.mlp.forward",
+        "operator": "rlkernel.ffn.qwen3.deterministic.v1",
+        "semantic_instance": {
+          "backend_id": "rlkernel.ffn.qwen3.deterministic.v1",
+          "concrete_implementation": "rl_engine.backends.cuda.ffn.ffn.Qwen3FFNOp",
+          "descriptor_fingerprint": "d1ddcf081cf1ab92fa9d60a3a0dc97b7d29113b9383ccb350e3e1da99cab5967",
+          "factory_options": {},
+          "factory_options_fingerprint": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "factory_reference": "rl_engine.ops.ffn.qwen3.Qwen3FFNOp",
+          "implementation_fingerprint": "9756e10c5d6023ff804be23a8ea8580cd2d2aac07b837502ab319f6ef065e46e",
+          "instance_fingerprint": "cc0affd1f9a2a26401bbdbe09951c0760497c8620956b1e02823b480a672cc2b",
+          "schema_version": "rlkernel.semantic_operator.instance_provenance.v1",
+          "semantic_op": "ffn",
+          "target": "rollout"
+        }
+      },
+      "target": "rollout"
+    },
+    "logp": {
+      "backend_id": "rlkernel.linear_logp.bitwise.v1",
+      "call_count": 2225,
+      "case_id": "R/R",
+      "execution_mode": "eager",
+      "framework": "vllm",
+      "implementation": "rl_kernel",
+      "module": "logp",
+      "provenance": {
+        "actual_backend": "rlkernel.linear_logp.bitwise.v1",
+        "arithmetic_contract": {
+          "batch_invariant": true,
+          "cp_is_merge_axis": false,
+          "fixed_k_reduction": true,
+          "output_dtype": "fp32",
+          "summary_merge_tree": "rank_ordered_fixed",
+          "vocab_group_width": 64,
+          "vocab_reduction_axis": "TP"
+        },
+        "case_id": "R/R",
+        "contract_version": "cuda-det-gemm-linear-logp-sm90-contract-v2",
+        "deterministic_linear_logp": true,
+        "execution": {
+          "duplicate_lm_head_gemm": false,
+          "logits_materialized": true,
+          "padded_lm_head_alignment": true,
+          "role": "vllm_rollout_linear_logprob",
+          "sampling_logits_source": "rlkernel_det_gemm_vllm",
+          "strict_backend": true,
+          "top_p_replay": false
+        },
+        "fallback": false,
+        "global_vocab_size": 151936,
+        "interface": "vllm.sampler.selected_logprob",
+        "lm_head_result_reused": true,
+        "local_logits_shape": [
+          9,
+          37984
+        ],
+        "logits_materialized": true,
+        "logprob_kernel_backend": "rlkernel.linear_logp.bitwise.v1",
+        "logprob_token_ids_shape": [
+          9,
+          1
+        ],
+        "logprobs_shape": [
+          9,
+          1
+        ],
+        "mismatch_axes": {
+          "selected_token_identity": false,
+          "vocab_lse_reduction": false,
+          "vocab_shard_ownership": false
+        },
+        "module": "logp",
+        "native_reference_compared": false,
+        "operator": "rlkernel.linear_logp.bitwise.v1",
+        "real_vocab_size": 151936,
+        "rollout_implementation": "rl_kernel",
+        "runtime_platform": "cuda",
+        "sampled_token_ids": {
+          "device": "cuda:3",
+          "dtype": "int64",
+          "numel": 9,
+          "shape": [
+            9
+          ]
+        },
+        "source_logits_dtype": "bfloat16",
+        "source_logits_shape": [
+          9,
+          151936
+        ],
+        "strict_entrypoint": "sm90_deterministic_logp_from_local_logits_tp",
+        "strict_selected_logp": {
+          "device": "cuda:3",
+          "dtype": "float32",
+          "numel": 9,
+          "shape": [
+            9
+          ]
+        },
+        "target": "rollout",
+        "target_shape": [
+          9
+        ],
+        "temperature": "provided",
+        "tp_group_present": true,
+        "training_implementation": "rl_kernel",
+        "triton_used": false,
+        "vocab_start_index": 113952
+      },
+      "target": "rollout"
+    }
+  },
+  "plan": {
+    "cases": {
+      "attention": {
+        "case_id": "R/R",
+        "diagnostic_axes": [
+          "position_rope",
+          "qk_preprocessing",
+          "mask_sequence_boundary",
+          "topology_head_ownership",
+          "kv_cache_identity_layout",
+          "numerical_policy",
+          "distributed_schedule"
+        ],
+        "module": "attention",
+        "purpose": "RL-Kernel control",
+        "rollout_implementation": "rl_kernel",
+        "training_implementation": "rl_kernel"
+      },
+      "ffn": {
+        "case_id": "R/R",
+        "diagnostic_axes": [
+          "weight_shard_ownership",
+          "swiglu_rounding",
+          "gemm_reduction",
+          "token_collective"
+        ],
+        "module": "ffn",
+        "purpose": "RL-Kernel control",
+        "rollout_implementation": "rl_kernel",
+        "training_implementation": "rl_kernel"
+      },
+      "logp": {
+        "case_id": "R/R",
+        "diagnostic_axes": [
+          "vocab_shard_ownership",
+          "selected_token_identity",
+          "vocab_lse_reduction"
+        ],
+        "module": "logp",
+        "purpose": "RL-Kernel control",
+        "rollout_implementation": "rl_kernel",
+        "training_implementation": "rl_kernel"
+      }
+    },
+    "schema_version": "rlkernel.debug_matrix.v1"
+  },
+  "profile_calls": {},
+  "target": "rollout"
+}
