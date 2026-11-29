@@ -44,7 +44,9 @@ node runs nothing of ours meanwhile).
 | R3b RL-Kernel + verl, 4 layers, EP 4 / DP 4, 20 steps | 4 | ~1 h |
 | R5 ablation (optional) | 4 | ~1 h |
 
-About 4–5 h of GPU time after the setup. S0 needs no GPU and can run before an allocation starts.
+About 4–5 h of GPU time after the setup. On this cluster S0 is split (section "S0 on this cluster"): the
+data download needs no GPU and runs first on the login node; the env build runs in the container on the
+GPU node, about 4 h, so the GPU job is one node for 12 h.
 
 ## Placeholders and rules
 
@@ -57,6 +59,92 @@ About 4–5 h of GPU time after the setup. S0 needs no GPU and can run before an
 - Failures are results: keep the logs, put a failed attempt under `not-green-attempts/<name>/` with a
   one-line reason, and do not rerun with changed settings unless this README lists the change.
 - The usual redaction and push rules (end of this file).
+
+## S0 on this cluster: glibc 2.35, so enroot (update, 2026-11-29)
+
+The first S0 attempt (2026-11-29) stopped at step 2 below: the login node and the GPU nodes run Ubuntu
+22.04.5 with glibc 2.35, and none has `singularity` or `apptainer`; the GPU nodes have `enroot`. Keep
+that attempt's `S0/preflight.txt` as it is. **This section replaces step 2's stop**; everything else
+below still holds.
+
+Why this is not a script change: the guide builds the RL-Kernel env on any host and needs glibc ≥ 2.38
+only to *load* some of its wheels (flash-attn; guide section 1, `run.sh` lines 17–18). Its own answer is
+to run inside an Ubuntu 24.04 CUDA 13 image, the one named in the guide
+(`nvidia/cuda:13.0.2-devel-ubuntu24.04`). Here that image runs under enroot instead of Singularity, and
+**every step that runs code from the env runs inside it**, the setup included, with `CONTAINER`
+**unset**. The scripts then see a glibc 2.39 host and take their normal path; no file of the PR is
+touched, and the paths inside the container are the host paths (the same directories are mounted at the
+same places).
+
+`enroot_run.sh` (next to this README) does one `enroot start` with the settings of the earlier H100
+enroot rounds: `ENROOT_MOUNT_HOME=n`, the enroot data/runtime/temp directories on node-local disk,
+`PYTHONNOUSERSITE=1`, `<E2E>`, `<RLK>` (and `<RLK867>` for the #867 round) and the conda install
+mounted at their host paths, and host variables that would point at host tools or trees
+(`PYTHONPATH`, `LD_LIBRARY_PATH`, `CUDA_HOME`, `CC`, `CXX`, `CONDA_*`, `CONTAINER`, `TMPDIR`) unset.
+`HOME` inside is `<E2E>/home`, so caches stay on `<E2E>` and nothing from the real home is seen. It
+keeps the working directory. Export before using it:
+
+```bash
+export E2E=<E2E> RLK=<RLK> CONDA_ROOT=<the conda install setup.sh will call> LOCAL_SCRATCH=<node-local disk>
+HO=$RLK/h100-handoff/pr635-dsv4-cuda-20261129
+```
+
+**S0a: the data, now, on the login node (no GPU, no container).** `setup.sh data` needs only a Python
+with `huggingface_hub`, and the guide lets you choose it (`PY`). Use a small env of its own:
+
+```bash
+conda create -y -p <E2E>/envs/dl -c conda-forge python=3.12 huggingface_hub
+cd <RLK>/scripts/verl_e2e_lora
+export LORA_E2E_ROOT=<E2E>
+PY=<E2E>/envs/dl/bin/python LAYERS=2 bash setup.sh data > <out>/S0/data-L2.log 2>&1
+PY=<E2E>/envs/dl/bin/python LAYERS=4 bash setup.sh data > <out>/S0/data-L4.log 2>&1
+```
+
+Run it in tmux. It may run through the maintenance if the login node and the filesystem stay up; if a
+long download is not allowed on the login node, do it as the first step of the GPU job instead. Success
+as in step 4 below: `missing shards []`, `[0, 0]`, `[0, 0, 4, 128]`.
+
+**S0b: the image and the RL-Kernel env, on the GPU node of the allocation (about 4 h).** Everything from
+here on is one exclusive 4-GPU node.
+
+1. Image, once, into `<E2E>/enroot/` (shared, so later jobs reuse it):
+   ```bash
+   mkdir -p $E2E/enroot && cd $E2E/enroot
+   export ENROOT_MOUNT_HOME=n ENROOT_DATA_PATH=$LOCAL_SCRATCH/enroot-img/data ENROOT_RUNTIME_PATH=$LOCAL_SCRATCH/enroot-img/run ENROOT_TEMP_PATH=$LOCAL_SCRATCH/enroot-img/tmp
+   mkdir -p $LOCAL_SCRATCH/enroot-img/{data,run,tmp}
+   enroot import -o cuda13-u2404.sqsh 'docker://nvidia/cuda:13.0.2-devel-ubuntu24.04' > img-import.log 2>&1
+   enroot create --name img-tools cuda13-u2404.sqsh
+   enroot start --root --rw img-tools sh -c 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git curl ca-certificates patch procps && apt-get clean' > img-apt.log 2>&1
+   enroot export -o cuda13-u2404-tools.sqsh img-tools && enroot remove -f img-tools
+   ```
+   The image has no git (the guide says so too); `setup.sh` clones with git, downloads with curl and
+   applies the DeepGEMM fix with `patch`. Nothing else is added to the image.
+2. Record the container, into `S0/container.txt`:
+   ```bash
+   bash $HO/enroot_run.sh sh -c 'ldd --version | head -1; head -2 /etc/os-release; cat /usr/local/cuda/version.json | head -4; nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader; nproc; dpkg-query -W git curl patch procps; command -v conda; echo CONTAINER=${CONTAINER:-unset} PYTHONPATH=${PYTHONPATH:-unset}'
+   ```
+   Also `sha256sum cuda13-u2404.sqsh` and the digest line from `img-import.log`. **Expected:** glibc
+   2.39, Ubuntu 24.04, CUDA 13.0, the 4 GPUs, `conda` found under `CONDA_ROOT`, both variables `unset`.
+   If the GPUs are not visible inside, stop and report.
+3. The RL-Kernel env, inside the container, with all 4 GPUs visible (`_C` is built for the GPU it sees):
+   ```bash
+   cd $RLK/scripts/verl_e2e_lora
+   LORA_E2E_ROOT=$E2E bash $HO/enroot_run.sh bash setup.sh rlkernel > <out>/S0/setup-rlkernel.log 2>&1
+   ```
+   Success line as in step 3 below (`rlkernel env ok`, the same versions, `gpus 4 NVIDIA H100 …`). If
+   the vLLM build fails, send `src/vllm-build.log`.
+
+**R1–R5: run every command of their sections inside the container**, from the same directory, by putting
+`bash $HO/enroot_run.sh` in front, for example
+`LAYERS=2 N_GPUS=4 bash $HO/enroot_run.sh bash run.sh rlkernel` and
+`bash $HO/enroot_run.sh $E2E/envs/rlk/bin/python compare.py $E2E/outputs/rlkernel_*`. For R1, run the
+`export`s, the `python -c` check and the `pytest` together in one `bash $HO/enroot_run.sh bash -c '…'`.
+`CONTAINER` stays unset throughout. Several `enroot_run.sh` calls at once (a run plus `compare.py`) are
+fine.
+
+**Time on the GPU node:** S0b about 4 h (image ~15 min, setup 3–4 h), then R1–R5 4–5 h, then the #867
+round about 1 h: ask for **one exclusive 4-GPU node with `--time=12:00:00`**. Not during the maintenance
+(2026-11-30 06:30 to 2026-12-02 17:00).
 
 ## S0: setup (no GPU)
 
@@ -179,8 +267,10 @@ under `h100-handoff/pr635-dsv4-cuda-20261129-results/`:
   `actor/old_logprobs_mismatch_count`, mean `timing_s/step`, `gen`, `old_log_prob`, `update_actor`,
   `update_weights`, peak memory, any setting changed after an OOM. Data only; the conclusions are the
   owner session's.
-- `S0/`: `preflight.txt`, the `rlkernel env ok` and `setup.sh data` lines, `src/vllm-build.log` only if
-  the build failed.
+- `S0/`: `preflight.txt` (both attempts), `container.txt` with the image digest, `sqsh` hash and the
+  apt versions, `img-import.log`, `img-apt.log`, `data-L2.log`, `data-L4.log`, `setup-rlkernel.log` (or
+  its last 200 lines if it is long), the `rlkernel env ok` and `setup.sh data` lines,
+  `src/vllm-build.log` only if the build failed.
 - `R1/pytest.txt`; `R2/`: the gate logs and JSON reports; `R3a/`, `R4/`, `R3b/`, `R5/`: per run
   `summary.md`, `summary.json`, `run_info.txt`, `metrics.jsonl`, `train.log` and the `compare.py` output.
   No checkpoints, dumps or model files.
