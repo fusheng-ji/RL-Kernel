@@ -1,0 +1,1143 @@
+{
+ "binding": {
+  "binding_counts": {
+   "interim": 14,
+   "reference": 2,
+   "row": 23
+  },
+  "contract": "h3-image-omni-rollout-v1",
+  "engine_heads_equal": true,
+  "engine_heads_sha256": "024228ed90bf8cfad20d002af49413235d948a5d9955d2b3cf54a1d6a82d26b0",
+  "engine_parameter_bytes_released": 66279032192,
+  "external": [
+   "text_encoder",
+   "image_vae",
+   "reference_conditioning",
+   "canvas"
+  ],
+  "grid": {
+   "contract": "h3-image-one-step-v1",
+   "grid": "single GPU"
+  },
+  "head_projection": {
+   "backend": "triton _det_gemm_fp32_kernel (FP32)",
+   "rfc_row": "video_output_projection_fp32",
+   "status": "interim"
+  },
+  "heads": "024228ed90bf8cfad20d002af49413235d948a5d9955d2b3cf54a1d6a82d26b0",
+  "heads_released": true,
+  "mode": "strict",
+  "rank": 0,
+  "rfc_row": "h3_image_runtime_adapter_vllm",
+  "sampler": {
+   "backend_id": "H3ImageVelocityStepTritonOp",
+   "contract_id": "h3-image-velocity-step-v1",
+   "schedule": "772530004483a843a4f47ad041f54dcc272191e16b58658bd5105ab25ac5a459",
+   "semantic_op": "h3_image_velocity_step",
+   "update": "fp32(x) + (sigma_i - sigma_{i+1}) * fp32(v), generated rows only"
+  },
+  "sdpa_backends_outside_the_call": {
+   "cudnn": false,
+   "efficient": true,
+   "flash": true,
+   "math": true
+  },
+  "text_encoder": {
+   "binding": "external (engine)",
+   "class": "MiniMaxH3Qwen3VLEncoder",
+   "cudnn_sdp": true,
+   "tp_size": 1
+  },
+  "transformer": "StrictImageTransformer",
+  "vae": {
+   "binding": "external (engine)",
+   "calls": [
+    {
+     "call": "decode_latent",
+     "cuda_graph": true,
+     "group_ranks": 1,
+     "latent_shape": [
+      1,
+      24,
+      1,
+      110,
+      148
+     ],
+     "output_sha256": "9015e0d990ad26a8969789211c1a1cfd85e1a7807f33f23cdf98bb571bafa317",
+     "tile_plan": {
+      "sha256": "71527a6edea391af6ede467f93ac35fc1a836982c9267cf0f795ae57901f8c2f",
+      "tiles": 108,
+      "x_overlaps": [
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       192,
+       384,
+       576,
+       768,
+       960,
+       1152,
+       1344,
+       1536,
+       1728,
+       1920,
+       2112
+      ],
+      "y_overlaps": [
+       80,
+       80,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       176,
+       352,
+       544,
+       736,
+       928,
+       1120,
+       1312,
+       1504
+      ]
+     }
+    },
+    {
+     "call": "encode_image_latent",
+     "group_ranks": 1,
+     "image_size": [
+      1024,
+      1024
+     ],
+     "output_sha256": "ae89fe418b88f9784769d8def65db61345d4be71478cc4c2a207d6d7134680a8",
+     "tile_plan": {
+      "sha256": "5f51c34af312c8c951da33850ae8b7ce88894ce90820be6808de80f384975a1b",
+      "tiles": 25,
+      "x_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ],
+      "y_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     }
+    },
+    {
+     "call": "encode_image_latent",
+     "group_ranks": 1,
+     "image_size": [
+      1024,
+      5504
+     ],
+     "output_sha256": "6ae7ec30dce033efb936e580002c5b09c26688268fed5a5c5b6ed36eb6715a4e",
+     "tile_plan": {
+      "sha256": "25543c88f9a1d2f3eb5f8db62d57bef76a2063fa506d850320848c0db1b1261d",
+      "tiles": 145,
+      "x_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792,
+       1984,
+       2176,
+       2368,
+       2560,
+       2752,
+       2944,
+       3136,
+       3328,
+       3520,
+       3712,
+       3904,
+       4096,
+       4288,
+       4480,
+       4672,
+       4864,
+       5056,
+       5248
+      ],
+      "y_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     }
+    },
+    {
+     "call": "decode_latent",
+     "cuda_graph": true,
+     "group_ranks": 1,
+     "latent_shape": [
+      1,
+      24,
+      1,
+      128,
+      128
+     ],
+     "output_sha256": "d626ade3bd4c914e84f944ba2b997a45814a1556fe8c811c60917db47a71affe",
+     "tile_plan": {
+      "sha256": "7dd850ebdc88d1bf958628442cf68e9b75bed50899c2d22782577a3ac471707d",
+      "tiles": 121,
+      "x_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ],
+      "y_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ]
+     }
+    },
+    {
+     "call": "decode_latent",
+     "cuda_graph": true,
+     "group_ranks": 1,
+     "latent_shape": [
+      1,
+      24,
+      1,
+      110,
+      148
+     ],
+     "output_sha256": "5e3b9f01dbad03ec7532e6850f947bc204e4263a0d675a6e0d75754d81814a14",
+     "tile_plan": {
+      "sha256": "71527a6edea391af6ede467f93ac35fc1a836982c9267cf0f795ae57901f8c2f",
+      "tiles": 108,
+      "x_overlaps": [
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       192,
+       384,
+       576,
+       768,
+       960,
+       1152,
+       1344,
+       1536,
+       1728,
+       1920,
+       2112
+      ],
+      "y_overlaps": [
+       80,
+       80,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       176,
+       352,
+       544,
+       736,
+       928,
+       1120,
+       1312,
+       1504
+      ]
+     }
+    },
+    {
+     "call": "encode_image_latent",
+     "group_ranks": 1,
+     "image_size": [
+      1024,
+      1024
+     ],
+     "output_sha256": "ae89fe418b88f9784769d8def65db61345d4be71478cc4c2a207d6d7134680a8",
+     "tile_plan": {
+      "sha256": "5f51c34af312c8c951da33850ae8b7ce88894ce90820be6808de80f384975a1b",
+      "tiles": 25,
+      "x_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ],
+      "y_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     }
+    },
+    {
+     "call": "encode_image_latent",
+     "group_ranks": 1,
+     "image_size": [
+      1024,
+      5504
+     ],
+     "output_sha256": "6ae7ec30dce033efb936e580002c5b09c26688268fed5a5c5b6ed36eb6715a4e",
+     "tile_plan": {
+      "sha256": "25543c88f9a1d2f3eb5f8db62d57bef76a2063fa506d850320848c0db1b1261d",
+      "tiles": 145,
+      "x_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792,
+       1984,
+       2176,
+       2368,
+       2560,
+       2752,
+       2944,
+       3136,
+       3328,
+       3520,
+       3712,
+       3904,
+       4096,
+       4288,
+       4480,
+       4672,
+       4864,
+       5056,
+       5248
+      ],
+      "y_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     }
+    },
+    {
+     "call": "decode_latent",
+     "cuda_graph": true,
+     "group_ranks": 1,
+     "latent_shape": [
+      1,
+      24,
+      1,
+      128,
+      128
+     ],
+     "output_sha256": "57b142b51c518812f02c8db847eb1aab5c861f2f9ef59274fa1371128324705a",
+     "tile_plan": {
+      "sha256": "7dd850ebdc88d1bf958628442cf68e9b75bed50899c2d22782577a3ac471707d",
+      "tiles": 121,
+      "x_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ],
+      "y_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ]
+     }
+    },
+    {
+     "call": "decode_latent",
+     "cuda_graph": true,
+     "group_ranks": 1,
+     "latent_shape": [
+      1,
+      24,
+      1,
+      110,
+      148
+     ],
+     "output_sha256": "9015e0d990ad26a8969789211c1a1cfd85e1a7807f33f23cdf98bb571bafa317",
+     "tile_plan": {
+      "sha256": "71527a6edea391af6ede467f93ac35fc1a836982c9267cf0f795ae57901f8c2f",
+      "tiles": 108,
+      "x_overlaps": [
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       192,
+       384,
+       576,
+       768,
+       960,
+       1152,
+       1344,
+       1536,
+       1728,
+       1920,
+       2112
+      ],
+      "y_overlaps": [
+       80,
+       80,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       176,
+       352,
+       544,
+       736,
+       928,
+       1120,
+       1312,
+       1504
+      ]
+     }
+    },
+    {
+     "call": "encode_image_latent",
+     "group_ranks": 1,
+     "image_size": [
+      1024,
+      1024
+     ],
+     "output_sha256": "ae89fe418b88f9784769d8def65db61345d4be71478cc4c2a207d6d7134680a8",
+     "tile_plan": {
+      "sha256": "5f51c34af312c8c951da33850ae8b7ce88894ce90820be6808de80f384975a1b",
+      "tiles": 25,
+      "x_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ],
+      "y_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     }
+    },
+    {
+     "call": "encode_image_latent",
+     "group_ranks": 1,
+     "image_size": [
+      1024,
+      5504
+     ],
+     "output_sha256": "6ae7ec30dce033efb936e580002c5b09c26688268fed5a5c5b6ed36eb6715a4e",
+     "tile_plan": {
+      "sha256": "25543c88f9a1d2f3eb5f8db62d57bef76a2063fa506d850320848c0db1b1261d",
+      "tiles": 145,
+      "x_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792,
+       1984,
+       2176,
+       2368,
+       2560,
+       2752,
+       2944,
+       3136,
+       3328,
+       3520,
+       3712,
+       3904,
+       4096,
+       4288,
+       4480,
+       4672,
+       4864,
+       5056,
+       5248
+      ],
+      "y_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     }
+    },
+    {
+     "call": "decode_latent",
+     "cuda_graph": true,
+     "group_ranks": 1,
+     "latent_shape": [
+      1,
+      24,
+      1,
+      128,
+      128
+     ],
+     "output_sha256": "d626ade3bd4c914e84f944ba2b997a45814a1556fe8c811c60917db47a71affe",
+     "tile_plan": {
+      "sha256": "7dd850ebdc88d1bf958628442cf68e9b75bed50899c2d22782577a3ac471707d",
+      "tiles": 121,
+      "x_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ],
+      "y_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ]
+     }
+    },
+    {
+     "call": "decode_latent",
+     "cuda_graph": true,
+     "group_ranks": 1,
+     "latent_shape": [
+      1,
+      24,
+      1,
+      110,
+      148
+     ],
+     "output_sha256": "5e3b9f01dbad03ec7532e6850f947bc204e4263a0d675a6e0d75754d81814a14",
+     "tile_plan": {
+      "sha256": "71527a6edea391af6ede467f93ac35fc1a836982c9267cf0f795ae57901f8c2f",
+      "tiles": 108,
+      "x_overlaps": [
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       192,
+       384,
+       576,
+       768,
+       960,
+       1152,
+       1344,
+       1536,
+       1728,
+       1920,
+       2112
+      ],
+      "y_overlaps": [
+       80,
+       80,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       176,
+       352,
+       544,
+       736,
+       928,
+       1120,
+       1312,
+       1504
+      ]
+     }
+    },
+    {
+     "call": "encode_image_latent",
+     "group_ranks": 1,
+     "image_size": [
+      1024,
+      1024
+     ],
+     "output_sha256": "ae89fe418b88f9784769d8def65db61345d4be71478cc4c2a207d6d7134680a8",
+     "tile_plan": {
+      "sha256": "5f51c34af312c8c951da33850ae8b7ce88894ce90820be6808de80f384975a1b",
+      "tiles": 25,
+      "x_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ],
+      "y_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     }
+    },
+    {
+     "call": "encode_image_latent",
+     "group_ranks": 1,
+     "image_size": [
+      1024,
+      5504
+     ],
+     "output_sha256": "6ae7ec30dce033efb936e580002c5b09c26688268fed5a5c5b6ed36eb6715a4e",
+     "tile_plan": {
+      "sha256": "25543c88f9a1d2f3eb5f8db62d57bef76a2063fa506d850320848c0db1b1261d",
+      "tiles": 145,
+      "x_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792,
+       1984,
+       2176,
+       2368,
+       2560,
+       2752,
+       2944,
+       3136,
+       3328,
+       3520,
+       3712,
+       3904,
+       4096,
+       4288,
+       4480,
+       4672,
+       4864,
+       5056,
+       5248
+      ],
+      "y_overlaps": [
+       64,
+       64,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       192,
+       384,
+       576,
+       768
+      ]
+     }
+    },
+    {
+     "call": "decode_latent",
+     "cuda_graph": true,
+     "group_ranks": 1,
+     "latent_shape": [
+      1,
+      24,
+      1,
+      128,
+      128
+     ],
+     "output_sha256": "57b142b51c518812f02c8db847eb1aab5c861f2f9ef59274fa1371128324705a",
+     "tile_plan": {
+      "sha256": "7dd850ebdc88d1bf958628442cf68e9b75bed50899c2d22782577a3ac471707d",
+      "tiles": 121,
+      "x_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "x_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ],
+      "y_overlaps": [
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       80,
+       64,
+       64
+      ],
+      "y_starts": [
+       0,
+       176,
+       352,
+       528,
+       704,
+       880,
+       1056,
+       1232,
+       1408,
+       1600,
+       1792
+      ]
+     }
+    }
+   ],
+   "class": "MiniMaxH3ImageVAE",
+   "cuda_graph_decode": true,
+   "tile_overlap_min": 64,
+   "tile_parallel_ranks": 1,
+   "tile_size": 256
+  },
+  "validated_engine": "vllm-omni 6039984e",
+  "velocity_binding": {
+   "backend": "rl_engine.models.minimax_h3_image.output_gather.gather (h3-parallel-v2 gather_selected; index_select on one rank)",
+   "rfc_row": "image_transformer_output_gather",
+   "status": "row"
+  },
+  "weights_sha256": "c01b90b39ce3fd0f97d965a2518176823f1c1a881f4598d5d7b5b9cf20652d44",
+  "world": 1
+ },
+ "contract_sha256": "a4946583245bbe3ed98c9b54cd105d323353a6d0d0430d33231ce08c652c2f7b",
+ "environment": {
+  "compute_capability": [
+   10,
+   0
+  ],
+  "cuda": "13.0",
+  "diffusers": "0.43.0",
+  "gpu": "NVIDIA B200",
+  "python": "3.12.13",
+  "runtime": "vllm_omni",
+  "source": {
+   "clean": true,
+   "commit": "3e1b3ec68e7fcac9c5ba54f6bab5f468fa1a9297"
+  },
+  "torch": "2.14.0+cu130",
+  "transformers": "5.19.0",
+  "triton": "3.8.0",
+  "vllm": "0.33.0",
+  "vllm_imported": true,
+  "vllm_omni": "0.33.0rc2.dev206+g6039984e3"
+ },
+ "install": [
+  {
+   "engine_heads_sha256": "024228ed90bf8cfad20d002af49413235d948a5d9955d2b3cf54a1d6a82d26b0",
+   "heads_released": true,
+   "rank": 0,
+   "weights_sha256": "c01b90b39ce3fd0f97d965a2518176823f1c1a881f4598d5d7b5b9cf20652d44",
+   "world": 1
+  }
+ ],
+ "mode": "strict",
+ "runtime": "vllm_omni",
+ "topology": {
+  "ring": 1,
+  "text_encoder_tp": 1,
+  "tp": 1,
+  "ulysses": 1,
+  "world": 1
+ }
+}
