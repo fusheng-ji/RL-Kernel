@@ -130,3 +130,15 @@ Built strict (`T12/ext.txt`: `True h3-cuda-strict-v1`, Triton 3.7.1). T12-a on o
 | a: Diffusers probe, Ulysses / ring / TP on 2 and 4 GPUs (reported) | 0 x 6 | `parallel_repeat_equal` and `ranks_agree` true, `parallel_equal_single` false; step-0 rel L2 1.3e-2 to 4.0e-2 |
 
 All 12 grids: 1,364 rank checks, all true. `collective_bytes` is 370147328 on TP2 / TP4 (CP 1), 268435456 on TP x CP, and null on CP-only grids and on TP8 across nodes: the cross-node `HierarchicalCollective` keeps its buffer in its in-node stage, which the runner at `c4c53fc20` does not read (the TP8 edit run, about 353 MiB per reduction, passed with the buffer the runner sized).
+
+## T13: runtime adapters, training adapter and the final distributed run (handoff `95ed4b1b1`, 2026-11-30)
+
+Each task ran in its own detached clean worktree with `_C` built on the H100 node (strict build, `h3-cuda-strict-v1`). No NCCL variable was set except `NCCL_RUNTIME_CONNECT=0` for the 8-rank run across two nodes. T13-e (#887) is still to run.
+
+| Task | PR, row, code | Hardware | Result | Files |
+|---|---|---|---|---|
+| T13-a | #883 `h3_image_runtime_adapter_diffusers` @ `56d18cccd` | 1 H100 per fixture | 4 fixtures `ok`; P/R = R/R bytes and node digests on all four; bindings 31 / 6 / 2; equal to the #870 H100 run; tests 20 passed, suite 608 passed / 26 skipped; peak 65.4-69.9 GiB | [`T13/a/`](T13/a/) |
+| T13-b | #884 `h3_image_runtime_adapter_vllm` @ `f0791a686` | 1 node x 4 GPUs | vLLM-Omni `6039984e`, torch 2.14 venv, DiT TP4 / text encoder TP4: observe, strict and replay; 15/15 gates; strict bitwise to its replay on T2I and edit; 0 row mismatches; head projection bound as an SM90 row; layout digests equal B200; peak 85.6 GiB per GPU (card 93.6 GiB); tests 20 passed | [`T13/b/`](T13/b/) |
+| T13-c | #885 `h3_image_runtime_adapter_sglang` @ `ca42c27c1` | 1 H100 per fixture | SGLang `7716b0de`, `sgl-fa3` built from source (sgl-project/sgl-flash-attn `a1f7f16c8`) against torch 2.13.0+cu130, FA3 load check ok; 38/38 gates; strict T2I and edit bitwise to the stack's loop; heads equal to the released bytes; tests 31 passed | [`T13/c/`](T13/c/) |
+| T13-d | #886 `h3_image_training_adapter` @ `7c002a892` | 1 H100 per fixture | replay 6/6 bitwise (T2I, edit); training forward = rollout; refusals 7/7 and 9/9; edit training peak 81.8 GiB; one CPU toy-model test failed on the host's MKL path, fixed in `e03148e13` (test only) | [`T13/d/`](T13/d/) |
+| T13-f | #888 `final_distributed_h3_image_run` @ `28d28ea81` | a: 1 node x 4; b: 2 nodes x 4 | a: H100 one-GPU reference (8 canvases) sealed and verified; TP1 x CP4 ring / Ulysses, TP2 x CP2 ring, TP4 Ulysses bitwise to it. b: CP8 ring / Ulysses, TP2 x CP4 ring, TP4 x CP2 Ulysses, TP8 ring across the two nodes (hierarchical collective) and a CP8 repeat, all bitwise on 8 fixtures; every verify ok; tests 26 passed, suite 604 passed / 25 skipped; peak 64.4-69.0 GiB per rank | [`T13/f/`](T13/f/) |
