@@ -1,0 +1,42 @@
+........................................................................ [ 11%]
+..................................................................ssssss [ 23%]
+.....................................sssssssssssssssss..ss.............. [ 34%]
+........................................................................ [ 46%]
+........................................................................ [ 57%]
+........................................................................ [ 69%]
+..............................................................F......... [ 80%]
+........................................................................ [ 92%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+______________________ test_a_batch_row_replays_alone[1] _______________________
+
+position = 1
+
+    @pytest.mark.parametrize("position", [0, 1])
+    def test_a_batch_row_replays_alone(position):
+        toy = _Toy(_heads())
+        ours, theirs = _start("edit", 1), _start("edit", 2)
+        pair = [ours, theirs] if position == 0 else [theirs, ours]
+        loop = _loop(toy, ht.stack(pair))
+        provider = htr.ImageTrainingProvider.from_loop(
+            ht.stack(pair), loop, toy.heads, request=position
+        )
+        alone = htr.ImageTrainingProvider.from_loop(ours, _loop(toy, ours), toy.heads)
+>       assert all(s["bitwise"] for s in provider.replay(toy))
+E       assert False
+E        +  where False = all(<generator object test_a_batch_row_replays_alone.<locals>.<genexpr> at 0x7517c018da40>)
+
+tests/models/minimax_h3_image/test_h3_image_training.py:155: AssertionError
+=========================== short test summary info ============================
+SKIPPED [6] tests/models/minimax_h3_image/test_h3_image_output_gather.py:268: needs 2 GPUs
+SKIPPED [3] tests/models/minimax_h3_image/test_h3_image_parallel.py:237: needs 2 GPUs
+SKIPPED [2] tests/models/minimax_h3_image/test_h3_image_parallel.py:237: needs 3 GPUs
+SKIPPED [7] tests/models/minimax_h3_image/test_h3_image_parallel.py:237: needs 4 GPUs
+SKIPPED [1] tests/models/minimax_h3_image/test_h3_image_parallel.py:237: needs 8 GPUs
+SKIPPED [1] tests/models/minimax_h3_image/test_h3_image_parallel.py:237: needs 6 GPUs
+SKIPPED [1] tests/models/minimax_h3_image/test_h3_image_parallel.py:237: needs 5 GPUs
+SKIPPED [1] tests/models/minimax_h3_image/test_h3_image_parallel.py:237: needs 7 GPUs
+SKIPPED [1] tests/models/minimax_h3_image/test_h3_image_parallel.py:274: needs 4 GPUs
+SKIPPED [1] tests/models/minimax_h3_image/test_h3_image_parallel.py:328: needs 2 GPUs
+SKIPPED [1] tests/models/minimax_h3_image/test_h3_image_parallel.py:358: needs 4 GPUs
+1 failed, 598 passed, 25 skipped in 757.25s (0:12:37)

@@ -1,0 +1,22 @@
+...F.................                                                    [100%]
+=================================== FAILURES ===================================
+______________________ test_a_batch_row_replays_alone[1] _______________________
+
+position = 1
+
+    @pytest.mark.parametrize("position", [0, 1])
+    def test_a_batch_row_replays_alone(position):
+        toy = _Toy(_heads())
+        ours, theirs = _start("edit", 1), _start("edit", 2)
+        pair = [ours, theirs] if position == 0 else [theirs, ours]
+        loop = _loop(toy, ht.stack(pair))
+        provider = htr.ImageTrainingProvider.from_loop(
+            ht.stack(pair), loop, toy.heads, request=position
+        )
+        alone = htr.ImageTrainingProvider.from_loop(ours, _loop(toy, ours), toy.heads)
+>       assert all(s["bitwise"] for s in provider.replay(toy))
+E       assert False
+E        +  where False = all(<generator object test_a_batch_row_replays_alone.<locals>.<genexpr> at 0x7b6c32400ee0>)
+
+tests/models/minimax_h3_image/test_h3_image_training.py:155: AssertionError
+1 failed, 20 passed in 60.72s (0:01:00)
