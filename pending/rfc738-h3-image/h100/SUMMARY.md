@@ -80,6 +80,20 @@ All three fail with `TypeError: MiniMaxH3Scheduler.__init__() got an unexpected 
 - The first launch of T6 on node-a was stopped within a minute of starting, because another job of the same allocation had just started on that node and the GPU was no longer guaranteed idle. Its partial records are in `not-green-attempts/T6-aborted-on-node-a/`; it produced no result.
 - The 8 PNG files are not committed, as the README asks.
 
+## T7: schedule, velocity step and the final Phase B chain (handoff `h3-image-t7-20261124`, code `a5989aede`, 2026-11-26)
+
+T7 ran `a5989aede`, the head of #779. It contains the heads of #777 (`a9b7266b5`) and #778 (`414d97a56`), and none of the files in their diffs changes between those heads and `a5989aede`. One idle H100 of a shared node (`env.txt`: GPU 0, no other GPU busy); torch 2.13.0+cu130, Triton 3.7.1, Diffusers `875373ac`, accelerate 1.16.0 (as T6).
+
+| Task | Exit | Headline |
+|---|---|---|
+| build + `ext.txt` | 0 | `True True 3.7.1`: `_C` inside the worktree, the strict extension present |
+| a. pytest, the two new rows (`test_h3_image_pdd_schedule.py`, `test_h3_image_velocity_step.py`, `tests/ops/flow/test_h3_image_velocity_step.py`) | 0 | **66 passed, 0 skipped**, as on B200 |
+| b. pytest, the image suite at the stack head | 0 | **460 passed, 0 skipped**, as on B200 (includes `test_release_fixtures_bitwise_against_diffusers`) |
+| c. `h3_image_full_chain.py --repeat` | 0 | `all_gates_pass True`; all 4 fixtures: `gate`, `secondary_equal`, `run_to_run_equal` true, `first_drift` null; the sampler in every `denoise` stage is `H3ImageVelocityStepTritonOp`; every output and latent digest equals T6 (same environment), as on B200 |
+| d. schedule and velocity-step numbers (`data-h100.json`) | 0 | `pdd_schedule` (released grid, the shift-12 probe, timesteps, `round_trip_moved`) equal to B200 exactly; `triton_vs_reference_differing` 0 at all six steps (16,384 rows, 1,572,864 elements per step); the #471 blend form differs from the velocity form in 0.4–0.7 M elements per step, max 4.8e-7 (0 at the last step) |
+
+Velocity step per call (reported, not compared): Triton 0.27 ms on H100 (B200 0.13), the PyTorch reference 0.21 ms.
+
 ## T8 / T9 (2026-11-26)
 
 T8 ran `b685c4991` (PDD head + one step), T9 ran `69e0e42c9` (ws1_full), each on one idle H100 of a shared node (`env.txt`). On H100 the FP32 boundary rows and the three GEMM rows bind as rows: bindings 30 row / 6 interim / 3 reference (B200 22 / 14 / 3). Logs are not uploaded; the JSON and pytest files are.
