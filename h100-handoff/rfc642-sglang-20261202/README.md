@@ -1,0 +1,204 @@
+# H100 handoff: RFC #642 Task 46, SGLang rollout adapter for Qwen3.6, TP1 + TP2 (2026-12-02)
+
+## Why
+
+RFC #642 Task 46 adds RL-Kernel's adapter for SGLang's own Qwen3.5-MoE model, which serves
+`Qwen/Qwen3.6-35B-A3B`. The code is in `rl_engine/integrations/engines/rollout/sglang/`. The
+adapter:
+
+- installs itself in every SGLang TP worker through a `sglang.srt.plugins` entry point;
+- binds the families that have an RL-Kernel operator (partial RoPE, and the GDN conv/gates/
+  recurrence/state where `rl_engine.ops.linear_attn` is importable);
+- reads back which implementation ran at every numerical site of every forward;
+- refuses in `strict` mode while any family is unbound;
+- captures raw target logprobs with RL-Kernel's Triton linear-logprob, independently of SGLang's
+  sampler.
+
+So far every result comes from 2 x B200. The RFC names Hopper as the first baseline. This round runs
+**exactly the B200 set** on H100: 19 engine runs on a 4-layer slice of the pinned checkpoint, at
+TP1 and TP2, plus the unit tests. Each check compares H100 with itself (readback, refusals,
+run-to-run repeat, rank identity, batch vs single). Bits may differ from B200, and that is not a
+failure. `reference/` holds the B200 values to compare with.
+
+## Resources (please read first)
+
+The H100 side cannot get cards right now and the 2 x 4 queue is busy. This round needs **much
+less**. Please ask for the smallest allocation that covers TP2:
+
+| What | Value |
+| --- | --- |
+| GPUs | **2 H100 on one node** (the H100 nodes are NV6 between every pair, so any two work) |
+| CPUs / memory | 16 cores, 128 GB |
+| Time | **1 h 30 min** (B200: about 15 min for build + tests + 19 runs) |
+| Disk under `<WORK>` | about 30 GB: downloads 11 GB, slice 9 GB, build and Triton cache 5 GB |
+| Exclusive node | not needed; the GPUs must be idle (S0 stops with rc 96 otherwise) |
+
+The tool runs each SGLang engine in its own process group and kills only that group. Nothing
+`pkill`s, so other jobs on the node are safe.
+
+**If only one H100 is free,** run with `TPS=1` on 1 GPU (about 45 min, 10 runs). Later run `TPS=2`
+on 2 GPUs (about 1 h, 9 runs) with the same `<OUT>`. S1 and S2 are skipped when already done.
+This round needs nothing from the 2 x 4 queue and can go in any free 1-GPU or 2-GPU slot.
+
+## Trees
+
+| Tree | Commit | What |
+| --- | --- | --- |
+| `A` | `FETCH_HEAD~2` = `3a1675b4a` | the adapter (5 commits on `test-qwen36-miles` `09f2cd967`). The B200 round ran at `f9e74e5c0`; `3a1675b4a` only adds docs and the chart tool, with no runtime change |
+| `B` | `FETCH_HEAD~1` = `8b2098047` | `A` plus the GDN operators (`rl_engine/ops/linear_attn`, `rl_engine/backends/shared/triton/linear_attn`, `rl_engine/contracts/operators/gdn.py`) from `feat/rfc642-gdn-ops` `c7094a661`. This is exactly the overlay the B200 GDN rows used |
+
+`rl_engine._C` (needed by the TP2 logprob capture) is built in S2, in a throwaway export of `A`.
+It is built with `-std=c++20`: RL-Kernel builds with C++17, and torch 2.14.1 needs C++20. The
+B200 round built it the same way. The built `.so` is copied into both worktrees as an untracked,
+git-ignored file, so neither worktree changes. **No `pip install`.**
+
+## Environment
+
+- **Image:** the miles image already imported for the miles Inkling-2 round
+  (`radixark/miles:inkling-2-mini`, digest `sha256:0a106222…`). It has SGLang `99f0be56`,
+  torch `2.14.1+cu130` and the CUDA 13.0 driver requirement. Change nothing in it.
+- **SGLang under test:** `sgl-project/sglang` branch `sglang-miles`, commit
+  `297e54fd105e974cdf401e5b4d20253a22c16f90`. It is put **in front of** the image's SGLang through
+  `PYTHONPATH=<SGL>/python`, not installed. The adapter checks the SHA-256 of 15 SGLang source
+  files and accepts only this commit (`8a300d05…`). The last run checks that the image's own
+  SGLang is refused.
+- **Weights:** `Qwen/Qwen3.6-35B-A3B` at revision `345d467b117d1fd5eda9b879a5988de9ae5f47a7`,
+  shards 1, 2, 3 and 26 plus configs and tokenizer. S1 checks the index and every shard against
+  `configs/models/qwen3_6_35b_a3b.json` before slicing.
+
+## Prepare (login / CPU node with internet, outside the image)
+
+```bash
+cd <REPO>
+git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-rfc642-sglang-20261202
+git worktree add --detach <A> FETCH_HEAD~2 && git -C <A> log -1 --format='%H %s'    # 3a1675b4a…
+git worktree add --detach <B> FETCH_HEAD~1 && git -C <B> log -1 --format='%H %s'    # 8b2098047…
+git worktree add --detach <H> FETCH_HEAD                                            # this README + scripts
+git clone --filter=blob:none --no-checkout https://github.com/sgl-project/sglang.git <SGL>
+git -C <SGL> checkout 297e54fd105e974cdf401e5b4d20253a22c16f90   # a full checkout, not sparse
+bash <H>/h100-handoff/rfc642-sglang-20261202/scripts/fetch.sh <CKPT> > <OUT>/fetch.sha256
+```
+
+All of `<A> <B> <H> <SGL> <CKPT> <FIX> <OUT>` must be under `<WORK>` (mounted in the container).
+So must `<REPO>`, because the worktrees point back to it. `<FIX>` is an empty directory name for
+the slice. `mkdir -p <OUT>` first.
+
+`<SGL>` must be a full checkout. A sparse one, with only `python/sglang/srt`, makes every engine
+fail at start with `No module named 'sglang.srt.utils.device'`. The B200 dry run hit this.
+
+## Run (1 node, 2 H100; or 1 H100 with `TPS=1`)
+
+Same launch pattern as the miles round (pyxis/enroot, home not mounted). Example:
+
+```bash
+sbatch --job-name=exp --nodes=1 --ntasks=1 --gres=gpu:h100:2 --cpus-per-task=16 --mem=128G --time=01:30:00 \
+  --output=<OUT>/job.log --wrap "srun --container-image=<MILES_IMAGE_SQSH> --container-mounts=<WORK>:<WORK> \
+  --no-container-mount-home --container-writable --container-workdir=/root \
+  bash -c 'export HOME=/root A=<A> B=<B> SGL=<SGL> FIX=<FIX> CKPT=<CKPT> OUT=<OUT> TPS=\"1 2\" TMPDIR=<OUT>/tmpwork/tmp; mkdir -p \$TMPDIR; \
+  bash <H>/h100-handoff/rfc642-sglang-20261202/scripts/run_h100.sh'"
+```
+
+Use your own partition and account lines. Unset any inherited `SLURM_CPUS_*` in the launching shell,
+as in the miles round. `TMPDIR` must be short: vLLM/SGLang IPC socket paths fail on long `TMPDIR`s.
+If `<OUT>` is long, use a node-local short path for `TMPDIR` instead.
+
+`run_h100.sh` runs these stages:
+
+- **S0:** environment, `nvidia-smi`, `topo -m`, and both worktree heads and `git status`. It stops
+  with rc 96 if a visible GPU already uses more than 1 GiB. On a network filesystem, the first
+  `git status` of a fresh worktree can take a few minutes.
+- **S1:** the slice (only if `<FIX>/fixture.json` is missing).
+- **S2:** the `_C` build, `_C` import check, unit tests in `A` and in `B`.
+- **S3:** the engine runs, then `scripts/summarize.py` writes the path-free `S3/summary.json`.
+
+Then run the redaction:
+
+```bash
+A=<A> B=<B> SGL=<SGL> FIX=<FIX> CKPT=<CKPT> OUT=<OUT> \
+  bash <H>/h100-handoff/rfc642-sglang-20261202/scripts/redact.sh <OUT>/job.log <RES>/results/T46
+```
+
+Read `<RES>/results/redaction-leftovers.txt`, fix every hit by hand, and do not commit that file.
+Then run the coordinator's scanner over the results commit.
+
+## Rules (unchanged)
+
+- Detached worktrees. `git status --porcelain --untracked-files=no` of `A` and `B` must be empty
+  before and after (S0 records both).
+- Change no file, test or bound. Install nothing. Pass only the arguments written here.
+- Report failures as they are, with logs, in `<OUT>/not-green-attempts/` (copied by `redact.sh`).
+  A rerun gets a new `<OUT>`.
+- Push only the results branch. No PR, no comment.
+- Redact cluster, job, node, user, environment name, paths, IPs, PCI ids, GPU UUIDs, UID/GID and
+  email. `git add -f` the logs. `git commit -s`, no AI lines.
+
+## Expected
+
+**S0.** Torch `2.14.1+cu130`, 2 (or 1) x H100, `A` = `3a1675b4a…`, `B` = `8b2098047…`,
+`SGL` = `297e54fd…`. Both status lines empty, before and after.
+
+**S1.** `fixture.json` must equal `reference/b200-fixture.json`:
+
+- `tensors` 405;
+- `tensor_names_sha256` `92509ac7…`;
+- `model_safetensors_sha256` `c407f1df…`.
+
+The slice copies tensor bytes, so the hashes must be identical. If not, stop and report.
+
+**S2.**
+
+- `build rc=0` and `_C available True`.
+- `tests-A.txt`: 39 passed, 3 skipped. The skips are the GDN GPU tests, because `A` has no GDN
+  operators.
+- `tests-B.txt`: 42 passed.
+- B200 got the same counts. Any failure is a finding; keep the log.
+
+A dry run of this exact runbook on 2 x B200 (fresh worktrees and slice, `_C` build, tests, 19
+runs, `redact.sh`) reproduced every `checks` value of `reference/b200-summary.json`.
+
+**S3.** 19 runs (10 with `TPS=1`, 9 with `TPS=2`). Compare `S3/summary.json` with
+`reference/b200-summary.json`. `reference/b200-runs.md` and `reference/b200-coverage.md` are the
+same B200 runs as tables, and `reference/b200-coverage.png` is the chart.
+
+These must hold on H100. Otherwise it is a failure; keep the logs:
+
+- every run has `checks.pass` = `true`, and no run is listed in `S3/missing.txt`;
+- the non-refused runs have:
+  - readback clean on every rank;
+  - 49 forwards;
+  - 59 sites for observe and 61 for partial;
+  - the same `implementations` counts as B200 (e.g. `tp1-partial-gdn`: GDN operator 3, RoPE
+    operator 1, `native: FusedMoE…` 4);
+- `batch_repeat` is 64/64 bitwise in every run (H100 is deterministic run to run);
+- at TP2, `capture_identical_across_ranks` is `true`;
+- the strict runs refuse:
+  - `tp*-strict` names `gdn_recurrence (Task 23, 24…`;
+  - `tp*-strict-gdn` no longer lists the GDN families but names `projection (Task 12…`;
+- `tp1-observe-image-sglang` is refused with `source digest 17e5b35b… is not a validated
+  revision`.
+
+Report these as they come. They are measurements, not pass/fail:
+
+| Value | B200 |
+| --- | --- |
+| RoPE shadow vs SGLang's fused QK-norm/RoPE/gate kernel, bitwise q / k / gate out of 49 calls | TP1 42 / 47 / 49, GDN TP1 39 / 46 / 49, TP2 47 / 49 / 49, GDN TP2 45 / 49 / 49; differences at most 1 BF16 ulp |
+| Captured logprob vs SGLang sampler, bitwise out of 144 | 0, max abs diff about 0.03 (SGLang's sampler uses BF16 logits) |
+| `batch_vs_single` (request 0 alone vs in the batch of 4, bitwise rows out of 16) | native TP1 16 (all observe/partial variants), native TP2 0, GDN TP1 4 with different tokens, GDN TP2 0 |
+
+The GDN TP1 row is the open finding from B200. A per-request trace put the batch dependence in
+the `b` input of the GDN. `b` comes from SGLang's native `in_proj_ba` BF16 GEMM, which is not
+batch-invariant between M=1 and M=4. SGLang's own GDN rounds beta to BF16, which hides this;
+the FP32-beta profile shows it. Whether H100's GEMM shows the same, more or less is the result we
+want from this row.
+
+## Return
+
+Branch `handoff/h100-rfc642-sglang-results-20261202` on the fork, redacted as above, with
+everything under `results/T46/`:
+
+- `S0/` (`env.txt`, `status-after-*.txt`);
+- `S1/` (`fixture.json`, `slice.log`);
+- `S2/` (`build.tail.log`, `so.sha256`, `c_check.txt`, `tests-A.txt`, `tests-B.txt`);
+- `S3/summary.json`, plus `S3/missing.txt` if it exists;
+- `job.log`, plus `fetch.sha256` (copy it in by hand);
+- `not-green-attempts/` if any.
