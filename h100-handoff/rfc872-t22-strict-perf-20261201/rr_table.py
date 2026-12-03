@@ -51,6 +51,7 @@ RATIO_PAIRS = (
     ("async: after / native fused", "YA-", "YN-"),
     ("async: before / native fused", "YB-", "YN-"),
     ("sync repeat: after / before", "SA2-", "SB2-"),
+    ("async repeat: after / before", "YA2-", "YB2-"),
 )
 
 

@@ -47,6 +47,7 @@ defaults (batch 32 x 4 samples, vLLM TP4, Megatron TP4). One arm and a fresh Ray
 | D | YA after, YB before, YN native fused: async, 10 steps, `--max-offpolicyness 1` | main async table (reverse order) | 54 |
 | C | PA after, PB before: sync, 4 steps, `--profile-steps 3` | the det all-reduce range before/after in one allocation | 70 |
 | E (optional) | SA2, SB2: repeats | run-to-run spread of the strict A/B | 40 |
+| R (round 2) | YB2 before, YA2 after: async repeats, before first | run-to-run spread of the async A/B (round 1's YA had one 30 s AReaL callback timeout) | 40 |
 
 - Builds at the start: two `_C` builds, 1-2 min each with `ninja` on PATH, about 15 min each without.
 - **0 + B + D + C: about 3.6 h with the builds. With E: about 4.3 h.** Ask for one 2 x 4 H100
@@ -146,3 +147,22 @@ stale Ray clusters; worker import time; `/tmp` cleared between jobs). In additio
 - The before tree must be at `75d229a58` exactly; `rr_build.sh` refuses anything else.
 - If the two-shot test hangs (it spawns 2 and 4 processes on node-a), cancel only the `rr_gpu_checks`
   step, keep its log and report; do not start the queue.
+
+## Round 2: async repeat (tier R, 2026-12-04)
+
+Round 1 (results `0fa6d97de`) was complete; its only open number is the async row, which has one
+run per arm and one 30 s `rollout_complete` callback timeout in YA. Round 2 repeats the async strict
+pair, before first (round 1 ran after first). About 50 min of one 2 x 4 H100 allocation, this
+account only.
+
+1. Step 0 as above. The round-1 `$RR_OUT` and trees may be reused if they are still there (the queue
+   skips runs already `TRUSTED`); otherwise clone both trees again as in step 0.1.
+2. `bash rr_build.sh <JOB>`: `build-check.txt` must end with `BUILD OK` and show the same flags as
+   round 1 (after: `task22_python True task22_c_ext True`; before: `False False`). Tier 0 is not
+   repeated.
+3. `bash rr_queue.sh <JOB> R`. Same rules and the same `TRUSTED` gate as round 1.
+4. Return on the same results branch, in a new folder
+   `h100-handoff/rfc872-t22-strict-perf-20261201-results-r2/`: `SUMMARY.md` (allocation, build check,
+   the output of `python3 rr_table.py "$RR_OUT/runs"` for all runs in `$RR_OUT`, unchanged,
+   deviations), `build/`, `rr.log`, and `runs/YB2-*/`, `runs/YA2-*/` with the file set of step 3.
+   Redact as in step 3. Leave round 1's folder unchanged.
