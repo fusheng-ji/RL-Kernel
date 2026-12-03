@@ -688,6 +688,10 @@ async def _vllm(args: argparse.Namespace) -> int:
             "rlk_e2e_install",
             kwargs={"bundles": str(args.bundles), "profile_comm": world > 1},
         )
+        # H100 T14b diagnostic: per-module digests of the text encoder (read-only hooks)
+        diag = os.environ.get("RLK_DIAG_ENCODER") == "1"
+        if diag:
+            await vt._rpc(engine, "rlk_diag_encoder_install")
         for k, (name, arm, rep) in enumerate(plan):
             inject = arm in e2e.R_ARMS
             if inject:
@@ -707,6 +711,12 @@ async def _vllm(args: argparse.Namespace) -> int:
             print(label, round(time.perf_counter() - t0, 1), "s", flush=True)
         ranks = await vt._rpc(engine, "rlk_h3_image_report")
         timing_ranks = await vt._rpc(engine, "rlk_e2e_report")
+        if diag:
+            out.mkdir(parents=True, exist_ok=True)
+            _write(
+                out / f"diag-encoder-{args.mode}.json",
+                {"ranks": await vt._rpc(engine, "rlk_diag_encoder_report")},
+            )
         tensors_path = out / f"tensors-{args.mode}.pt"
         out.mkdir(parents=True, exist_ok=True)
         await vt._rpc(engine, "rlk_h3_image_save", args=(str(tensors_path),))

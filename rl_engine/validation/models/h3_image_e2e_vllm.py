@@ -240,5 +240,26 @@ class H3ImageE2EOmniWorkerExtension(H3ImageOmniWorkerExtension):
         _, rank, world = _world()
         return {"rank": rank, "world": world, "requests": list(state.requests)}
 
+    _rlk_diag: Any = None
+
+    @_all_ranks
+    def rlk_diag_encoder_install(self, calls: int = 4) -> dict:
+        """H100 T14b diagnostic: read-only hooks on the text encoder (``h3_image_encoder_diag``)."""
+
+        from rl_engine.validation.models import h3_image_encoder_diag as ed
+
+        if self._rlk_diag is not None:
+            raise RuntimeError("rlk_diag_encoder_install already ran on this worker")
+        self._rlk_diag = ed.EncoderDiag(self._rlk_pipeline(), calls=calls)
+        _, rank, world = _world()
+        return {"rank": rank, "world": world, "layers": self._rlk_diag.layer_count}
+
+    @_all_ranks
+    def rlk_diag_encoder_report(self) -> dict:
+        if self._rlk_diag is None:
+            raise RuntimeError("rlk_diag_encoder_install first")
+        _, rank, world = _world()
+        return {"rank": rank, "world": world, **self._rlk_diag.report()}
+
 
 __all__ = ["E2EOmniState", "H3ImageE2EOmniWorkerExtension", "install_e2e"]
