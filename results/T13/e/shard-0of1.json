@@ -1,0 +1,3962 @@
+{
+ "contract_id": "h3-image-ablation-overlay-v1",
+ "environment": {
+  "compute_capability": [
+   9,
+   0
+  ],
+  "cuda": "13.0",
+  "diffusers": "0.42.0.dev0",
+  "extension_in_checkout": true,
+  "gpu": "NVIDIA H100",
+  "python": "3.12.15",
+  "torch": "2.13.0+cu130",
+  "triton": "3.7.1"
+ },
+ "fixtures": {
+  "t2i_upscaled": {
+   "arms": {
+    "A1:bump_target_h": {
+     "ablation": {
+      "arm": "bump_target_h",
+      "expected_first_drift": "first affected attention layer",
+      "factor": "Position / RoPE",
+      "kind": "run",
+      "label": "ablation(A1:bump_target_h)",
+      "probe_arm": "h coordinate of the first target row + 1",
+      "row": "A1",
+      "strict_arm": "sealed position grid",
+      "taxonomy": "h3"
+     },
+     "artifact_sha256": "a62d8453465d35e57071b85f3b387420b6ca528581fbf1c402777e741c41e655",
+     "case_id": "ablation",
+     "changed": [
+      "packed_layout.position_ids",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 15.682842678493923,
+       "psnr_db": 17.711637110012497
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 3.9034740328788757,
+       "rel_l2": 0.30833818615193126
+      }
+     },
+     "first_drift": {
+      "checkpoint": "packed_layout.position_ids",
+      "kind": null,
+      "max_abs": 1.0,
+      "stage": "packed_layout",
+      "step": null
+     },
+     "label": "ablation(A1:bump_target_h)",
+     "node_first_drift": {
+      "batch_row": 0,
+      "differing_rows": 1,
+      "differing_values": 1239,
+      "index": 15,
+      "max_abs": 6.828125,
+      "node": "block.0.rope_q",
+      "rel_l2": 0.0033089198512983443,
+      "row": 313,
+      "row_group": "target",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.026096521908264936,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 1.0244451463222504,
+       "latent": 0.0012215018677149156,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.033270180225372314,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.21678470481132317,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.7505173683166504,
+       "latent": 0.025679586051147747,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.32568418979644775,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.2536552052071103,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.470698714256287,
+       "latent": 0.07766507227988514,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.7545461654663086,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.26636665216609184,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.41773447394371,
+       "latent": 0.18085112628846212,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.5103731453418732,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.29377848509173093,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.107353210449219,
+       "latent": 0.2873042543337837,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.882156193256378,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.32056078367568386,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.402064085006714,
+       "latent": 0.3083381861519341,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.9034740328788757,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "A2:native_qk_norm": {
+     "ablation": {
+      "arm": "native_qk_norm",
+      "expected_first_drift": "Q/K norm or QK",
+      "factor": "Q/K preprocessing",
+      "kind": "run",
+      "label": "ablation(A2:native_qk_norm)",
+      "probe_arm": "q_norm and k_norm on provider arithmetic",
+      "row": "A2",
+      "strict_arm": "strict Q/K RMSNorm rows",
+      "taxonomy": "h3"
+     },
+     "artifact_sha256": "8471309835dd767a4f4499862e77904f7399bccb23d63efbeba5734dc82f1e6c",
+     "case_id": "ablation",
+     "changed": [],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "mean_abs": 0.0,
+       "psnr_db": Infinity
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": null,
+     "label": "ablation(A2:native_qk_norm)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "A6:native_attention": {
+     "ablation": {
+      "arm": "native_attention",
+      "expected_first_drift": "changed boundary",
+      "factor": "Precision / rounding policy",
+      "kind": "run",
+      "label": "ablation(A6:native_attention)",
+      "probe_arm": "attention on the provider kernel",
+      "row": "A6",
+      "strict_arm": "strict FP32 modules, accumulators and cast points",
+      "taxonomy": "h3"
+     },
+     "artifact_sha256": "c04b09e109f73307734c8cb4fcf87d517443df282f61059f7d52b262020ac0d6",
+     "case_id": "ablation",
+     "changed": [
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 10.434371524386936,
+       "psnr_db": 21.03441976331391
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 3.60908842086792,
+       "rel_l2": 0.221482809452632
+      }
+     },
+     "first_drift": {
+      "checkpoint": "step.0.velocity",
+      "kind": "velocity",
+      "max_abs": 0.2272525429725647,
+      "row": {
+       "image_row": 0,
+       "modality_tag": 0,
+       "packed_row": 313,
+       "reference_index": -1,
+       "source_kind": "target"
+      },
+      "stage": "denoise",
+      "step": 0
+     },
+     "label": "ablation(A6:native_attention)",
+     "node_first_drift": {
+      "batch_row": 0,
+      "differing_rows": 4383,
+      "differing_values": 3470896,
+      "index": 17,
+      "max_abs": 0.125,
+      "node": "block.0.attention",
+      "rel_l2": 0.0011107448240136881,
+      "row": 0,
+      "row_group": "text",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.01582280762312215,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 0.2272525429725647,
+       "latent": 0.0007406193899601067,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.007380306720733643,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0861674789811298,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 2.5613552927970886,
+       "latent": 0.010197406192581629,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.2035973072052002,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.17815258932203223,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.035851240158081,
+       "latent": 0.04367217766876894,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.6862683892250061,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.2089518494095377,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.044697865843773,
+       "latent": 0.11987603698437192,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.5184770822525024,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.2301953253268622,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.3198463916778564,
+       "latent": 0.20431499294744876,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.782236099243164,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.24374524118599536,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.946688860654831,
+       "latent": 0.22148280945263368,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.60908842086792,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 7.1,
+     "strict_guards_refusing": {}
+    },
+    "A6:native_ffn_down": {
+     "ablation": {
+      "arm": "native_ffn_down",
+      "expected_first_drift": "changed boundary",
+      "factor": "Precision / rounding policy",
+      "kind": "run",
+      "label": "ablation(A6:native_ffn_down)",
+      "probe_arm": "ffn_down on the provider GEMM",
+      "row": "A6",
+      "strict_arm": "strict FP32 modules, accumulators and cast points",
+      "taxonomy": "h3"
+     },
+     "artifact_sha256": "691fe40ce48338713ab7a9e688d8902fa8120ff421fee1c9e512a7bc555b53a4",
+     "case_id": "ablation",
+     "changed": [],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "mean_abs": 0.0,
+       "psnr_db": Infinity
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": null,
+     "label": "ablation(A6:native_ffn_down)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.0,
+     "strict_guards_refusing": {}
+    },
+    "I15:none": {
+     "ablation": {
+      "arm": "none",
+      "expected_first_drift": "transformer input",
+      "factor": "VAE latent normalization",
+      "kind": "run",
+      "label": "ablation(I15:none)",
+      "probe_arm": "no latent normalization",
+      "row": "I15",
+      "strict_arm": "per-channel mean/std",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "d00dafaac498cf77641609aebdb025cba7e04c3beeebb0fdf30029f524de8a53",
+     "case_id": "ablation",
+     "changed": [
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 247.0,
+       "mean_abs": 25.485061645507812,
+       "psnr_db": 17.342202296377266
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": {
+      "checkpoint": "decode.canvas_uint8",
+      "kind": null,
+      "max_abs": 255.0,
+      "stage": "decode",
+      "step": null
+     },
+     "label": "ablation(I15:none)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "I15:scalar": {
+     "ablation": {
+      "arm": "scalar",
+      "expected_first_drift": "transformer input",
+      "factor": "VAE latent normalization",
+      "kind": "run",
+      "label": "ablation(I15:scalar)",
+      "probe_arm": "one scale for all channels (mean std), no shift",
+      "row": "I15",
+      "strict_arm": "per-channel mean/std",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "74960793ad717f277037edc988bf5a527cfe96e2828555f99c3248a46650cf4a",
+     "case_id": "ablation",
+     "changed": [
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 27.71642091539171,
+       "psnr_db": 16.844198726931367
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": {
+      "checkpoint": "decode.canvas_uint8",
+      "kind": null,
+      "max_abs": 255.0,
+      "stage": "decode",
+      "step": null
+     },
+     "label": "ablation(I15:scalar)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "I16:overlap_half": {
+     "ablation": {
+      "arm": "overlap_half",
+      "expected_first_drift": "VAE latent or decoded image",
+      "factor": "VAE tiling",
+      "kind": "run",
+      "label": "ablation(I16:overlap_half)",
+      "probe_arm": "tile overlap halved",
+      "row": "I16",
+      "strict_arm": "default tile size/overlap and blend",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "6492a8e105d8a0986c48f9fb9084463d0240f6b9e4c2fa1b59b94b3723e26bda",
+     "case_id": "ablation",
+     "changed": [
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 133.0,
+       "mean_abs": 2.151127709282769,
+       "psnr_db": 36.631483499420966
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": {
+      "checkpoint": "decode.canvas_uint8",
+      "kind": null,
+      "max_abs": 202.0,
+      "stage": "decode",
+      "step": null
+     },
+     "label": "ablation(I16:overlap_half)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.0,
+     "strict_guards_refusing": {}
+    },
+    "I16:untiled": {
+     "ablation": {
+      "arm": "untiled",
+      "expected_first_drift": "VAE latent or decoded image",
+      "factor": "VAE tiling",
+      "kind": "run",
+      "label": "ablation(I16:untiled)",
+      "probe_arm": "VAE encode and decode untiled",
+      "row": "I16",
+      "strict_arm": "default tile size/overlap and blend",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "1165bfbee748d87a0b3b00ecfc020ce6a9a36fb59e917d211d79d6a0deac1837",
+     "case_id": "ablation",
+     "changed": [
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 253.0,
+       "mean_abs": 21.857396443684895,
+       "psnr_db": 18.160460218031194
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": {
+      "checkpoint": "decode.canvas_uint8",
+      "kind": null,
+      "max_abs": 255.0,
+      "stage": "decode",
+      "step": null
+     },
+     "label": "ablation(I16:untiled)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 41.6,
+     "strict_guards_refusing": {}
+    },
+    "I17:minus1_1": {
+     "ablation": {
+      "arm": "minus1_1",
+      "expected_first_drift": "VAE encode",
+      "factor": "Pixel normalization",
+      "kind": "run",
+      "label": "ablation(I17:minus1_1)",
+      "probe_arm": "pixels mapped to [-1, 1] at encode, back from [-1, 1] at decode",
+      "row": "I17",
+      "strict_arm": "ImageNet mean/std",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "b0e1c71ea3f834091ddf4f84ab201d5f324e7b39b674ad12170982cf43cd6d3b",
+     "case_id": "ablation",
+     "changed": [
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 97.0,
+       "mean_abs": 31.125152164035374,
+       "psnr_db": 16.85911595027544
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": {
+      "checkpoint": "decode.canvas_uint8",
+      "kind": null,
+      "max_abs": 95.0,
+      "stage": "decode",
+      "step": null
+     },
+     "label": "ablation(I17:minus1_1)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.3,
+     "strict_guards_refusing": {}
+    },
+    "I18:resize_float": {
+     "ablation": {
+      "arm": "resize_float",
+      "expected_first_drift": "decoded bytes",
+      "factor": "Output conversion",
+      "kind": "run",
+      "label": "ablation(I18:resize_float)",
+      "probe_arm": "resize the FP32 image (bicubic, antialias), then truncate",
+      "row": "I18",
+      "strict_arm": "clamp, truncate to uint8, then resize",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "9280c0c664a05b3feef986e447ccd72f7ebf7c10c3edb6cf46b61659a22b2bd3",
+     "case_id": "ablation",
+     "changed": [
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 20.0,
+       "mean_abs": 1.1164266798231337,
+       "psnr_db": 43.30453223459054
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": {
+      "checkpoint": "resize.output_uint8",
+      "kind": null,
+      "max_abs": 20.0,
+      "stage": "resize",
+      "step": null
+     },
+     "label": "ablation(I18:resize_float)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.3,
+     "strict_guards_refusing": {}
+    },
+    "I18:round": {
+     "ablation": {
+      "arm": "round",
+      "expected_first_drift": "decoded bytes",
+      "factor": "Output conversion",
+      "kind": "run",
+      "label": "ablation(I18:round)",
+      "probe_arm": "round instead of truncate",
+      "row": "I18",
+      "strict_arm": "clamp, truncate to uint8, then resize",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "c542b2127a2281036fe4b6108c50ff700be81d5ad279b86e23832be467ac85a1",
+     "case_id": "ablation",
+     "changed": [
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 2.0,
+       "mean_abs": 0.49228541056315106,
+       "psnr_db": 51.10447599012013
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": {
+      "checkpoint": "decode.canvas_uint8",
+      "kind": null,
+      "max_abs": 1.0,
+      "stage": "decode",
+      "step": null
+     },
+     "label": "ablation(I18:round)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "I19:truncate64": {
+     "ablation": {
+      "arm": "truncate64",
+      "expected_first_drift": "layer-50 hidden state",
+      "factor": "Text presentation",
+      "kind": "run",
+      "label": "ablation(I19:truncate64)",
+      "probe_arm": "prompt truncated to 64 tokens",
+      "row": "I19",
+      "strict_arm": "labels, vision blocks and prompt order",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "c914bea2bee4881cd06fdea2ddfdccb91642d4e4f971b230989c2671c9543b80",
+     "case_id": "ablation",
+     "changed": [
+      "text.token_ids",
+      "text.token_tags",
+      "text.prompt_embeds",
+      "packed_layout.position_ids",
+      "packed_layout.token_tags",
+      "packed_layout.image_indices",
+      "packed_layout.text_indices",
+      "step.0.timestep_table",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.timestep_table",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.timestep_table",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.timestep_table",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.timestep_table",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.timestep_table",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 37.65626780192057,
+       "psnr_db": 13.163409596731661
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 4.929746389389038,
+       "rel_l2": 0.6598560586418948
+      }
+     },
+     "first_drift": {
+      "checkpoint": "text.token_ids",
+      "kind": null,
+      "shape": {
+       "probe": [
+        64
+       ],
+       "strict": [
+        313
+       ]
+      },
+      "stage": "text_conditions",
+      "step": null
+     },
+     "label": "ablation(I19:truncate64)",
+     "node_first_drift": {
+      "index": 3,
+      "node": "context_embedder",
+      "reason": "torch.bfloat16[1, 313, 5376] vs torch.bfloat16[1, 64, 5376]",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.3455304165794113,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.1042667627334595,
+       "latent": 0.01617326836778973,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.10081508755683899,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.48943381285715765,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.81986577808857,
+       "latent": 0.0685404742292121,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.4794081449508667,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.5118887471492183,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.068828918039799,
+       "latent": 0.18290042396641565,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.1112890839576721,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.5402548095429095,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.144059956073761,
+       "latent": 0.4037182630189171,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.150971293449402,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.58605902425214,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.678211212158203,
+       "latent": 0.6192877192603442,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.727394938468933,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.642423463295388,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.437867522239685,
+       "latent": 0.6598560586418954,
+       "latent_bitwise": false,
+       "latent_max_abs": 4.929746389389038,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 38.5,
+     "strict_guards_refusing": {}
+    },
+    "I1:next": {
+     "ablation": {
+      "arm": "next",
+      "expected_first_drift": "PDD output projection",
+      "factor": "PDD head index",
+      "kind": "run",
+      "label": "ablation(I1:next)",
+      "probe_arm": "step i runs head min(i + 1, 5)",
+      "row": "I1",
+      "strict_arm": "head i for loop step i",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "7625bfe1d7ba7a9f82c8cec89d47c162ad6c8c45164149b382eb97c303d883e0",
+     "case_id": "ablation",
+     "changed": [
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 12.884305318196615,
+       "psnr_db": 19.588624542561206
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 4.090735137462616,
+       "rel_l2": 0.25815647028388244
+      }
+     },
+     "first_drift": {
+      "checkpoint": "step.0.velocity",
+      "kind": "velocity",
+      "max_abs": 0.2934988737106323,
+      "row": {
+       "image_row": 0,
+       "modality_tag": 0,
+       "packed_row": 313,
+       "reference_index": -1,
+       "source_kind": "target"
+      },
+      "stage": "denoise",
+      "step": 0
+     },
+     "label": "ablation(I1:next)",
+     "node_first_drift": {
+      "batch_row": 0,
+      "differing_rows": 4383,
+      "differing_values": 420768,
+      "index": 76,
+      "max_abs": 0.6121242046356201,
+      "node": "pdd_proj_out",
+      "rel_l2": 0.03340472077890548,
+      "row": 0,
+      "row_group": "text",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.05566511492366111,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 0.2934988737106323,
+       "latent": 0.002605521186878879,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.009531795978546143,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.12926615466118987,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.0291707515716553,
+       "latent": 0.01570396917254573,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.2401740550994873,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.2153103532212867,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.051621317863464,
+       "latent": 0.058662160581110165,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.6068227589130402,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.23282188330871917,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.925830364227295,
+       "latent": 0.14712611458281996,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.6722376942634583,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.256003388527326,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.811574101448059,
+       "latent": 0.24001273163368197,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.1193910241127014,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.2752266602859779,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.271960139274597,
+       "latent": 0.25815647028388616,
+       "latent_bitwise": false,
+       "latent_max_abs": 4.090735137462616,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {
+      "trajectory_recorder": "ValueError: step 0 must run PDD head 0, got 1"
+     }
+    },
+    "I1:previous": {
+     "ablation": {
+      "arm": "previous",
+      "expected_first_drift": "PDD output projection",
+      "factor": "PDD head index",
+      "kind": "run",
+      "label": "ablation(I1:previous)",
+      "probe_arm": "step i runs head max(i - 1, 0)",
+      "row": "I1",
+      "strict_arm": "head i for loop step i",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "8500e86b8bfe09ad6b23854c4f314deb9b453b93c742553790db06822fe2fa76",
+     "case_id": "ablation",
+     "changed": [
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 227.0,
+       "mean_abs": 4.605656517876519,
+       "psnr_db": 28.30704566856847
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 3.6945964097976685,
+       "rel_l2": 0.09721255860344555
+      }
+     },
+     "first_drift": {
+      "checkpoint": "step.1.velocity",
+      "kind": "velocity",
+      "max_abs": 0.21999740600585938,
+      "row": {
+       "image_row": 0,
+       "modality_tag": 0,
+       "packed_row": 313,
+       "reference_index": -1,
+       "source_kind": "target"
+      },
+      "stage": "denoise",
+      "step": 1
+     },
+     "label": "ablation(I1:previous)",
+     "node_first_drift": {
+      "batch_row": 0,
+      "differing_rows": 4383,
+      "differing_values": 420766,
+      "index": 76,
+      "max_abs": 0.5008416175842285,
+      "node": "pdd_proj_out",
+      "rel_l2": 0.02358273147142742,
+      "row": 0,
+      "row_group": "text",
+      "step": 1
+     },
+     "pdd_heads_run": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.03852590858695007,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 0.21999740600585938,
+       "latent": 0.004491712190331778,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.017594337463378906,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.08317595698812237,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.845407485961914,
+       "latent": 0.02067047532969322,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.6683100461959839,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0940368835263273,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.8228930234909058,
+       "latent": 0.05140017719155059,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.498742163181305,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.10642518769033424,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.304308176040649,
+       "latent": 0.08787492193910477,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.7933276295661926,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.12792134664059146,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.9569846391677856,
+       "latent": 0.09721255860344802,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.6945964097976685,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {
+      "trajectory_recorder": "ValueError: step 1 must run PDD head 1, got 0"
+     }
+    },
+    "I1:shared": {
+     "ablation": {
+      "arm": "shared",
+      "expected_first_drift": "PDD output projection",
+      "factor": "PDD head index",
+      "kind": "run",
+      "label": "ablation(I1:shared)",
+      "probe_arm": "every step runs head 0",
+      "row": "I1",
+      "strict_arm": "head i for loop step i",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "8dd9d3cb79e530135fc36cd818a3dc9a15a0d251663786c26d861dcfdd1fd922",
+     "case_id": "ablation",
+     "changed": [
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 232.0,
+       "mean_abs": 6.163025326199001,
+       "psnr_db": 27.102860914182664
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 3.847082257270813,
+       "rel_l2": 0.1512630865479115
+      }
+     },
+     "first_drift": {
+      "checkpoint": "step.1.velocity",
+      "kind": "velocity",
+      "max_abs": 0.21999740600585938,
+      "row": {
+       "image_row": 0,
+       "modality_tag": 0,
+       "packed_row": 313,
+       "reference_index": -1,
+       "source_kind": "target"
+      },
+      "stage": "denoise",
+      "step": 1
+     },
+     "label": "ablation(I1:shared)",
+     "node_first_drift": {
+      "batch_row": 0,
+      "differing_rows": 4383,
+      "differing_values": 420766,
+      "index": 76,
+      "max_abs": 0.5008416175842285,
+      "node": "pdd_proj_out",
+      "rel_l2": 0.02358273147142742,
+      "row": 0,
+      "row_group": "text",
+      "step": 1
+     },
+     "pdd_heads_run": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.03852590858695007,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 0.21999740600585938,
+       "latent": 0.004491712190331778,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.017594337463378906,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.09991360694774576,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.826442718505859,
+       "latent": 0.02573532243072098,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.6657014489173889,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.1225543740860495,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.007432579994202,
+       "latent": 0.07082076786982813,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.536220371723175,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.15517452391048075,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.495226621627808,
+       "latent": 0.12892720257915763,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.8882274627685547,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.20576890252150948,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.1328364610672,
+       "latent": 0.15126308654790707,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.847082257270813,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {
+      "trajectory_recorder": "ValueError: step 1 must run PDD head 1, got 0"
+     }
+    },
+    "I20:flip_text_row": {
+     "ablation": {
+      "arm": "flip_text_row",
+      "expected_first_drift": "first AdaLN gather",
+      "factor": "Modality tag",
+      "kind": "run",
+      "label": "ablation(I20:flip_text_row)",
+      "probe_arm": "first text row tagged image",
+      "row": "I20",
+      "strict_arm": "image=0 and text=1",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "49b7e0253155bdea2c96ccf2ec91f344f5a703e4cf55a8c1beeaa4dbc2b95767",
+     "case_id": "ablation",
+     "changed": [
+      "packed_layout.token_tags",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 18.212220933702255,
+       "psnr_db": 17.871248460423715
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 4.853426098823547,
+       "rel_l2": 0.33948461304413197
+      }
+     },
+     "first_drift": {
+      "checkpoint": "packed_layout.token_tags",
+      "kind": null,
+      "max_abs": 1.0,
+      "stage": "packed_layout",
+      "step": null
+     },
+     "label": "ablation(I20:flip_text_row)",
+     "node_first_drift": {
+      "batch_row": 0,
+      "differing_rows": 1,
+      "differing_values": 5367,
+      "index": 9,
+      "max_abs": 6.6875,
+      "node": "block.0.norm1",
+      "rel_l2": 0.015104197462398416,
+      "row": 0,
+      "row_group": "text",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.11318340334155215,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 1.2460872828960419,
+       "latent": 0.005297784082087594,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.04046833515167236,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.20875390563184548,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 2.596626579761505,
+       "latent": 0.025991762187337918,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.21317338943481445,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.27602331593465457,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.032981872558594,
+       "latent": 0.08087229648414501,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.7613831758499146,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.301330506793522,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.858974456787109,
+       "latent": 0.19557946098855356,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.0341052412986755,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.33108391788451297,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.7382590770721436,
+       "latent": 0.31568642889968457,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.7599730491638184,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.3573900494728348,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.730051040649414,
+       "latent": 0.3394846130441296,
+       "latent_bitwise": false,
+       "latent_max_abs": 4.853426098823547,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.3,
+     "strict_guards_refusing": {
+      "token_tags_from_ids": "ValueError: text row 0 carries tag 0, its token id gives 1"
+     }
+    },
+    "I21:next_index": {
+     "ablation": {
+      "arm": "next_index",
+      "expected_first_drift": "AdaLN modulation",
+      "factor": "Per-row timestep table",
+      "kind": "run",
+      "label": "ablation(I21:next_index)",
+      "probe_arm": "step i reads the timestep table of step min(i + 1, 5)",
+      "row": "I21",
+      "strict_arm": "target schedule, refs at 0.999",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "4ff204d152448b19f452def3ba50b373a8404a9440f0e3ca8fe4ef36f6063e1d",
+     "case_id": "ablation",
+     "changed": [
+      "step.0.timestep_table",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.timestep_table",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.timestep_table",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.timestep_table",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.timestep_table",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 69.14053599039714,
+       "psnr_db": 9.377193661972239
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 4.441592216491699,
+       "rel_l2": 0.8949799279345662
+      }
+     },
+     "first_drift": {
+      "checkpoint": "step.0.timestep_table",
+      "kind": "timestep_table",
+      "max_abs": 0.03247630596160889,
+      "stage": "denoise",
+      "step": 0
+     },
+     "label": "ablation(I21:next_index)",
+     "node_first_drift": {
+      "differing_values": 196,
+      "index": 0,
+      "max_abs": 0.03247059881687164,
+      "node": "time_proj",
+      "rel_l2": 0.007840453854436632,
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.6205262800166296,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.0800937712192535,
+       "latent": 0.029045020432158408,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.1325063705444336,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.6896511406703719,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.247767627239227,
+       "latent": 0.1049479477086031,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.49998339265584946,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.7177746814097863,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.8665770292282104,
+       "latent": 0.2689955232954088,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.1401234865188599,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.7493564947751787,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.094747304916382,
+       "latent": 0.5761037466475436,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.1474831104278564,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.7758754876002685,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.3045125007629395,
+       "latent": 0.848809769927147,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.483948588371277,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.8479064960769246,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.858330249786377,
+       "latent": 0.8949799279345642,
+       "latent_bitwise": false,
+       "latent_max_abs": 4.441592216491699,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "I22:gather_before_head": {
+     "ablation": {
+      "arm": "gather_before_head",
+      "expected_first_drift": "output selection",
+      "factor": "PDD/CP gather",
+      "kind": "run",
+      "label": "ablation(I22:gather_before_head)",
+      "probe_arm": "image rows gathered before norm_out + head",
+      "row": "I22",
+      "strict_arm": "global image indices after gather",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "8b3d2ba34aca89b1a5d190bf10054ce1b2d06854df1912d4093123ec616fe10c",
+     "case_id": "ablation",
+     "changed": [],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "mean_abs": 0.0,
+       "psnr_db": Infinity
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": null,
+     "label": "ablation(I22:gather_before_head)",
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "I22:local_indices": {
+     "ablation": {
+      "arm": "local_indices",
+      "expected_first_drift": "output selection",
+      "factor": "PDD/CP gather",
+      "kind": "guard",
+      "label": "ablation(I22:local_indices)",
+      "probe_arm": "selection built for a CP rank's local slice",
+      "row": "I22",
+      "strict_arm": "global image indices after gather",
+      "taxonomy": "image"
+     },
+     "guard": {
+      "by": "OutputGatherError",
+      "message": "the selection was built for 32 packed rows, the ranks hold a sequence of 64: image indices must be sequence-wide, not local",
+      "refused": true
+     }
+    },
+    "I23:t2i_as_edit": {
+     "ablation": {
+      "arm": "t2i_as_edit",
+      "expected_first_drift": "packed sequence construction",
+      "factor": "T2I/Edit branch",
+      "kind": "guard",
+      "label": "ablation(I23:t2i_as_edit)",
+      "probe_arm": "T2I request given the edit presentation",
+      "row": "I23",
+      "strict_arm": "branch identity matches inputs",
+      "taxonomy": "image"
+     },
+     "guard": {
+      "by": "PresentationError",
+      "message": "an edit needs at least one reference image",
+      "refused": true
+     }
+    },
+    "I24:rewrite": {
+     "ablation": {
+      "arm": "rewrite",
+      "expected_first_drift": "text input artifact",
+      "factor": "Prompt expander",
+      "kind": "run",
+      "label": "ablation(I24:rewrite)",
+      "probe_arm": "prompt rewritten before presentation (simulated)",
+      "row": "I24",
+      "strict_arm": "expander disabled or separately sealed",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "c89b6c0d7ed147ccae56e7635553b6f2414b8d0a5ee55f95e1cd705312da720e",
+     "case_id": "ablation",
+     "changed": [
+      "text.token_ids",
+      "text.token_tags",
+      "text.prompt_embeds",
+      "packed_layout.position_ids",
+      "packed_layout.token_tags",
+      "packed_layout.image_indices",
+      "packed_layout.text_indices",
+      "step.0.timestep_table",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.timestep_table",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.timestep_table",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.timestep_table",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.timestep_table",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.timestep_table",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 16.02862803141276,
+       "psnr_db": 18.23664146657049
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 3.8354564905166626,
+       "rel_l2": 0.2984836333437396
+      }
+     },
+     "first_drift": {
+      "checkpoint": "text.token_ids",
+      "kind": null,
+      "shape": {
+       "probe": [
+        326
+       ],
+       "strict": [
+        313
+       ]
+      },
+      "stage": "text_conditions",
+      "step": null
+     },
+     "label": "ablation(I24:rewrite)",
+     "node_first_drift": {
+      "index": 3,
+      "node": "context_embedder",
+      "reason": "torch.bfloat16[1, 313, 5376] vs torch.bfloat16[1, 326, 5376]",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.07047590517634328,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 0.8854727745056152,
+       "latent": 0.0032987710709109657,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.02875685691833496,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.16099743028742308,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 2.6049237847328186,
+       "latent": 0.01990586024354541,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.21875230967998505,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.24833429740378038,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.503277063369751,
+       "latent": 0.0686670869673816,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.6891300678253174,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.2694876406207476,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.663873702287674,
+       "latent": 0.17054189016493912,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.4984387159347534,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.2935516920842162,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.723760604858398,
+       "latent": 0.27780692339071744,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.9036762714385986,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.31159720491846293,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.215381503105164,
+       "latent": 0.2984836333437335,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.8354564905166626,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.6,
+     "strict_guards_refusing": {}
+    },
+    "I2:cast": {
+     "ablation": {
+      "arm": "cast",
+      "expected_first_drift": "checkpoint load or output projection",
+      "factor": "PDD head artifact",
+      "kind": "run",
+      "label": "ablation(I2:cast)",
+      "probe_arm": "each head rounded through BF16 (unsealed bank)",
+      "row": "I2",
+      "strict_arm": "exact six-head safetensor",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "cdbdaadea4f92194926eb678a329b2ba4ea84949ed089df985dac916d38cb852",
+     "case_id": "ablation",
+     "changed": [
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 254.0,
+       "mean_abs": 5.953186459011501,
+       "psnr_db": 24.66482390506918
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 2.908810555934906,
+       "rel_l2": 0.1429754211768829
+      }
+     },
+     "first_drift": {
+      "checkpoint": "step.0.velocity",
+      "kind": "velocity",
+      "max_abs": 0.0069735050201416016,
+      "row": {
+       "image_row": 0,
+       "modality_tag": 0,
+       "packed_row": 313,
+       "reference_index": -1,
+       "source_kind": "target"
+      },
+      "stage": "denoise",
+      "step": 0
+     },
+     "label": "ablation(I2:cast)",
+     "node_first_drift": {
+      "batch_row": 0,
+      "differing_rows": 4383,
+      "differing_values": 420757,
+      "index": 76,
+      "max_abs": 0.0650324821472168,
+      "node": "pdd_proj_out",
+      "rel_l2": 0.0016167682346436743,
+      "row": 0,
+      "row_group": "text",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0010380934389520083,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 0.0069735050201416016,
+       "latent": 4.8590065365719226e-05,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.00022649765014648438,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.031582058643485594,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 1.015791416168213,
+       "latent": 0.0036821700338173706,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.08122146129608154,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.11028540167594167,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.6576419472694397,
+       "latent": 0.025842297486257042,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.5437533557415009,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.14111749404138843,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.892322540283203,
+       "latent": 0.07518631815280874,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.231926068663597,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.15471919917238044,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.1928887367248535,
+       "latent": 0.1311534464516387,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.196237802505493,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.16437617360237355,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.6211730241775513,
+       "latent": 0.14297542117687906,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.908810555934906,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "I2:missing": {
+     "ablation": {
+      "arm": "missing",
+      "expected_first_drift": "checkpoint load or output projection",
+      "factor": "PDD head artifact",
+      "kind": "guard",
+      "label": "ablation(I2:missing)",
+      "probe_arm": "head 5 absent from the bank",
+      "row": "I2",
+      "strict_arm": "exact six-head safetensor",
+      "taxonomy": "image"
+     },
+     "guard": {
+      "by": "HeadArtifactError",
+      "message": "PDD heads: missing ['pdd_proj_out.5.bias', 'pdd_proj_out.5.weight'], unexpected []",
+      "refused": true
+     }
+    },
+    "I2:reordered": {
+     "ablation": {
+      "arm": "reordered",
+      "expected_first_drift": "checkpoint load or output projection",
+      "factor": "PDD head artifact",
+      "kind": "guard",
+      "label": "ablation(I2:reordered)",
+      "probe_arm": "heads 0 and 1 swapped in the bank",
+      "row": "I2",
+      "strict_arm": "exact six-head safetensor",
+      "taxonomy": "image"
+     },
+     "guard": {
+      "by": "HeadArtifactError",
+      "message": "head 0 is not released head 0 (it is released head 1)",
+      "refused": true
+     }
+    },
+    "I3:generic": {
+     "ablation": {
+      "arm": "generic",
+      "expected_first_drift": "scheduler setup or first step",
+      "factor": "Sigma grid",
+      "kind": "run",
+      "label": "ablation(I3:generic)",
+      "probe_arm": "linspace(1, 0, 7) six-step grid",
+      "row": "I3",
+      "strict_arm": "exact seven-point grid",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "93f1c3c5466b8db699234013b7c0919a1c6b0301a41445c1eeb27eb156b5f0af",
+     "case_id": "ablation",
+     "changed": [
+      "schedule.sigmas",
+      "schedule.timesteps",
+      "step.0.latent",
+      "step.1.timestep_table",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.timestep_table",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.timestep_table",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.timestep_table",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.timestep_table",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 30.47945064968533,
+       "psnr_db": 14.657332699016097
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 4.725378692150116,
+       "rel_l2": 0.4650211751986812
+      }
+     },
+     "first_drift": {
+      "checkpoint": "schedule.sigmas",
+      "kind": null,
+      "max_abs": 0.25,
+      "stage": "schedule",
+      "step": null
+     },
+     "label": "ablation(I3:generic)",
+     "node_first_drift": {
+      "node": null,
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.1934043639866105,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.8921217918395996,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.38191831981935875,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.792623996734619,
+       "latent": 0.33277899603977623,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.4590474367141724,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.44991241681895816,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.7101441621780396,
+       "latent": 0.4400643428294976,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.8083227276802063,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.49601928346572516,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 6.001333236694336,
+       "latent": 0.48259191361796894,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.225992739200592,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.521984202170456,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 6.049489736557007,
+       "latent": 0.4654675150336745,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.686504900455475,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.48311182158578625,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.392713785171509,
+       "latent": 0.4650211751986795,
+       "latent_bitwise": false,
+       "latent_max_abs": 4.725378692150116,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.5,
+     "strict_guards_refusing": {
+      "released_schedule": "OffGridTimestep: sigma grid differs from the sealed PDD grid"
+     }
+    },
+    "I3:shifted": {
+     "ablation": {
+      "arm": "shifted",
+      "expected_first_drift": "scheduler setup or first step",
+      "factor": "Sigma grid",
+      "kind": "run",
+      "label": "ablation(I3:shifted)",
+      "probe_arm": "released grid shifted by 3: 3s / (1 + 2s)",
+      "row": "I3",
+      "strict_arm": "exact seven-point grid",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "dfa5442b3fae07399e946cde4570c6cdeb8b79c765d78311344953bb1733f009",
+     "case_id": "ablation",
+     "changed": [
+      "schedule.sigmas",
+      "schedule.timesteps",
+      "step.0.latent",
+      "step.1.timestep_table",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.timestep_table",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.timestep_table",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.timestep_table",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.timestep_table",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 254.0,
+       "mean_abs": 20.264666663275825,
+       "psnr_db": 17.81181339812939
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 4.864952325820923,
+       "rel_l2": 0.33796248334493645
+      }
+     },
+     "first_drift": {
+      "checkpoint": "schedule.sigmas",
+      "kind": null,
+      "max_abs": 0.24341338872909546,
+      "stage": "schedule",
+      "step": null
+     },
+     "label": "ablation(I3:shifted)",
+     "node_first_drift": {
+      "node": null,
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.030859431072340973,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.14234614372253418,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.233020095584352,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.3328901529312134,
+       "latent": 0.10508803781496479,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.4403538703918457,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.28317266693878557,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.408667013049126,
+       "latent": 0.24644918332020435,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.1042906045913696,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.3257790151263046,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.555053949356079,
+       "latent": 0.4485061400725403,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.8199396133422852,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.3948312834966511,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 6.20695948600769,
+       "latent": 0.4475733707018649,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.162150204181671,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.5002357719592285,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.051032304763794,
+       "latent": 0.3379624833449339,
+       "latent_bitwise": false,
+       "latent_max_abs": 4.864952325820923,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {
+      "released_schedule": "OffGridTimestep: sigma grid differs from the sealed PDD grid"
+     }
+    },
+    "I4:sample_dtype": {
+     "ablation": {
+      "arm": "sample_dtype",
+      "expected_first_drift": "scheduler step",
+      "factor": "Euler form",
+      "kind": "run",
+      "label": "ablation(I4:sample_dtype)",
+      "probe_arm": "update in BF16 (the transformer dtype), stored back as FP32",
+      "row": "I4",
+      "strict_arm": "velocity form in FP32",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "f581d132baf1f886037eef5386997702fe6aaa83aa8a64af82ad0de6bfb0e2de",
+     "case_id": "ablation",
+     "changed": [
+      "step.0.latent",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 5.008186340332031,
+       "psnr_db": 25.8064846386769
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 2.8851447105407715,
+       "rel_l2": 0.12755886261887833
+      }
+     },
+     "first_drift": {
+      "checkpoint": "step.0.latent",
+      "kind": "latent",
+      "max_abs": 0.02352142333984375,
+      "row": {
+       "image_row": 0,
+       "modality_tag": 0,
+       "packed_row": 313,
+       "reference_index": -1,
+       "source_kind": "target"
+      },
+      "stage": "denoise",
+      "step": 0
+     },
+     "label": "ablation(I4:sample_dtype)",
+     "node_first_drift": {
+      "node": null,
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0023948040039985146,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.02352142333984375,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.027533654686960625,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 0.496441125869751,
+       "latent": 0.004342390038344621,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.045477867126464844,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.09404324004866796,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.822014808654785,
+       "latent": 0.022267443656217127,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.5620294213294983,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.12680886508748562,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.156752109527588,
+       "latent": 0.06650507505133864,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.2467875480651855,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.13899536951830516,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.003685474395752,
+       "latent": 0.1167639633475896,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.3026814460754395,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.1477080102536671,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.3877941370010376,
+       "latent": 0.12755886261887694,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.8851447105407715,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "I4:x0_blend": {
+     "ablation": {
+      "arm": "x0_blend",
+      "expected_first_drift": "scheduler step",
+      "factor": "Euler form",
+      "kind": "run",
+      "label": "ablation(I4:x0_blend)",
+      "probe_arm": "x0 = x + s v, noise = x - (1 - s) v, x' = (1 - s') x0 + s' noise",
+      "row": "I4",
+      "strict_arm": "velocity form in FP32",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "ae2f1d9ca1b08819ea501f19c3690514b5d9e7775ad1fedc39b561b30a60249a",
+     "case_id": "ablation",
+     "changed": [
+      "step.0.latent",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 216.0,
+       "mean_abs": 3.5984005398220487,
+       "psnr_db": 29.475507112508588
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 2.7602394819259644,
+       "rel_l2": 0.07844114970979285
+      }
+     },
+     "first_drift": {
+      "checkpoint": "step.0.latent",
+      "kind": "latent",
+      "max_abs": 4.76837158203125e-07,
+      "row": {
+       "image_row": 0,
+       "modality_tag": 0,
+       "packed_row": 313,
+       "reference_index": -1,
+       "source_kind": "target"
+      },
+      "stage": "denoise",
+      "step": 0
+     },
+     "label": "ablation(I4:x0_blend)",
+     "node_first_drift": {
+      "node": null,
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 4.379341282601027e-08,
+       "latent_bitwise": false,
+       "latent_max_abs": 4.76837158203125e-07,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.02256541748649359,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 0.5049138069152832,
+       "latent": 0.002630888192256835,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.04038053750991821,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.05633978084080783,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 2.046527147293091,
+       "latent": 0.013285399434940452,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.28388452529907227,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.07816305189765048,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.986135959625244,
+       "latent": 0.03912513309236167,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.9602909088134766,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.09156792446396354,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.783566117286682,
+       "latent": 0.0712796056089757,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.0982553958892822,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.09854203738339817,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 2.8947933316230774,
+       "latent": 0.07844114970979452,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.7602394819259644,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.3,
+     "strict_guards_refusing": {}
+    },
+    "I5:round16": {
+     "ablation": {
+      "arm": "round16",
+      "expected_first_drift": "latent geometry/layout",
+      "factor": "Canvas rounding",
+      "kind": "run",
+      "label": "ablation(I5:round16)",
+      "probe_arm": "canvas sides rounded to 16",
+      "row": "I5",
+      "strict_arm": "canvas sides rounded to 32",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "6106e06760c258b439c67dfc18fb1fb8e4eb65e39f92cb7492dcaf69be7fb446",
+     "case_id": "ablation",
+     "changed": [
+      "media_preprocess",
+      "reference_conditioning.target_noise",
+      "reference_conditioning.image_rows",
+      "packed_layout.position_ids",
+      "packed_layout.token_tags",
+      "packed_layout.image_indices",
+      "packed_layout.text_indices",
+      "schedule.sigmas",
+      "schedule.timesteps",
+      "step.0.timestep_table",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.timestep_table",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.timestep_table",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.timestep_table",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.timestep_table",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.timestep_table",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": null,
+      "unpack.latents": null
+     },
+     "first_drift": {
+      "checkpoint": "media_preprocess",
+      "kind": null,
+      "stage": "media_preprocess",
+      "step": null
+     },
+     "label": "ablation(I5:round16)",
+     "pdd_heads_run": null,
+     "per_step": [
+      {
+       "step": 0
+      },
+      {
+       "step": 1
+      },
+      {
+       "step": 2
+      },
+      {
+       "step": 3
+      },
+      {
+       "step": 4
+      },
+      {
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": false,
+     "refused": {
+      "after": "text_conditions",
+      "after_checkpoint": "text.prompt_embeds",
+      "by": "ValueError",
+      "message": "latent 111x148 is not divisible by the 2x2 spatial patch"
+     },
+     "seconds": 0.0,
+     "strict_guards_refusing": {
+      "canvas_contract": "ValueError: canvas profile 'round16' is a probe, not the strict canvas"
+     }
+    },
+    "I5:round64": {
+     "ablation": {
+      "arm": "round64",
+      "expected_first_drift": "latent geometry/layout",
+      "factor": "Canvas rounding",
+      "kind": "run",
+      "label": "ablation(I5:round64)",
+      "probe_arm": "canvas sides rounded to 64",
+      "row": "I5",
+      "strict_arm": "canvas sides rounded to 32",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "9b7ec538a69246f1b92c14b5c2af81e2578848c8e26dbf14bff9e84c6f6ef19b",
+     "case_id": "ablation",
+     "changed": [
+      "media_preprocess",
+      "reference_conditioning.target_noise",
+      "reference_conditioning.image_rows",
+      "packed_layout.position_ids",
+      "packed_layout.token_tags",
+      "packed_layout.image_indices",
+      "step.0.timestep_table",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.timestep_table",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.timestep_table",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.timestep_table",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.timestep_table",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.timestep_table",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 64.0256593492296,
+       "psnr_db": 9.632488129189266
+      },
+      "unpack.latents": {
+       "shape": [
+        1,
+        24,
+        112,
+        148
+       ]
+      }
+     },
+     "first_drift": {
+      "checkpoint": "media_preprocess",
+      "kind": null,
+      "stage": "media_preprocess",
+      "step": null
+     },
+     "label": "ablation(I5:round64)",
+     "node_first_drift": {
+      "index": 2,
+      "node": "proj_in",
+      "reason": "torch.float32[1, 4070, 5376] vs torch.float32[1, 4144, 5376]",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 0
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 1
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 2
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 3
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 4
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 43.6,
+     "strict_guards_refusing": {
+      "canvas_contract": "ValueError: canvas profile 'round64' is a probe, not the strict canvas"
+     }
+    },
+    "I6:no_min_area": {
+     "ablation": {
+      "arm": "no_min_area",
+      "expected_first_drift": "canvas or VAE decode",
+      "factor": "Minimum generation area",
+      "kind": "run",
+      "label": "ablation(I6:no_min_area)",
+      "probe_arm": "generate at the requested size (no minimum-area upscale)",
+      "row": "I6",
+      "strict_arm": "sealed area and aspect-ratio scale",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "0b8d3f822aaf5cbba3d88f27cc0d7056783e4a2fd4fee288059be29133e2f18f",
+     "case_id": "ablation",
+     "changed": [
+      "media_preprocess",
+      "reference_conditioning.target_noise",
+      "reference_conditioning.image_rows",
+      "packed_layout.position_ids",
+      "packed_layout.token_tags",
+      "packed_layout.image_indices",
+      "step.0.timestep_table",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.timestep_table",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.timestep_table",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.timestep_table",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.timestep_table",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.timestep_table",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 68.53429963853624,
+       "psnr_db": 9.070533589107256
+      },
+      "unpack.latents": {
+       "shape": [
+        1,
+        24,
+        48,
+        64
+       ]
+      }
+     },
+     "first_drift": {
+      "checkpoint": "media_preprocess",
+      "kind": null,
+      "stage": "media_preprocess",
+      "step": null
+     },
+     "label": "ablation(I6:no_min_area)",
+     "node_first_drift": {
+      "index": 2,
+      "node": "proj_in",
+      "reason": "torch.float32[1, 4070, 5376] vs torch.float32[1, 768, 5376]",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 0
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 1
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 2
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 3
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 4
+      },
+      {
+       "generated_velocity": null,
+       "latent": null,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 4.3,
+     "strict_guards_refusing": {
+      "canvas_contract": "ValueError: canvas profile 'no_min_area' is a probe, not the strict canvas"
+     }
+    },
+    "I7:channel_last": {
+     "ablation": {
+      "arm": "channel_last",
+      "expected_first_drift": "patch projection or unpack",
+      "factor": "Image patch order",
+      "kind": "run",
+      "label": "ablation(I7:channel_last)",
+      "probe_arm": "rows packed (ph, pw, c) instead of (c, ph, pw), unpacked back",
+      "row": "I7",
+      "strict_arm": "frame-major row-major (1,2,2)",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "4832995c235e39873fe90f5e8456d05ba811bc840ca891a0b5ba8af84a738073",
+     "case_id": "ablation",
+     "changed": [
+      "reference_conditioning.image_rows",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 92.18358908759222,
+       "psnr_db": 7.193115699720246
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 6.693160057067871,
+       "rel_l2": 1.3403859650925658
+      }
+     },
+     "first_drift": {
+      "checkpoint": "reference_conditioning.image_rows",
+      "kind": null,
+      "max_abs": 6.787188529968262,
+      "row": {
+       "image_row": 0,
+       "modality_tag": 0,
+       "packed_row": 313,
+       "reference_index": -1,
+       "source_kind": "target"
+      },
+      "stage": "reference_conditioning",
+      "step": null
+     },
+     "label": "ablation(I7:channel_last)",
+     "node_first_drift": {
+      "batch_row": 0,
+      "differing_rows": 4070,
+      "differing_values": 21880319,
+      "index": 2,
+      "max_abs": 72.26370429992676,
+      "node": "proj_in",
+      "rel_l2": 1.3896095990375998,
+      "row": 0,
+      "row_group": "target",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 1.1226054466907665,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 7.546885251998901,
+       "latent": 1.3974057135263278,
+       "latent_bitwise": false,
+       "latent_max_abs": 6.58500337600708,
+       "step": 0
+      },
+      {
+       "generated_velocity": 1.2854004096057075,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 8.155377388000488,
+       "latent": 1.394198071737697,
+       "latent_bitwise": false,
+       "latent_max_abs": 6.098451852798462,
+       "step": 1
+      },
+      {
+       "generated_velocity": 1.2830242840404258,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 8.690985679626465,
+       "latent": 1.376724546382389,
+       "latent_bitwise": false,
+       "latent_max_abs": 5.367220520973206,
+       "step": 2
+      },
+      {
+       "generated_velocity": 1.2779493262968835,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 8.204203128814697,
+       "latent": 1.3053159124622113,
+       "latent_bitwise": false,
+       "latent_max_abs": 4.868723630905151,
+       "step": 3
+      },
+      {
+       "generated_velocity": 1.2670981873959986,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 8.077000856399536,
+       "latent": 1.1922870881233882,
+       "latent_bitwise": false,
+       "latent_max_abs": 5.1097270250320435,
+       "step": 4
+      },
+      {
+       "generated_velocity": 1.2252849338890046,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 7.326053619384766,
+       "latent": 1.1693065381153889,
+       "latent_bitwise": false,
+       "latent_max_abs": 6.0951151847839355,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.5,
+     "strict_guards_refusing": {}
+    },
+    "I8:torch_grid": {
+     "ablation": {
+      "arm": "torch_grid",
+      "expected_first_drift": "MM-RoPE input",
+      "factor": "Spatial position grid",
+      "kind": "run",
+      "label": "ablation(I8:torch_grid)",
+      "probe_arm": "spatial axes from torch.linspace (float64)",
+      "row": "I8",
+      "strict_arm": "float64 NumPy grid scaled by 32",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "8ffbeb5e4b89e5d42ff1145692a21c9e027f4d09fa04aeea0711dc5328b41952",
+     "case_id": "ablation",
+     "changed": [
+      "packed_layout.position_ids"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "mean_abs": 0.0,
+       "psnr_db": Infinity
+      },
+      "unpack.latents": {
+       "bitwise": true,
+       "max_abs": 0.0,
+       "rel_l2": 0.0
+      }
+     },
+     "first_drift": {
+      "checkpoint": "packed_layout.position_ids",
+      "kind": null,
+      "max_abs": 3.552713678800501e-15,
+      "stage": "packed_layout",
+      "step": null
+     },
+     "label": "ablation(I8:torch_grid)",
+     "node_first_drift": {
+      "node": null,
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.0,
+       "generated_velocity_bitwise": true,
+       "generated_velocity_max_abs": 0.0,
+       "latent": 0.0,
+       "latent_bitwise": true,
+       "latent_max_abs": 0.0,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    },
+    "I8:unscaled": {
+     "ablation": {
+      "arm": "unscaled",
+      "expected_first_drift": "MM-RoPE input",
+      "factor": "Spatial position grid",
+      "kind": "run",
+      "label": "ablation(I8:unscaled)",
+      "probe_arm": "spatial coordinates not scaled by 32",
+      "row": "I8",
+      "strict_arm": "float64 NumPy grid scaled by 32",
+      "taxonomy": "image"
+     },
+     "artifact_sha256": "1f1d1c50d7b010f13670c30144dde919f7c28f4a6d4b7f64dc3e44fef98cfc9d",
+     "case_id": "ablation",
+     "changed": [
+      "packed_layout.position_ids",
+      "step.0.velocity",
+      "step.0.generated_velocity",
+      "step.0.latent",
+      "step.1.velocity",
+      "step.1.generated_velocity",
+      "step.1.latent",
+      "step.2.velocity",
+      "step.2.generated_velocity",
+      "step.2.latent",
+      "step.3.velocity",
+      "step.3.generated_velocity",
+      "step.3.latent",
+      "step.4.velocity",
+      "step.4.generated_velocity",
+      "step.4.latent",
+      "step.5.velocity",
+      "step.5.generated_velocity",
+      "step.5.latent",
+      "unpack.latents",
+      "decode.canvas_uint8",
+      "resize.output_uint8"
+     ],
+     "final": {
+      "resize.output_uint8": {
+       "bitwise": false,
+       "max_abs": 255.0,
+       "mean_abs": 69.82414839002821,
+       "psnr_db": 9.292528268242307
+      },
+      "unpack.latents": {
+       "bitwise": false,
+       "max_abs": 5.209213733673096,
+       "rel_l2": 0.9688299742079457
+      }
+     },
+     "first_drift": {
+      "checkpoint": "packed_layout.position_ids",
+      "kind": null,
+      "max_abs": 32.99310850617595,
+      "stage": "packed_layout",
+      "step": null
+     },
+     "label": "ablation(I8:unscaled)",
+     "node_first_drift": {
+      "batch_row": 0,
+      "differing_rows": 4070,
+      "differing_values": 12970198,
+      "index": 15,
+      "max_abs": 26.25,
+      "node": "block.0.rope_q",
+      "rel_l2": 0.9168026460429861,
+      "row": 313,
+      "row_group": "target",
+      "step": 0
+     },
+     "pdd_heads_run": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "per_step": [
+      {
+       "generated_velocity": 0.4819749721996759,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 3.449124626815319,
+       "latent": 0.022559838841244573,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.11201483011245728,
+       "step": 0
+      },
+      {
+       "generated_velocity": 0.5691631842582406,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.024555206298828,
+       "latent": 0.08469488676585296,
+       "latent_bitwise": false,
+       "latent_max_abs": 0.4266628623008728,
+       "step": 1
+      },
+      {
+       "generated_velocity": 0.7882754765689488,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 4.974043130874634,
+       "latent": 0.24691993488291453,
+       "latent_bitwise": false,
+       "latent_max_abs": 1.0327900648117065,
+       "step": 2
+      },
+      {
+       "generated_velocity": 0.8246307323962979,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 6.205031871795654,
+       "latent": 0.5813712042328589,
+       "latent_bitwise": false,
+       "latent_max_abs": 2.0603567957878113,
+       "step": 3
+      },
+      {
+       "generated_velocity": 0.8660841063567815,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 6.212136745452881,
+       "latent": 0.9064337137078312,
+       "latent_bitwise": false,
+       "latent_max_abs": 3.919776201248169,
+       "step": 4
+      },
+      {
+       "generated_velocity": 0.9454484956151882,
+       "generated_velocity_bitwise": false,
+       "generated_velocity_max_abs": 5.613509505987167,
+       "latent": 0.9688299742079518,
+       "latent_bitwise": false,
+       "latent_max_abs": 5.209213733673096,
+       "step": 5
+      }
+     ],
+     "probe_only": [],
+     "ran_to_end": true,
+     "refused": null,
+     "seconds": 42.4,
+     "strict_guards_refusing": {}
+    }
+   },
+   "size": [
+    768,
+    1024
+   ],
+   "source": "examples/request.t2i.json at 1024x768",
+   "strict": {
+    "a0_against_run_chain": {
+     "decoded_sha256": "ee3963f58b73d29c21deb380ef146776914d150f6866a59752f7584421446d77",
+     "equal": true,
+     "final_latent_sha256": "823fbda1619766de5b63fe61ae68e1b6a971de6b223f800f21ae6a561f3061d8",
+     "first_drift": null
+    },
+    "canvas": [
+     1760,
+     2368
+    ],
+    "decoded_sha256": "ee3963f58b73d29c21deb380ef146776914d150f6866a59752f7584421446d77",
+    "final_latent_sha256": "823fbda1619766de5b63fe61ae68e1b6a971de6b223f800f21ae6a561f3061d8",
+    "guards": {
+     "canvas_contract": "pass",
+     "draw_order": "pass",
+     "layout_contract": "pass",
+     "token_tags_from_ids": "pass",
+     "trajectory_inputs": "pass",
+     "trajectory_recorder": "pass"
+    },
+    "num_reference_rows": 0,
+    "seconds": 44.4,
+    "sequence_length": 4383
+   },
+   "task": "t2i"
+  }
+ },
+ "heads_released": true,
+ "ok": true,
+ "registry_sha256": "1f52e6487f2cc3ad99bf7b75701abce758383bc96f03559c09dbb7f28c1721d4",
+ "schema": "rlkernel.h3_image.ablation_evidence.v1",
+ "shard": "0/1"
+}
