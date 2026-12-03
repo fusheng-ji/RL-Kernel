@@ -15,13 +15,15 @@ RFC #420 `cuda_perf_closeout`: the end-to-end number. G6 is the multi-step H3 RL
 
 On B200 (8 x B200, one node) the R/R step went from 444 s to 101.1 s (`rr-fast`) against P/P's 46.7 s (table
 below). This round
-gives the same comparison on Hopper. The H100 nodes have 4 GPUs each, so this is also the first **two-node** G6:
+gives the same comparison on Hopper, and also checks PR B (B1 base GEMMs, B2 `lora_gemm="fast"`, the sleep-pool
+return and the TP-sharded AdaLN projection) on Hopper (PB). The H100 nodes have 4 GPUs each, so this is also the first **two-node** G6:
 one Ray cluster over both nodes, the actor's TP groups inside a node, CP across the nodes, one rollout replica per
 node.
 
 | Task | What | Hardware | Time (est.) |
 |---|---|---|---|
 | **P0** | preflight: environment, imports, FA4 and FA3 resolve, idle GPUs, CPUs | 1 H100 | 10 min |
+| **PB** | PR B on Hopper: its GPU tests, TP4 model rows `ieee` and `fast` against one GPU, a vLLM-Omni TP4 rollout with the DiT released | 1 x 4 H100 (node-a) | 1-1.5 h |
 | **P1** | R/R `rr-fast`, 3 steps: does it fit 95,830 MiB per GPU (and the two-node bring-up) | 2 x 4 H100, exclusive | 30 min |
 | **P2** | R/R `rr-fast`, 8 steps: gate + timing | 2 x 4 H100, exclusive | 60-80 min |
 | **P3** | P/P `pp-fa3`, 8 steps: the stock baseline | 2 x 4 H100, exclusive | 30-40 min |
@@ -29,12 +31,14 @@ node.
 | **P5** (optional) | P/P `pp-sdpa`, 8 steps (B200's pair) | 2 x 4 H100, exclusive | 30-40 min |
 | **P6** | rollout generation benchmark: vLLM-Omni (stock and its recipe's lossless setup), SGLang Diffusion (lossless), RL-Kernel's bound DiT; one request at a time | 1 x 4 H100 (node-a), exclusive | 1.5-2.5 h |
 
-**Status.** P0 is ready now. P1-P5 wait for the 2 x 4 B200 dry run of these scripts to pass (below); P6 waits for
-its 1 x 4 B200 dry run. A task whose B200 dry run has not passed is not to be run: it would spend the allocation on
-a script bug.
+**Status (2026-12-03).** Every task is ready. The 2 x 4 B200 dry run of the G6 scripts passed (below). This head
+adds PR B's last two commits on top of that dry run (the sleep-pool return and the TP-sharded AdaLN projection);
+they were not dry-run on B200 again, so **P1 is the first run of this head end to end**: if P1 fails, report it and
+stop P2-P5. P6's B200 dry run did not finish (the job was preempted); run P6 last, and report a script failure as a
+result.
 
-P0 to P3 and P6 are the round. Run P4 and P5 if the allocation has time left, in that order. P6 needs one node
-only: run it on node-a while nothing else runs there (not during P1-P5).
+Order: P0, then PB, then P1. Run P2 and P3 only if P1 is green. Then P6, then P4 and P5 if the allocation has time
+left. PB and P6 need one node only: run them on node-a while nothing else runs there (not during P1-P5).
 
 ## Rules (as in the earlier H3 rounds)
 
@@ -44,7 +48,10 @@ only: run it on node-a while nothing else runs there (not during P1-P5).
   rc 96 otherwise. It records `nproc` per node: it must be the node's full CPU count.
 - **No NCCL variables** unless a run hangs in a collective. Then rerun that task once with
   `NCCL_EXTRA="NCCL_P2P_PXN_LEVEL=0"` (what the 2026-11-28 miles round needed on these nodes) and a new `TAG`, and
-  report both.
+  report both. One exception: if the two-node bring-up fails with "No route to host" (NCCL or Gloo picked an interface
+  the other node cannot reach; the B200 dry run needed this), rerun with
+  `NCCL_EXTRA="NCCL_SOCKET_IFNAME=<if> GLOO_SOCKET_IFNAME=<if>"`, where `<if>` is the interface the nodes reach each
+  other on, and report both.
 - **Report failures as they are.** An out-of-memory is a result: report it with its logs and stop that task. Failed
   attempts go, as they are, into `not-green-attempts/`. Rerun only with a new `TAG`.
 - **Install nothing** into the environments. Never relax a security setting of the node or a library.
@@ -61,22 +68,29 @@ only: run it on node-a while nothing else runs there (not during P1-P5).
 - `<CKPT>`: the H3 checkpoint directory of the earlier rounds (`FL2VA/` and `transformer/`).
 - The FA3 kernel cache of the 2026-11-24 round (its F0), for `pp-fa3` under `HF_HUB_OFFLINE=1`.
 - `<WORK>`: a directory on storage both nodes see. Run outputs and the LoRA sync files go there.
+- For PB only, as in the same-bytes round (`handoff/h100-h3-grid-same-bytes-20261201`): `<H3CKPT>` (the H3 checkpoint
+  in Diffusers layout, with `transformer/`), `<WEIGHTS>` (the pinned block-0 tensors) and `<PROVIDER>` (Diffusers
+  `f53d552036a0d1bd5570782a39cd40cfabf112bc`, on `PYTHONPATH`).
 
 Checkouts (all detached):
 
 ```bash
 cd <REPO>                                       # an RL-Kernel clone
 git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-h3-g6-e2e-20261202
-git worktree add --detach <RLK> FETCH_HEAD~1    # the code: d5a78eaa0
+git worktree add --detach <RLK> FETCH_HEAD~1    # the code: fc1e49437
 git worktree add --detach <HW> FETCH_HEAD       # this folder (scripts, prompts, reference)
 git clone https://github.com/fusheng-ji/verl-omni.git <VERL_OMNI_RLK>
 git -C <VERL_OMNI_RLK> fetch origin handoff/h100-h3-g6-e2e-20261202
 git -C <VERL_OMNI_RLK> checkout --detach fe69a89    # the fork: lora_gemm option + NNODES
 ```
 
-`<RLK>` at `d5a78eaa0` is `test-h3` with #881, #889 (FA4 grid), PR A (same bytes, less work), B1 (base GEMMs on
-quack on SM100; Triton on Hopper, so quack is not needed here) and B2 (`lora_gemm`). The job builds it in place
-(strict) on the head node. `<VERL_OMNI_RLK>` at `fe69a89` is the fork with the RL-Kernel engine, `lora_gemm` and the
+`<RLK>` at `fc1e49437` is `test-h3` with #881, #889 (FA4 grid), PR A (same bytes, less work) and PR B: B1 (base
+GEMMs on quack on SM100; Triton on Hopper, so quack is not needed here), B2 (`lora_gemm`), the sleep-pool return
+(`46cc642dc`: the rollout gives the released vLLM-Omni DiT's memory back before it loads RL-Kernel's) and the
+TP-sharded AdaLN projection (`d311ce29f`: each rank loads and holds a quarter of the 24.2 GiB AdaLN projection at TP4
+instead of all of it; the B200 memory probe without it ran out of memory exactly there). It is the previous handoff
+head's code (`d5a78eaa0`) plus a merge of PR B's head `5fbe0de3a`. The job builds it in place (strict) on the head
+node. `<VERL_OMNI_RLK>` at `fe69a89` is the fork with the RL-Kernel engine, `lora_gemm` and the
 launchers' `NNODES`.
 
 Site file: copy `<HW>/h100-handoff/h3-g6-e2e-20261202/scripts/site-h100.env.template` to `<WORK>/site.env` and fill
@@ -119,6 +133,60 @@ nproc >> <WORK>/P0.txt
 `deterministic_backward` true; `base_gemm` backend `triton` (Hopper is not in quack's `auto` list); every import works.
 If anything is missing, stop and report.
 
+## PB: PR B on Hopper (1 x 4 H100, node-a)
+
+In `<RLK>` (built in P0), 4 idle GPUs, `<OUT>` = `<WORK>/PB`. Common environment:
+
+```bash
+cd <RLK>
+export PYTHONPATH=<RLK>:<PROVIDER> RL_KERNEL_H3_WEIGHTS=<WEIGHTS> HF_HUB_OFFLINE=1 KERNEL_ALIGN_USE_FAST_MATH=0
+```
+
+**PB1, tests:**
+
+```bash
+<E>/bin/python -m pytest -v -p no:cacheprovider -rfs tests/models/minimax_h3/test_h3_base_gemm.py \
+  tests/models/minimax_h3/test_h3_lora_gemm_fast.py tests/models/minimax_h3/test_h3_parallel_lora.py \
+  tests/models/minimax_h3/test_h3_parallel.py tests/models/minimax_h3/test_h3_sharded_load.py \
+  tests/models/minimax_h3/test_h3_omni_model.py > <OUT>/PB1-tests.txt 2>&1
+```
+
+**PB2, model rows, TP4 against one GPU, both LoRA programs** (4 ranks, each row its own `srun`, `< /dev/null`):
+
+```bash
+for LG in ieee fast; do for SP in "" "--sp"; do
+  row=tp4${SP:+_sp}_s928_lora_$LG
+  srun --ntasks=4 <E>/bin/python tools/validation/models/h3_parallel_full_model.py --checkpoint <H3CKPT> \
+    --provider-boundaries --sharded --attention fa4 --cp-mode ulysses --lora-rank 64 --lora-gemm $LG \
+    --tp 4 $SP --size 928 --out <OUT>/PB2/$row < /dev/null > <OUT>/PB2/$row.log 2>&1
+done; done
+```
+
+**PB3, vLLM-Omni TP4 rollout with RL-Kernel's DiT, then its one-GPU replay** (`fast`, the stock DiT released):
+
+```bash
+export VLLM_WORKER_MULTIPROC_METHOD=spawn
+CUDA_VISIBLE_DEVICES=0,1,2,3 <E>/bin/python tools/validation/models/h3_omni_rollout_report.py engine \
+  --checkpoint <H3CKPT> --engine-model <CKPT>/FL2VA --out <OUT>/PB3 --tp 4 --height 256 --width 384 \
+  --duration 5.0417 --steps 2 --max-num-seqs 1 --lora-rank 64 --release-weights --attention fa4 --lora-gemm fast \
+  > <OUT>/PB3-engine.log 2>&1
+CUDA_VISIBLE_DEVICES=0 <E>/bin/python tools/validation/models/h3_omni_rollout_report.py canonical \
+  --checkpoint <H3CKPT> --out <OUT>/PB3 > <OUT>/PB3-canonical.log 2>&1
+nvidia-smi > <OUT>/PB3-smi-after.txt
+```
+
+**Expected:**
+- **PB1:** passes, apart from tests that skip for want of 8 GPUs. `test_real_cumem_pool_memory_comes_back` passes
+  (on B200: 78 passed in `test_h3_omni_model.py`).
+- **PB2:** every row exits 0 with `all_bitwise` true (grid == one GPU) for `ieee` and for `fast`; the report's
+  `lora_gemm` matches the row. `ieee` and `fast` are expected to differ from each other (on B200 they do, by design).
+- **PB3:** the engine stage exits 0 with the LoRA sync accepted and the tamper control refused; every rank's
+  `install` record in `engine.json` has `sleep_pool_bytes_returned` > 0 and `lora_gemm` `fast`. The canonical stage reports every recorded call bitwise
+  equal. Record the per-GPU memory the engine log shows after the install.
+
+Anything not green: keep the logs, change no code, and still go on to P1 (PB and P1 test different things); say
+which PB step failed in the return.
+
 ## P1: does it fit (R/R, 3 steps)
 
 ```bash
@@ -126,8 +194,12 @@ run rr-fast p1 STEPS=3
 ```
 
 On B200 the colocated R/R arm peaks at 122-130 GB per GPU, but most of that is vLLM-Omni's reservation, which
-scales with the card (`gpu_memory_utilization` 0.5 of the total) and the caching allocator. A B200 run with a ballast
-that leaves exactly 95,830 MiB free per GPU and the reservation scaled to an H100's 0.5 gave: **{FIT_PROBE}**.
+scales with the card (`gpu_memory_utilization` 0.5 of the total) and the caching allocator. B200 runs with a ballast
+that leaves exactly 95,830 MiB free per GPU and the reservation scaled to an H100's 0.5 ran out of memory at the
+first weight sync, while the rollout loaded RL-Kernel's DiT: the load needed 34.8 GiB per rank with 32.0 GiB free,
+and 24.2 GiB of it was the AdaLN projection held whole on every rank. This head shards that projection (the load is
+16.6 GiB per rank at TP4) and returns the released DiT's sleep-pool memory first. It has **not** been run under the
+ballast on B200 again: P1 on H100 is that test.
 
 **Expected:** `train_rc.txt` exit 0, `ray_gpus.txt` 8, `summary.json` `rr_gate_pass` true on steps 1-3, peak per GPU
 under 95,830 MiB. `env.txt` and `build.log` clean. If it runs out of memory, report where (the `train.log` phase,
@@ -195,7 +267,7 @@ shapes), `run.log`, `smi.csv` (and `sglang_server.log`).
 
 **Expected:** every arm and shape exits 0 with 4 timed requests. Times are reported, not gated. An arm that fails
 to start or runs out of memory is a result: report it with its log and go on to the next (the script does). B200
-dry run: **{P6_DRYRUN}**.
+dry run: not completed (preempted), so `gen_bench.py` runs here for the first time end to end.
 
 ## B200 reference (8 x B200, one node, same workload, same scripts' summary)
 
@@ -203,16 +275,23 @@ dry run: **{P6_DRYRUN}**.
 |---|---|---:|---:|---:|---:|---:|---:|
 | P/P stock, SDPA pair | `pp-a` | 48.7 | 22.5 | 4.5 | 14.0 | 6.0 | 66,913 |
 | R/R, #889 + PR A (`ieee`) | `rr-pra` | 125.6 | 42.4 | 15.4 | 60.3 | 7.3 | 128,133 |
-| R/R, + B1 (`ieee`) | `rr-b1`: {B200_B1} | | | | | | |
+| R/R, + B1 (`ieee`) | `rr-b1` | 117.6 | 37.4 | 13.9 | 58.1 | 7.4 | 130,351 |
 | R/R, + B1 + B2 (`fast`) | `rr-b2fast` | 101.1 | 27.9 | 11.3 | 54.0 | 7.4 | 130,761 |
 | P/P stock, SDPA pair, same day as B2 | `pp-b` | 46.7 | 21.0 | 4.5 | 14.0 | 6.0 | 69,273 |
-| 2 x 4 B200 dry run of these scripts (`rr-fast`, `pp-sdpa`, 2 steps) | {DRYRUN} | | | | | | |
 
-Medians over steps 2-8, seconds. `reference/b200-g6-<reference>.json` is the `summary.json` of each run.
+Medians over steps 2-8, seconds. `reference/b200-g6-<reference>.json` is the `summary.json` of each run. Every R/R
+row passed its gate on all 8 steps. The R/R rows ran on one B200 node, before the sleep-pool return and the AdaLN
+sharding.
+
+2 x 4 B200 dry run of these scripts (2 steps, two nodes of 4 GPUs, one Ray cluster), at the sleep-pool commit
+`86223f64f` with the fixed `env_common.sh`: `rr-fast` gate bitwise on both steps, 144.2 s per step, peak 116,416 MiB;
+`pp-sdpa` 46.5 s per step, peak 62,840 MiB; both exit 0. The B200 nodes needed the `NCCL_EXTRA` interface pin from
+the Rules.
 
 ## Return
 
-Branch `handoff/h100-h3-g6-e2e-results-20261202` on the RL-Kernel fork: `P0.txt`; `P6/` (the `p6-gen-p6/` directory
-without videos); for each other task `P<n>/` with the
+Branch `handoff/h100-h3-g6-e2e-results-20261202` on the RL-Kernel fork: `P0.txt`; `PB/` (`PB1-tests.txt`, `PB2/`
+with every row's log and report, `PB3/` reports and both logs, `PB3-smi-after.txt`); `P6/` (the `p6-gen-p6/`
+directory without videos); for each other task `P<n>/` with the
 run directory's files listed above (the LoRA sync files and `out/` checkpoints need not be committed); the `.out`
 files; `not-green-attempts/` if any. Redacted as above.
