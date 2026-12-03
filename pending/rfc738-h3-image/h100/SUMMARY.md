@@ -147,7 +147,7 @@ All 12 grids: 1,364 rank checks, all true. `collective_bytes` is 370147328 on TP
 
 ## T13: runtime adapters, training adapter and the final distributed run (handoff `95ed4b1b1`, 2026-11-30)
 
-Each task ran in its own detached clean worktree with `_C` built on the H100 node (strict build, `h3-cuda-strict-v1`). No NCCL variable was set except `NCCL_RUNTIME_CONNECT=0` for the 8-rank run across two nodes. T13-e (#887) is still to run.
+Each task ran in its own detached clean worktree with `_C` built on the H100 node (strict build, `h3-cuda-strict-v1`). No NCCL variable was set except `NCCL_RUNTIME_CONNECT=0` for the 8-rank run across two nodes.
 
 | Task | PR, row, code | Hardware | Result | Files |
 |---|---|---|---|---|
@@ -155,4 +155,5 @@ Each task ran in its own detached clean worktree with `_C` built on the H100 nod
 | T13-b | #884 `h3_image_runtime_adapter_vllm` @ `f0791a686` | 1 node x 4 GPUs | vLLM-Omni `6039984e`, torch 2.14 venv, DiT TP4 / text encoder TP4: observe, strict and replay; 15/15 gates; strict bitwise to its replay on T2I and edit; 0 row mismatches; head projection bound as an SM90 row; layout digests equal B200; peak 85.6 GiB per GPU (card 93.6 GiB); tests 20 passed | [`T13/b/`](T13/b/) |
 | T13-c | #885 `h3_image_runtime_adapter_sglang` @ `ca42c27c1` | 1 H100 per fixture | SGLang `7716b0de`, `sgl-fa3` built from source (sgl-project/sgl-flash-attn `a1f7f16c8`) against torch 2.13.0+cu130, FA3 load check ok; 38/38 gates; strict T2I and edit bitwise to the stack's loop; heads equal to the released bytes; tests 31 passed | [`T13/c/`](T13/c/) |
 | T13-d | #886 `h3_image_training_adapter` @ `7c002a892` | 1 H100 per fixture | replay 6/6 bitwise (T2I, edit); training forward = rollout; refusals 7/7 and 9/9; edit training peak 81.8 GiB; one CPU toy-model test failed on the host's MKL path, fixed in `e03148e13` (test only) | [`T13/d/`](T13/d/) |
+| T13-e | #887 `h3_image_ablation_overlay` @ `e6dc54a62` | 1 node x 4 GPUs | A0 equal to `run_chain` on T2I and edit; strict run equal across processes; every strict guard passes; 77 arm runs, every guard arm refused by the B200 error; 58 / 60 first drifts at the B200 checkpoint, `A6:native_ffn_down` bitwise neutral on both fixtures (SM90's bound `ffn_down` row gives the bits of its `nn.Linear` provider replay); edit `I16:untiled` out of memory, as expected; tests 72 passed, suite 650 passed / 25 skipped | [`T13/e/`](T13/e/) |
 | T13-f | #888 `final_distributed_h3_image_run` @ `28d28ea81` | a: 1 node x 4; b: 2 nodes x 4 | a: H100 one-GPU reference (8 canvases) sealed and verified; TP1 x CP4 ring / Ulysses, TP2 x CP2 ring, TP4 Ulysses bitwise to it. b: CP8 ring / Ulysses, TP2 x CP4 ring, TP4 x CP2 Ulysses, TP8 ring across the two nodes (hierarchical collective) and a CP8 repeat, all bitwise on 8 fixtures; every verify ok; tests 26 passed, suite 604 passed / 25 skipped; peak 64.4-69.0 GiB per rank | [`T13/f/`](T13/f/) |
