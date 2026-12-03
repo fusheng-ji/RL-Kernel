@@ -20,6 +20,11 @@ find "$DEST" -type f \( -name '*.txt' -o -name '*.log' -o -name '*.json' -o -nam
   -exec sed -i -E "${SUBS[@]}" -e 's#GPU-[0-9a-f-]{36}#GPU-<UUID>#g' \
      -e 's#[0-9a-fA-F]{8}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9]#<PCI>#g' \
      -e 's#\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b#<IP>#g' {} +
+# Binary files (everything the sed above does not touch, e.g. PNG) are copied byte for byte by cp.
+# Record their sha256 so the committed and pushed bytes can be checked with check_binaries.sh.
+(cd "$DEST" && find . -type f ! \( -name '*.txt' -o -name '*.log' -o -name '*.json' -o -name '*.md' \
+   -o -name '*.sha256' \) -print0 | sort -z | xargs -0 -r sha256sum) > "$DEST/binaries.sha256"
+echo "binary files: $(wc -l < "$DEST/binaries.sha256") (sha256 in binaries.sha256)"
 # Leftovers: absolute paths, e-mail addresses, SLURM ids. Every hit must be checked (and fixed) by hand.
 grep -rnE '(^|[ "=:(])/(home|data|scratch|lustre|mnt|gpfs|fs|work|tmp|raid|nfs)[/a-zA-Z0-9_.-]*|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}|SLURM_[A-Z_]*=[0-9]+' "$DEST" \
   | grep -v 'noreply' > "$DEST/../redaction-leftovers.txt" || true

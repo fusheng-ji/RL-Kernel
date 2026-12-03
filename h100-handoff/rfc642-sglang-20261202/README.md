@@ -1,5 +1,63 @@
 # H100 handoff: RFC #642 Task 46, SGLang rollout adapter for Qwen3.6, TP1 + TP2 (2026-12-02)
 
+## Round 2 (2026-12-03): rerun S3 with the Triton attention backend pinned
+
+Round 1 (results `bfa34de51`) passed S0, S1 and S2, but no engine started in any S3 run.
+
+- **Why it failed.** On SM90, SGLang's default full-attention backend is FA3, and the miles image
+  has no FA3 module: `sgl_kernel.flash_attn` is missing from sglang-kernel 0.4.11, and so is
+  `sgl_fa3`.
+- **B200 never used FA3.** Every B200 report records `full_attn_backend_class`
+  `TritonAttnBackend`.
+- **The change.** Round 2 passes `attention_backend="triton"` to every run (`ATTN` in
+  `scripts/run_h100.sh`), so both GPUs run the same attention backend. Nothing else changed: the
+  same trees A and B, slice, `_C`, tests and 19 runs.
+- **Two preflights before the 19 runs** (`scripts/run_h100.sh`, S3). Either one stops the round
+  with a clear message, so a bad environment costs minutes, not 19 failed runs.
+  - **Gate preflight** (`scripts/preflight_gate.py`, rc 97, `S3/preflight-gate.txt`). The image's
+    pip metadata says `sglang 0.5.24.dev105+g6840aa6` whatever is on `PYTHONPATH`, and the
+    adapter does not use that string. The preflight checks that the `sglang` Python imports is
+    the `<SGL>` overlay, and that its 15 seam files hash to the validated `297e54fd` digest
+    (`8a300d05…`).
+  - **Engine preflight** (rc 98, `S3/preflight-engine.{txt,log}`). One TP1 observe engine with the
+    pinned backend must start and serve 2 tokens.
+- **Why the pinned backend does not change what the round shows.** In every mode, full attention
+  is a family the adapter leaves to SGLang (`attention`, Tasks 15/16: a native fallback in
+  partial, refused in strict). The adapter checks the same things whichever native backend runs:
+  - readback;
+  - strict refusals;
+  - the source gate;
+  - the RoPE and GDN bindings;
+  - the independent logprob capture;
+  - run-to-run determinism.
+
+  Pinning Triton makes H100 run the attention backend that B200 ran, so the B200 reference stays
+  comparable. FA3 is not what B200 measured, and installing it would change the image.
+- **Checked on B200 (partly).**
+  - Round 1's runbook passed a full dry run on 2 x B200, and B200 picked Triton on its own.
+  - The round-2 preflight scripts were tested on their pass and stop paths.
+  - A full B200 dry run of round 2 (engines started with the backend pinned explicitly) was
+    still queued when this branch was pushed. If it fails, a fix commit follows on this branch
+    before H100 runs it. Otherwise the engine preflight stops the round within minutes.
+
+How to rerun:
+
+- Keep round 1's `<A>`, `<B>`, `<SGL>`, `<FIX>` and `<CKPT>`. The slice and `_C` are already
+  there, so S1 and the build are skipped. The unit tests run again (under a minute).
+- Move `<H>` to this branch's new head: `git -C <H> fetch <fork> handoff/h100-rfc642-sglang-20261202 && git -C <H> checkout --detach FETCH_HEAD`.
+- Use a **new** `<OUT>`.
+- **Binary files byte for byte.** The GDN round's PNGs came back corrupt. Copy results only with
+  `redact.sh`: it seds text files only and copies everything else with `cp`. It also writes the
+  sha256 of every binary file to `binaries.sha256`. Never open, convert or re-save a binary file.
+  Before pushing, and again after fetching the pushed branch, run:
+  `bash <H>/h100-handoff/rfc642-sglang-20261202/scripts/check_binaries.sh <RES> HEAD results/T46r2`.
+  It must print `all binary files intact`. It also stops if `.gitattributes` converts files there.
+  This round normally writes no binary files, so an empty list is fine.
+- Return everything under `results/T46r2/` on the same results branch, as a new commit on top of
+  `bfa34de51`.
+
+Resources are unchanged: 2 H100 for 1 h 30 min, or `TPS=1` on one H100 first.
+
 ## Why
 
 RFC #642 Task 46 adds RL-Kernel's adapter for SGLang's own Qwen3.5-MoE model, which serves
@@ -55,8 +113,10 @@ git-ignored file, so neither worktree changes. **No `pip install`.**
 ## Environment
 
 - **Image:** the miles image already imported for the miles Inkling-2 round
-  (`radixark/miles:inkling-2-mini`, digest `sha256:0a106222…`). It has SGLang `99f0be56`,
-  torch `2.14.1+cu130` and the CUDA 13.0 driver requirement. Change nothing in it.
+  (`radixark/miles:inkling-2-mini`, digest `sha256:0a106222…`). It has SGLang
+  `0.5.24.dev105+g6840aa6` in `/sgl-workspace/sglang` (the miles round recorded that checkout as
+  `99f0be56`), sglang-kernel 0.4.11 without FA3, torch `2.14.1+cu130`, and the CUDA 13.0 driver
+  requirement. Change nothing in it.
 - **SGLang under test:** `sgl-project/sglang` branch `sglang-miles`, commit
   `297e54fd105e974cdf401e5b4d20253a22c16f90`. It is put **in front of** the image's SGLang through
   `PYTHONPATH=<SGL>/python`, not installed. The adapter checks the SHA-256 of 15 SGLang source
@@ -115,7 +175,7 @@ Then run the redaction:
 
 ```bash
 A=<A> B=<B> SGL=<SGL> FIX=<FIX> CKPT=<CKPT> OUT=<OUT> \
-  bash <H>/h100-handoff/rfc642-sglang-20261202/scripts/redact.sh <OUT>/job.log <RES>/results/T46
+  bash <H>/h100-handoff/rfc642-sglang-20261202/scripts/redact.sh <OUT>/job.log <RES>/results/T46r2
 ```
 
 Read `<RES>/results/redaction-leftovers.txt`, fix every hit by hand, and do not commit that file.
@@ -162,6 +222,12 @@ same B200 runs as tables, and `reference/b200-coverage.png` is the chart.
 
 These must hold on H100. Otherwise it is a failure; keep the logs:
 
+- **Round 2 preflights.**
+  - `S3/preflight-gate.txt` has `imported_from_overlay: true`, `digest` `8a300d05…` and
+    `refusal: null`.
+  - `S3/preflight-engine.txt` has `engine_started: true` and `full_attn_backend_class`
+    `TritonAttnBackend`.
+
 - every run has `checks.pass` = `true`, and no run is listed in `S3/missing.txt`;
 - the non-refused runs have:
   - readback clean on every rank;
@@ -169,6 +235,8 @@ These must hold on H100. Otherwise it is a failure; keep the logs:
   - 59 sites for observe and 61 for partial;
   - the same `implementations` counts as B200 (e.g. `tp1-partial-gdn`: GDN operator 3, RoPE
     operator 1, `native: FusedMoE…` 4);
+- `engine_config.full_attn_backend_class` is `TritonAttnBackend` on every rank of every
+  non-refused run, as on B200;
 - `batch_repeat` is 64/64 bitwise in every run (H100 is deterministic run to run);
 - at TP2, `capture_identical_across_ranks` is `true`;
 - the strict runs refuse:
@@ -194,11 +262,13 @@ want from this row.
 ## Return
 
 Branch `handoff/h100-rfc642-sglang-results-20261202` on the fork, redacted as above, with
-everything under `results/T46/`:
+everything under `results/T46r2/` for round 2 (round 1 is `results/T46/`):
 
 - `S0/` (`env.txt`, `status-after-*.txt`);
 - `S1/` (`fixture.json`, `slice.log`);
 - `S2/` (`build.tail.log`, `so.sha256`, `c_check.txt`, `tests-A.txt`, `tests-B.txt`);
-- `S3/summary.json`, plus `S3/missing.txt` if it exists;
+- `S3/summary.json`, `S3/preflight-gate.txt`, `S3/preflight-engine.txt`, `S3/preflight-engine.log`,
+  plus `S3/missing.txt` if it exists;
+- `binaries.sha256` (from `redact.sh`), with `check_binaries.sh` passing before and after the push;
 - `job.log`, plus `fetch.sha256` (copy it in by hand);
 - `not-green-attempts/` if any.

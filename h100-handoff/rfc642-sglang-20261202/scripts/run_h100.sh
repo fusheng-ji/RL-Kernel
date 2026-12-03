@@ -5,6 +5,10 @@
 # TPS ("1 2", or "1" / "2" for a split run).
 set -x
 TPS=${TPS:-"1 2"}
+# Round 2: pin SGLang's full-attention backend to Triton. B200 resolved it to TritonAttnBackend on its
+# own; on SM90 SGLang's default is FA3, which the miles image cannot load (no sgl_kernel.flash_attn).
+ATTN=${ATTN:-triton}
+EA=(--engine-arg "attention_backend=\"$ATTN\"")
 T=tools/validation/models/qwen3_5_moe_sglang_rollout.py
 OVERLAY=$SGL/python
 export TRITON_CACHE_DIR=$OUT/tmpwork/triton-cache HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
@@ -54,28 +58,53 @@ use $A; python -c "import rl_engine.backends.extension as e; print('_C available
 use $A; CUDA_VISIBLE_DEVICES=$VIS python -m pytest -v -rfs -p no:cacheprovider tests/integrations/engines/rollout/sglang > $OUT/S2/tests-A.txt 2>&1
 use $B; CUDA_VISIBLE_DEVICES=${GPUS[0]} python -m pytest -v -rfs -p no:cacheprovider tests/integrations/engines/rollout/sglang > $OUT/S2/tests-B.txt 2>&1
 
+HERE=$(dirname "$(readlink -f "$0")")
+
+# S3 preflight 1: the SGLang Python imports is the <SGL> overlay with the validated source digest
+# (the image's pip version string differs and is not used). Stops with rc 97 otherwise.
+use $A
+python $HERE/preflight_gate.py $SGL > $OUT/S3/preflight-gate.txt 2>&1
+GATE=$?; cat $OUT/S3/preflight-gate.txt
+if [ $GATE != 0 ]; then echo "S3 preflight: source gate failed (rc $GATE), no engine run started; see S3/preflight-gate.txt"; exit 97; fi
+
+# S3 preflight 2: one engine (TP1, observe, attention backend $ATTN) must start and serve before the
+# 19 runs. Stops with rc 98 otherwise; the engine error is in this log just above the message.
+export CUDA_VISIBLE_DEVICES=${GPUS[0]}
+python $T run --model $FIX --out $OUT/tmpwork/preflight "${EA[@]}" --mode observe --tp 1 --new-tokens 2 > $OUT/S3/preflight-engine.log 2>&1
+python - "$OUT/tmpwork/preflight/run.json" > $OUT/S3/preflight-engine.txt 2>&1 <<'PY'
+import json, sys
+run = json.load(open(sys.argv[1]))
+ranks = run.get("ranks") or {}
+config = (ranks.get("rank0") or {}).get("engine_config") or {}
+print(json.dumps({"engine_started": run["checks"].get("engine_started"),
+                  "full_attn_backend_class": config.get("full_attn_backend_class"),
+                  "readback_clean": run["checks"].get("readback_clean")}))
+sys.exit(0 if run["checks"].get("engine_started") else 1)
+PY
+PRE=$?; cat $OUT/S3/preflight-engine.txt; tail -40 $OUT/S3/preflight-engine.log
+if [ $PRE != 0 ]; then echo "S3 preflight: the engine did not start (see S3/preflight-engine.log); the 19 runs were not started"; exit 98; fi
+
 # S3: the engine runs, exactly the B200 set.
 R=$OUT/tmpwork/runs; mkdir -p $R
 for TP in $TPS; do
   if [ $TP = 1 ]; then export CUDA_VISIBLE_DEVICES=${GPUS[0]}; else export CUDA_VISIBLE_DEVICES=${GPUS[0]},${GPUS[1]}; fi
   use $A
-  python $T run --model $FIX --out $R/tp$TP-observe --mode observe --tp $TP; echo "rc observe tp$TP=$?"
-  python $T run --model $FIX --out $R/tp$TP-partial --mode partial --tp $TP --shadow; echo "rc partial tp$TP=$?"
-  python $T run --model $FIX --out $R/tp$TP-strict --mode strict --tp $TP --expect-refusal "strict mode needs an RL-Kernel operator" --expect-refusal "gdn_recurrence (Task 23, 24"; echo "rc strict tp$TP=$?"
-  SGLANG_ENABLE_GDN_DECODE_FUSED_PROJ_CONV=0 python $T run --model $FIX --out $R/tp$TP-observe-splitproj --mode observe --tp $TP; echo "rc observe-splitproj tp$TP=$?"
-  python $T run --model $FIX --out $R/tp$TP-observe-nooverlap --mode observe --tp $TP --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true; echo "rc observe-nooverlap tp$TP=$?"
-  python $T run --model $FIX --out $R/tp$TP-observe-noradix --mode observe --tp $TP --engine-arg disable_radix_cache=true; echo "rc observe-noradix tp$TP=$?"
+  python $T run --model $FIX --out $R/tp$TP-observe "${EA[@]}" --mode observe --tp $TP; echo "rc observe tp$TP=$?"
+  python $T run --model $FIX --out $R/tp$TP-partial "${EA[@]}" --mode partial --tp $TP --shadow; echo "rc partial tp$TP=$?"
+  python $T run --model $FIX --out $R/tp$TP-strict "${EA[@]}" --mode strict --tp $TP --expect-refusal "strict mode needs an RL-Kernel operator" --expect-refusal "gdn_recurrence (Task 23, 24"; echo "rc strict tp$TP=$?"
+  SGLANG_ENABLE_GDN_DECODE_FUSED_PROJ_CONV=0 python $T run --model $FIX --out $R/tp$TP-observe-splitproj "${EA[@]}" --mode observe --tp $TP; echo "rc observe-splitproj tp$TP=$?"
+  python $T run --model $FIX --out $R/tp$TP-observe-nooverlap "${EA[@]}" --mode observe --tp $TP --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true; echo "rc observe-nooverlap tp$TP=$?"
+  python $T run --model $FIX --out $R/tp$TP-observe-noradix "${EA[@]}" --mode observe --tp $TP --engine-arg disable_radix_cache=true; echo "rc observe-noradix tp$TP=$?"
   use $B
-  python $T run --model $FIX --out $R/tp$TP-partial-gdn --mode partial --tp $TP --shadow --engine-arg disable_radix_cache=true; echo "rc partial-gdn tp$TP=$?"
-  python $T run --model $FIX --out $R/tp$TP-partial-gdn-nooverlap --mode partial --tp $TP --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true; echo "rc partial-gdn-nooverlap tp$TP=$?"
-  python $T run --model $FIX --out $R/tp$TP-strict-gdn --mode strict --tp $TP --engine-arg disable_radix_cache=true --expect-refusal "strict mode needs an RL-Kernel operator" --expect-refusal "projection (Task 12"; echo "rc strict-gdn tp$TP=$?"
+  python $T run --model $FIX --out $R/tp$TP-partial-gdn "${EA[@]}" --mode partial --tp $TP --shadow --engine-arg disable_radix_cache=true; echo "rc partial-gdn tp$TP=$?"
+  python $T run --model $FIX --out $R/tp$TP-partial-gdn-nooverlap "${EA[@]}" --mode partial --tp $TP --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true; echo "rc partial-gdn-nooverlap tp$TP=$?"
+  python $T run --model $FIX --out $R/tp$TP-strict-gdn "${EA[@]}" --mode strict --tp $TP --engine-arg disable_radix_cache=true --expect-refusal "strict mode needs an RL-Kernel operator" --expect-refusal "projection (Task 12"; echo "rc strict-gdn tp$TP=$?"
 done
 if [[ " $TPS " == *" 1 "* ]]; then
   # The image's own SGLang (no overlay) must be refused by the source gate.
   export CUDA_VISIBLE_DEVICES=${GPUS[0]}; cd $A; export PYTHONPATH=$A
-  python $T run --model $FIX --out $R/tp1-observe-image-sglang --mode observe --tp 1 --expect-refusal "is not a validated revision"; echo "rc image-gate=$?"
+  python $T run --model $FIX --out $R/tp1-observe-image-sglang "${EA[@]}" --mode observe --tp 1 --expect-refusal "is not a validated revision"; echo "rc image-gate=$?"
 fi
-HERE=$(dirname "$(readlink -f "$0")")
 python $HERE/summarize.py $R $OUT/S3/summary.json
 for d in $R/*/; do n=$(basename $d); [ -f $d/run.json ] || echo "$n: no run.json" >> $OUT/S3/missing.txt; done
 $GIT -C $A status --porcelain --untracked-files=no > $OUT/S0/status-after-A.txt
