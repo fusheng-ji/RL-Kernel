@@ -1,0 +1,1984 @@
++ TPS='1 2'
++ T=tools/validation/models/qwen3_5_moe_sglang_rollout.py
++ OVERLAY=<SGL>/python
++ export TRITON_CACHE_DIR=<OUT>/tmpwork/triton-cache HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
++ TRITON_CACHE_DIR=<OUT>/tmpwork/triton-cache
++ HF_HUB_OFFLINE=1
++ HF_HUB_DISABLE_TELEMETRY=1
++ unset WANDB_API_KEY HF_TOKEN
++ mkdir -p <OUT>/S0 <OUT>/S1 <OUT>/S2 <OUT>/S3 <OUT>/tmpwork
++ VIS=0,1
++ IFS=,
++ read -r -a GPUS
++ GIT='git -c safe.directory=*'
+++ nvidia-smi -i 0,1 --query-gpu=memory.used --format=csv,noheader,nounits
+++ awk '$1 > 1024'
+++ wc -l
++ BUSY=0
++ '[' 0 '!=' 0 ']'
++ '[' '!' -f <FIX>/fixture.json ']'
++ cd <A>
++ PYTHONPATH=<A>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py slice --shards <CKPT> --out <FIX> --manifest configs/models/qwen3_6_35b_a3b.json --layers 4
+slice rc=0
++ echo 'slice rc=0'
++ cp <FIX>/fixture.json <OUT>/S1/fixture.json
++ ls '<A>/rl_engine/_C*.so'
++ rm -rf <OUT>/tmpwork/build-c
++ mkdir -p <OUT>/tmpwork/build-c
++ git -c 'safe.directory=*' -C <A> archive HEAD
++ tar -x -C <OUT>/tmpwork/build-c
++ cd <OUT>/tmpwork/build-c
++ sed -i s/-std=c++17/-std=c++20/g build_tools/extensions.py
++ PATH=/opt/sglang/bin:/usr/local/cuda/bin:/root/.cargo/bin:/root/.cargo/bin:/opt/sglang/bin:/usr/local/nvidia/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/nvidia/bin
++ MAX_JOBS=16
++ CUDA_VISIBLE_DEVICES=0
++ python setup.py build_ext --inplace
+build rc=0
++ echo 'build rc=0'
++ tail -3 <OUT>/S2/build.log
+
+c++ -pthread -fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -O3 -fstack-protector -fstack-clash-protection -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -fPIC -shared -Wl,-z,noexecstack -Wl,-z,relro -Wl,-z,now -Wl,--build-id=sha1 -Wl,--exclude-libs,ALL <OUT>/tmpwork/build-c/build/temp.linux-x86_64-cpython-312/csrc/bindings/ops.o <OUT>/tmpwork/build-c/build/temp.linux-x86_64-cpython-312/csrc/cuda/activation/activation.o <OUT>/tmpwork/build-c/build/temp.linux-x86_64-cpython-312/csrc/cuda/attention/deterministic_attention.o <OUT>/tmpwork/build-c/build/temp.linux-x86_64-cpython-312/csrc/cuda/attention/prefix_shared_attention.o <OUT>/tmpwork/build-c/build/temp.linux-x86_64-cpython-312/csrc/cuda/collectives/deterministic_collective.o <OUT>/tmpwork/build-c/build/temp.linux-x86_64-cpython-312/csrc/cuda/gemm/det_gemm_kernel.o <OUT>/tmpwork/build-c/build/temp.linux-x86_64-cpython-312/csrc/cuda/logprob/deterministic_logp_kernel.o <OUT>/tmpwork/build-c/build/temp.linux-x86_64-cpython-312/csrc/cuda/logprob/fused_logp_kernel.o <OUT>/tmpwork/build-c/build/temp.linux-x86_64-cpython-312/csrc/cuda/norm/rmsnorm.o -L/opt/sglang/lib/python3.12/site-packages/torch/lib -L/usr/local/cuda/lib64 -L/opt/python/cpython-3.12.16-linux-x86_64-gnu/lib -lc10 -ltorch -ltorch_cpu -ltorch_python -lcudart -lc10_cuda -ltorch_cuda -o build/lib.linux-x86_64-cpython-312/rl_engine/_C.cpython-312-x86_64-linux-gnu.so -Wl,-rpath,$ORIGIN/../torch/lib -lcuda
+copying build/lib.linux-x86_64-cpython-312/rl_engine/_C.cpython-312-x86_64-linux-gnu.so -> rl_engine
++ cp <OUT>/tmpwork/build-c/rl_engine/_C.cpython-312-x86_64-linux-gnu.so <A>/rl_engine/
++ cp <OUT>/tmpwork/build-c/rl_engine/_C.cpython-312-x86_64-linux-gnu.so <B>/rl_engine/
++ sha256sum <A>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so <B>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so
++ awk '{print $1}'
++ use <A>
++ cd <A>
++ export PYTHONPATH=<SGL>/python:<A>
++ PYTHONPATH=<SGL>/python:<A>
++ python -c 'import rl_engine.backends.extension as e; print('\''_C available'\'', e._EXT_AVAILABLE)'
++ use <A>
++ cd <A>
++ export PYTHONPATH=<SGL>/python:<A>
++ PYTHONPATH=<SGL>/python:<A>
++ CUDA_VISIBLE_DEVICES=0,1
++ python -m pytest -v -rfs -p no:cacheprovider tests/integrations/engines/rollout/sglang
++ use <B>
++ cd <B>
++ export PYTHONPATH=<SGL>/python:<B>
++ PYTHONPATH=<SGL>/python:<B>
++ CUDA_VISIBLE_DEVICES=0
++ python -m pytest -v -rfs -p no:cacheprovider tests/integrations/engines/rollout/sglang
++ R=<OUT>/tmpwork/runs
++ mkdir -p <OUT>/tmpwork/runs
++ for TP in $TPS
++ '[' 1 = 1 ']'
++ export CUDA_VISIBLE_DEVICES=0
++ CUDA_VISIBLE_DEVICES=0
++ use <A>
++ cd <A>
++ export PYTHONPATH=<SGL>/python:<A>
++ PYTHONPATH=<SGL>/python:<A>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe --mode observe --tp 1
+WARNING 12-03 17:15:43 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:15:43 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:15:43 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:15:44] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:15:55] No HuggingFace chat template found
+WARNING 12-03 17:15:55 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:15:55 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:15:55 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:15:56 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:15:56 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:15:56 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:15:59] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:20<00:00, 20.14s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:20<00:00, 20.14s/it]
+[2026-12-03 17:16:22] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:16:22] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc observe tp1=1
++ echo 'rc observe tp1=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-partial --mode partial --tp 1 --shadow
+WARNING 12-03 17:16:34 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:16:34 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:16:34 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:16:34] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:16:38] No HuggingFace chat template found
+WARNING 12-03 17:16:45 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:16:45 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:16:45 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:16:46 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:16:46 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:16:46 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:16:50] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.20s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.20s/it]
+[2026-12-03 17:16:59] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:16:59] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc partial tp1=1
++ echo 'rc partial tp1=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-strict --mode strict --tp 1 --expect-refusal 'strict mode needs an RL-Kernel operator' --expect-refusal 'gdn_recurrence (Task 23, 24'
+WARNING 12-03 17:17:11 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:17:11 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:17:11 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:17:11] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:17:15] No HuggingFace chat template found
+WARNING 12-03 17:17:22 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:17:22 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:17:22 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:17:23 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:17:23 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:17:23 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:17:27] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.15s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.15s/it]
+[2026-12-03 17:17:35] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:17:35] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": false,
+  "refusal_names": {
+    "strict mode needs an RL-Kernel operator": false,
+    "gdn_recurrence (Task 23, 24": false
+  },
+  "pass": false
+}
+rc strict tp1=1
++ echo 'rc strict tp1=1'
++ SGLANG_ENABLE_GDN_DECODE_FUSED_PROJ_CONV=0
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe-splitproj --mode observe --tp 1
+WARNING 12-03 17:17:47 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:17:47 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:17:47 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:17:48] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:17:52] No HuggingFace chat template found
+WARNING 12-03 17:17:59 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:17:59 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:17:59 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:17:59 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:17:59 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:17:59 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:18:03] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.17s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.17s/it]
+[2026-12-03 17:18:12] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:18:12] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc observe-splitproj tp1=1
++ echo 'rc observe-splitproj tp1=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe-nooverlap --mode observe --tp 1 --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true
+WARNING 12-03 17:18:24 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:18:24 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:18:24 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:18:24] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:18:29] No HuggingFace chat template found
+WARNING 12-03 17:18:36 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:18:36 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:18:36 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:18:36 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:18:36 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:18:36 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:18:40] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.14s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.14s/it]
+[2026-12-03 17:18:49] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:18:49] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc observe-nooverlap tp1=1
++ echo 'rc observe-nooverlap tp1=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe-noradix --mode observe --tp 1 --engine-arg disable_radix_cache=true
+WARNING 12-03 17:19:01 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:19:01 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:19:01 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:19:01] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:19:05] No HuggingFace chat template found
+WARNING 12-03 17:19:12 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:19:12 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:19:12 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:19:13 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:19:13 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:19:13 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:19:17] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.08s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.08s/it]
+[2026-12-03 17:19:25] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:19:25] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc observe-noradix tp1=1
++ echo 'rc observe-noradix tp1=1'
++ use <B>
++ cd <B>
++ export PYTHONPATH=<SGL>/python:<B>
++ PYTHONPATH=<SGL>/python:<B>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-partial-gdn --mode partial --tp 1 --shadow --engine-arg disable_radix_cache=true
+WARNING 12-03 17:19:37 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:19:37 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:19:37 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:19:38] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:19:42] No HuggingFace chat template found
+WARNING 12-03 17:19:49 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:19:49 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:19:49 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:19:49 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:19:49 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:19:49 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:19:53] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.13s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.13s/it]
+[2026-12-03 17:20:02] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:20:02] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc partial-gdn tp1=1
++ echo 'rc partial-gdn tp1=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-partial-gdn-nooverlap --mode partial --tp 1 --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true
+WARNING 12-03 17:20:14 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:20:14 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:20:14 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:20:14] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:20:19] No HuggingFace chat template found
+WARNING 12-03 17:20:26 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:20:26 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:20:26 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:20:26 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:20:26 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:20:26 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:20:30] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.26s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.26s/it]
+[2026-12-03 17:20:39] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:20:39] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc partial-gdn-nooverlap tp1=1
++ echo 'rc partial-gdn-nooverlap tp1=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-strict-gdn --mode strict --tp 1 --engine-arg disable_radix_cache=true --expect-refusal 'strict mode needs an RL-Kernel operator' --expect-refusal 'projection (Task 12'
+WARNING 12-03 17:20:51 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:20:51 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:20:51 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:20:51] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:20:56] No HuggingFace chat template found
+WARNING 12-03 17:21:03 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:21:03 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:21:03 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:21:03 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:21:03 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:21:03 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:21:07] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.24s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.24s/it]
+[2026-12-03 17:21:16] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:21:16] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": false,
+  "refusal_names": {
+    "strict mode needs an RL-Kernel operator": false,
+    "projection (Task 12": false
+  },
+  "pass": false
+}
+rc strict-gdn tp1=1
++ echo 'rc strict-gdn tp1=1'
++ for TP in $TPS
++ '[' 2 = 1 ']'
++ export CUDA_VISIBLE_DEVICES=0,1
++ CUDA_VISIBLE_DEVICES=0,1
++ use <A>
++ cd <A>
++ export PYTHONPATH=<SGL>/python:<A>
++ PYTHONPATH=<SGL>/python:<A>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-observe --mode observe --tp 2
+WARNING 12-03 17:21:28 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:21:28 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:21:28 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:21:29] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:21:33] No HuggingFace chat template found
+WARNING 12-03 17:21:40 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:21:40 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:21:40 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:21:41 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:21:41 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:21:41 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:21:41 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:21:41 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:21:41 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:22:05 TP1] using attn output gate!
+[2026-12-03 17:22:05 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.04s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.04s/it]
+[2026-12-03 17:22:12 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:22:12] Received sigquit from a child process. It usually means the child failed.
+[2026-12-03 17:22:12 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:22:12] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc observe tp2=1
++ echo 'rc observe tp2=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-partial --mode partial --tp 2 --shadow
+WARNING 12-03 17:22:25 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:22:25 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:22:25 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:22:25] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:22:29] No HuggingFace chat template found
+WARNING 12-03 17:22:36 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:22:36 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:22:36 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:22:37 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:22:37 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:22:37 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:22:37 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:22:37 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:22:37 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:22:42 TP1] using attn output gate!
+[2026-12-03 17:22:42 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.07s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.08s/it]
+[2026-12-03 17:22:48 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:22:48] Received sigquit from a child process. It usually means the child failed.
+[2026-12-03 17:22:48 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:22:48] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc partial tp2=1
++ echo 'rc partial tp2=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-strict --mode strict --tp 2 --expect-refusal 'strict mode needs an RL-Kernel operator' --expect-refusal 'gdn_recurrence (Task 23, 24'
+WARNING 12-03 17:23:01 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:23:01 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:23:01 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:23:01] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:23:05] No HuggingFace chat template found
+WARNING 12-03 17:23:12 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:23:12 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:23:12 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:23:13 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:23:13 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:23:13 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:23:13 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:23:13 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:23:13 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:23:18 TP1] using attn output gate!
+[2026-12-03 17:23:18 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.04s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.04s/it]
+[2026-12-03 17:23:24 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:23:24] Received sigquit from a child process. It usually means the child failed.
+[2026-12-03 17:23:24 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:23:24] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": false,
+  "refusal_names": {
+    "strict mode needs an RL-Kernel operator": false,
+    "gdn_recurrence (Task 23, 24": false
+  },
+  "pass": false
+}
+rc strict tp2=1
++ echo 'rc strict tp2=1'
++ SGLANG_ENABLE_GDN_DECODE_FUSED_PROJ_CONV=0
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-observe-splitproj --mode observe --tp 2
+WARNING 12-03 17:23:37 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:23:37 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:23:37 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:23:37] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:23:41] No HuggingFace chat template found
+WARNING 12-03 17:23:48 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:23:48 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:23:48 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:23:49 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:23:49 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:23:49 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:23:49 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:23:49 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:23:49 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:23:54 TP1] using attn output gate!
+[2026-12-03 17:23:54 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.00s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.00s/it]
+[2026-12-03 17:24:00 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:24:00] Received sigquit from a child process. It usually means the child failed.
+[2026-12-03 17:24:00 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:24:00] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc observe-splitproj tp2=1
++ echo 'rc observe-splitproj tp2=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-observe-nooverlap --mode observe --tp 2 --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true
+WARNING 12-03 17:24:13 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:24:13 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:24:13 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:24:13] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:24:17] No HuggingFace chat template found
+WARNING 12-03 17:24:24 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:24:24 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:24:24 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:24:25 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:24:25 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:24:25 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:24:25 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:24:25 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:24:25 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:24:30 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s][2026-12-03 17:24:30 TP1] using attn output gate!
+Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.01s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.01s/it]
+[2026-12-03 17:24:36 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:24:36] Received sigquit from a child process. It usually means the child failed.
+[2026-12-03 17:24:36 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:24:36] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc observe-nooverlap tp2=1
++ echo 'rc observe-nooverlap tp2=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-observe-noradix --mode observe --tp 2 --engine-arg disable_radix_cache=true
+WARNING 12-03 17:24:49 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:24:49 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:24:49 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:24:49] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:24:53] No HuggingFace chat template found
+WARNING 12-03 17:25:00 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:25:00 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:25:00 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:25:01 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:25:01 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:25:01 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:25:01 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:25:01 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:25:01 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:25:06 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s][2026-12-03 17:25:06 TP1] using attn output gate!
+Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.02s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.02s/it]
+[2026-12-03 17:25:12 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:25:12] Received sigquit from a child process. It usually means the child failed.
+[2026-12-03 17:25:12 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:25:12] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc observe-noradix tp2=1
++ echo 'rc observe-noradix tp2=1'
++ use <B>
++ cd <B>
++ export PYTHONPATH=<SGL>/python:<B>
++ PYTHONPATH=<SGL>/python:<B>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-partial-gdn --mode partial --tp 2 --shadow --engine-arg disable_radix_cache=true
+WARNING 12-03 17:25:25 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:25:25 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:25:25 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:25:25] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:25:29] No HuggingFace chat template found
+WARNING 12-03 17:25:36 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:25:36 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:25:36 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:25:37 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:25:37 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:25:37 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:25:37 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:25:37 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:25:37 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:25:42 TP0] using attn output gate!
+[2026-12-03 17:25:42 TP1] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.07s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.07s/it]
+[2026-12-03 17:25:48 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:25:48] Received sigquit from a child process. It usually means the child failed.
+[2026-12-03 17:25:48 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:25:48] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc partial-gdn tp2=1
++ echo 'rc partial-gdn tp2=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-partial-gdn-nooverlap --mode partial --tp 2 --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true
+WARNING 12-03 17:26:01 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:26:01 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:26:01 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:26:01] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:26:05] No HuggingFace chat template found
+WARNING 12-03 17:26:12 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:26:12 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:26:12 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:26:13 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:26:13 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:26:13 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:26:13 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:26:13 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:26:13 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:26:18 TP1] using attn output gate!
+[2026-12-03 17:26:18 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.07s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.07s/it]
+[2026-12-03 17:26:25 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:26:25] Received sigquit from a child process. It usually means the child failed.
+[2026-12-03 17:26:25 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:26:25] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_started": false,
+  "ranks_reported": false,
+  "readback_clean": {},
+  "forwards": {},
+  "implementations": {},
+  "capture_rows": 0,
+  "capture_vs_sglang": {
+    "rows": 0,
+    "bitwise_equal": 0,
+    "max_abs_diff": null
+  },
+  "pass": false
+}
+rc partial-gdn-nooverlap tp2=1
++ echo 'rc partial-gdn-nooverlap tp2=1'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-strict-gdn --mode strict --tp 2 --engine-arg disable_radix_cache=true --expect-refusal 'strict mode needs an RL-Kernel operator' --expect-refusal 'projection (Task 12'
+WARNING 12-03 17:26:37 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:26:37 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:26:37 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:26:37] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:26:42] No HuggingFace chat template found
+WARNING 12-03 17:26:49 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:26:49 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:26:49 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:26:49 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:26:49 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:26:49 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:26:49 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:26:49 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:26:49 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:26:54 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s][2026-12-03 17:26:54 TP1] using attn output gate!
+Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.02s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.02s/it]
+[2026-12-03 17:27:01 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:27:01] Received sigquit from a child process. It usually means the child failed.
+[2026-12-03 17:27:01 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/tp_worker.py", line 429, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "<SGL>/python/sglang/srt/model_executor/model_runner.py", line 1122, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 137, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 256, in _build_resolved_backend
+    attn_backend = _build_backend_from_str(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 269, in _build_backend_from_str
+    _build_full_attention_backend_from_str(
+  File "<SGL>/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 283, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/attention_registry.py", line 251, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/layers/attention/flashattention_backend.py", line 282, in __init__
+    from sgl_kernel.flash_attn import (
+ModuleNotFoundError: No module named 'sgl_kernel.flash_attn'
+
+[2026-12-03 17:27:01] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": false,
+  "refusal_names": {
+    "strict mode needs an RL-Kernel operator": false,
+    "projection (Task 12": false
+  },
+  "pass": false
+}
+rc strict-gdn tp2=1
++ echo 'rc strict-gdn tp2=1'
++ [[  1 2  == *\ \1\ * ]]
++ export CUDA_VISIBLE_DEVICES=0
++ CUDA_VISIBLE_DEVICES=0
++ cd <A>
++ export PYTHONPATH=<A>
++ PYTHONPATH=<A>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe-image-sglang --mode observe --tp 1 --expect-refusal 'is not a validated revision'
+WARNING 12-03 17:27:15 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:27:15 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:27:15 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-03 17:27:16] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:27:22] No HuggingFace chat template found
+WARNING 12-03 17:27:23 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:27:23 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:27:23 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-03 17:27:28 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-03 17:27:28 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-03 17:27:28 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-03 17:27:32 PID1325802] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.26s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.26s/it]
+[2026-12-03 17:27:41 PID1325802] Scheduler hit an exception: Traceback (most recent call last):
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 7255, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 640, in __init__
+    self.init_model_worker()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 1220, in init_model_worker
+    self.init_all_attention_backends()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 1190, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "/sgl-workspace/sglang/python/sglang/srt/plugins/hook_registry.py", line 377, in wrapper
+    result = original_fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/tp_worker.py", line 432, in init_attention_backends
+    self.model_runner.init_attention_backends()
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner.py", line 1178, in init_attention_backends
+    backends = build_attention_backends(model_runner=self)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 122, in build_attention_backends
+    attn_backend = _build_resolved_backend(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 244, in _build_resolved_backend
+    full = _build_full_attention_backend_from_str(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py", line 284, in _build_full_attention_backend_from_str
+    return ATTENTION_BACKENDS[backend_str](model_runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/layers/attention/attention_registry.py", line 321, in create_flashattention_v3_backend
+    return FlashAttentionBackend(runner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/layers/attention/flashattention_backend.py", line 357, in __init__
+    self._init_flash_attention_functions(device_capability)
+  File "/sgl-workspace/sglang/python/sglang/srt/layers/attention/flashattention_backend.py", line 429, in _init_flash_attention_functions
+    from sgl_fa3 import get_scheduler_metadata
+ModuleNotFoundError: No module named 'sgl_fa3'
+
+[2026-12-03 17:27:41] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": false,
+  "refusal_names": {
+    "is not a validated revision": false
+  },
+  "pass": false
+}
+rc image-gate=1
++ echo 'rc image-gate=1'
++++ readlink -f <SITE_FS_PATH>
+++ dirname <SITE_FS_PATH>
++ HERE=<SITE_FS_PATH>
++ python <SITE_FS_PATH> <OUT>/tmpwork/runs <OUT>/S3/summary.json
+19 runs -> <OUT>/S3/summary.json
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe/
++ n=tp1-observe
++ '[' -f <OUT>/tmpwork/runs/tp1-observe//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe-image-sglang/
++ n=tp1-observe-image-sglang
++ '[' -f <OUT>/tmpwork/runs/tp1-observe-image-sglang//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe-nooverlap/
++ n=tp1-observe-nooverlap
++ '[' -f <OUT>/tmpwork/runs/tp1-observe-nooverlap//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe-noradix/
++ n=tp1-observe-noradix
++ '[' -f <OUT>/tmpwork/runs/tp1-observe-noradix//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe-splitproj/
++ n=tp1-observe-splitproj
++ '[' -f <OUT>/tmpwork/runs/tp1-observe-splitproj//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-partial/
++ n=tp1-partial
++ '[' -f <OUT>/tmpwork/runs/tp1-partial//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-partial-gdn/
++ n=tp1-partial-gdn
++ '[' -f <OUT>/tmpwork/runs/tp1-partial-gdn//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-partial-gdn-nooverlap/
++ n=tp1-partial-gdn-nooverlap
++ '[' -f <OUT>/tmpwork/runs/tp1-partial-gdn-nooverlap//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-strict/
++ n=tp1-strict
++ '[' -f <OUT>/tmpwork/runs/tp1-strict//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-strict-gdn/
++ n=tp1-strict-gdn
++ '[' -f <OUT>/tmpwork/runs/tp1-strict-gdn//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-observe/
++ n=tp2-observe
++ '[' -f <OUT>/tmpwork/runs/tp2-observe//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-observe-nooverlap/
++ n=tp2-observe-nooverlap
++ '[' -f <OUT>/tmpwork/runs/tp2-observe-nooverlap//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-observe-noradix/
++ n=tp2-observe-noradix
++ '[' -f <OUT>/tmpwork/runs/tp2-observe-noradix//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-observe-splitproj/
++ n=tp2-observe-splitproj
++ '[' -f <OUT>/tmpwork/runs/tp2-observe-splitproj//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-partial/
++ n=tp2-partial
++ '[' -f <OUT>/tmpwork/runs/tp2-partial//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-partial-gdn/
++ n=tp2-partial-gdn
++ '[' -f <OUT>/tmpwork/runs/tp2-partial-gdn//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-partial-gdn-nooverlap/
++ n=tp2-partial-gdn-nooverlap
++ '[' -f <OUT>/tmpwork/runs/tp2-partial-gdn-nooverlap//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-strict/
++ n=tp2-strict
++ '[' -f <OUT>/tmpwork/runs/tp2-strict//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-strict-gdn/
++ n=tp2-strict-gdn
++ '[' -f <OUT>/tmpwork/runs/tp2-strict-gdn//run.json ']'
++ git -c 'safe.directory=*' -C <A> status --porcelain --untracked-files=no
++ git -c 'safe.directory=*' -C <B> status --porcelain --untracked-files=no
