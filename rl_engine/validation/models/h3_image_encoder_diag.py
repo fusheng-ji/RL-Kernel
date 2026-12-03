@@ -46,6 +46,12 @@ def digest(t: Any) -> str | None:
     return h.hexdigest()[:16]
 
 
+def _public(value: str) -> str:
+    """An environment value as it may be published: a path is recorded only as ``<path>``."""
+
+    return "<path>" if "/" in value else value
+
+
 def process_state() -> dict[str, Any]:
     """The flags and environment that can change a GEMM's or an attention's kernel."""
 
@@ -71,7 +77,9 @@ def process_state() -> dict[str, Any]:
             "efficient": cuda.mem_efficient_sdp_enabled(),
             "math": cuda.math_sdp_enabled(),
         },
-        "env": {k: v for k, v in sorted(os.environ.items()) if k.startswith(_ENV_PREFIXES)},
+        "env": {
+            k: _public(v) for k, v in sorted(os.environ.items()) if k.startswith(_ENV_PREFIXES)
+        },
     }
     try:
         state["preferred_blas_library"] = str(cuda.preferred_blas_library())

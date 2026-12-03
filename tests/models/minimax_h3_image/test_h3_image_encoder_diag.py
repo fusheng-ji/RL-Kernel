@@ -70,3 +70,10 @@ def test_hooks_record_layers_first_layer_detail_and_partials_without_changing_ou
     assert rep["state"]["install"]["tp_group"] == {"available": False} or "available" in (
         rep["state"]["install"]["tp_group"]
     )
+
+
+def test_environment_paths_are_not_recorded(monkeypatch):
+    monkeypatch.setenv("CUDA_HOME", "/some/where/cuda")
+    monkeypatch.setenv("CUBLAS_WORKSPACE_CONFIG", ":16:8")
+    env = ed.process_state()["env"]
+    assert env["CUDA_HOME"] == "<path>" and env["CUBLAS_WORKSPACE_CONFIG"] == ":16:8"
