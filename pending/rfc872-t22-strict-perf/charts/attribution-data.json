@@ -1,0 +1,22 @@
+{
+  "source": "ATTRIBUTION.md (round-1 joint re-run on 2 x 4 H100, Qwen3-8B BF16, Megatron TP4 actor, vLLM TP4 rollout; runs S2/S3 sync, Y2/Y3 async, profiles P2/P3, round-1 single-GPU vLLM probe)",
+  "sync_s_per_step": {
+    "_source": "ATTRIBUTION.md section 1 (checked against the table by make_attribution_chart.py)",
+    "native": {"rollout": 11.55, "actor train": 5.41, "recompute logp": 2.26, "weight update": 1.91, "total": 21.98},
+    "strict": {"rollout": 13.68, "actor train": 6.85, "recompute logp": 2.83, "weight update": 1.94, "total": 26.16}
+  },
+  "async_s_per_step": {
+    "_source": "ATTRIBUTION.md section 1, Y3 vs Y2; no per-stage split was recorded for async",
+    "native": 16.52, "strict": 20.90
+  },
+  "tp_comm": {
+    "_source": "ATTRIBUTION.md section 2 (profiles P2/P3, rank 0, actor version 3)",
+    "native_rs_us": 381, "native_ag_us": 372, "det_all_reduce_ms": 1.33,
+    "train_call_s": {"native": 1.24, "strict": 2.16},
+    "recompute_call_s": {"native": 0.46, "strict": 0.86}
+  },
+  "eager_forward_ms": {
+    "_source": "ATTRIBUTION.md section 3 (round-1 vLLM single-GPU probe, TP1, batch 128, eager decode)",
+    "native": 23.8, "strict": 69.5, "layers": 36
+  }
+}
