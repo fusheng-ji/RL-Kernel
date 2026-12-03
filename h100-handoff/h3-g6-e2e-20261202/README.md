@@ -30,6 +30,7 @@ node.
 | **P4** (optional) | R/R `rr-ieee`, 8 steps (the default LoRA products) | 2 x 4 H100, exclusive | 60-80 min |
 | **P5** (optional) | P/P `pp-sdpa`, 8 steps (B200's pair) | 2 x 4 H100, exclusive | 30-40 min |
 | **P6** | rollout generation benchmark: vLLM-Omni (stock and its recipe's lossless setup), SGLang Diffusion (lossless), RL-Kernel's bound DiT; one request at a time | 1 x 4 H100 (node-a), exclusive | 1.5-2.5 h |
+| **P6s** | P6's SGLang arm with an SGLang environment and Hub cache made here (see P6s) | login node + 1 x 4 H100 (node-a) | 1-1.5 h |
 
 **Status (2026-12-03).** Every task is ready. The 2 x 4 B200 dry run of the G6 scripts passed (below). This head
 adds PR B's last two commits on top of that dry run (the sleep-pool return and the TP-sharded AdaLN projection);
@@ -37,8 +38,9 @@ they were not dry-run on B200 again, so **P1 is the first run of this head end t
 stop P2-P5. P6's B200 dry run did not finish (the job was preempted); run P6 last, and report a script failure as a
 result.
 
-Order: P0, then PB, then P1. Run P2 and P3 only if P1 is green. Then P6, then P4 and P5 if the allocation has time
-left. PB and P6 need one node only: run them on node-a while nothing else runs there (not during P1-P5).
+Order: P0, then PB, then P1. Run P2 and P3 only if P1 is green. Then P6, then P6s, then P4 and P5 if the
+allocation has time left. PB, P6 and P6s need one node only: run them on node-a while nothing else runs there (not
+during P1-P5). P6s-1 and P6s-2 need no GPU and can run any time before.
 
 ## Rules (as in the earlier H3 rounds)
 
@@ -77,7 +79,7 @@ Checkouts (all detached):
 ```bash
 cd <REPO>                                       # an RL-Kernel clone
 git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-h3-g6-e2e-20261202
-git worktree add --detach <RLK> FETCH_HEAD~1    # the code: fc1e49437
+git worktree add --detach <RLK> fc1e49437       # the code (an ancestor of FETCH_HEAD)
 git worktree add --detach <HW> FETCH_HEAD       # this folder (scripts, prompts, reference)
 git clone https://github.com/fusheng-ji/verl-omni.git <VERL_OMNI_RLK>
 git -C <VERL_OMNI_RLK> fetch origin handoff/h100-h3-g6-e2e-20261202
@@ -253,8 +255,10 @@ LoRA, one warmup request, then one timed request per G6 prompt (4), each with it
   arm runs only the other shape;
 - `768p`: 1344 x 768, 5 s, the shape both engines publish numbers for.
 
-Add to `<WORK>/site.env`: `SGLANG_BIN` (the SGLang environment of the 2026-11-19 round) and `SGLANG_HF_HOME` (a Hub
-cache holding `MiniMaxAI/MiniMax-H3`; SGLang loads it by Hub id, offline). Then:
+`SGLANG_BIN` and `SGLANG_HF_HOME` in `<WORK>/site.env`: this cluster has neither (an earlier version of this README
+assumed the 2026-11-19 round had left an SGLang environment; it had not). Leave them as they are for P6: its
+`sglang` arm then fails to start and is recorded as such, and P6s below runs that arm with its own environment.
+Then:
 
 ```bash
 sbatch <partition/account> --nodes=1 --gres=gpu:4 --exclusive --mem=0 --time=04:00:00 --output=<WORK>/%j.out \
@@ -268,6 +272,39 @@ shapes), `run.log`, `smi.csv` (and `sglang_server.log`).
 **Expected:** every arm and shape exits 0 with 4 timed requests. Times are reported, not gated. An arm that fails
 to start or runs out of memory is a result: report it with its log and go on to the next (the script does). B200
 dry run: not completed (preempted), so `gen_bench.py` runs here for the first time end to end.
+
+## P6s: the SGLang arm of P6, with its own environment (added 2026-12-03)
+
+This cluster has no SGLang 0.5.21 environment and no Hub cache with `MiniMaxAI/MiniMax-H3`, so P6's `sglang` arm
+cannot start as P6 is written. P6s provides both. **Wenbo allows exactly these two steps to install and to use the
+network**; everything else in the Rules stands (nothing goes into `<E>`, the image or the user site; no token is used,
+downloads are anonymous). Run P6 as written first (its `sglang` arm failing to start is a result); then P6s.
+
+| Step | Where | What | Time |
+|---|---|---|---|
+| **P6s-1** | login or CPU node with internet | `scripts/p6s_env.sh`: a new venv with SGLang 0.5.21 (pip, from PyPI and the PyTorch cu130 index; about 10 GB) | 15-30 min |
+| **P6s-2** | any node | `scripts/p6s_cache.sh`: a Hub cache of symlinks to the H3 files already here (`<H3CKPT>`, `<CKPT>/FL2VA`); **no weights are downloaded** | 1 min |
+| **P6s-3** | node-a, 4 H100, exclusive | P6's `gen_bench.sbatch` with only the `sglang` arm at `768p` | 30-60 min |
+
+```bash
+PY312=<a python3.12> DEST=<WORK>/sglang-0.5.21 bash $S/p6s_env.sh > <WORK>/P6s-env.log 2>&1        # P6s-1
+H3CKPT=<H3CKPT> FL2VA=<CKPT>/FL2VA DEST=<WORK>/sglang-hf bash $S/p6s_cache.sh > <WORK>/P6s-cache.log 2>&1   # P6s-2
+```
+
+Each script ends with `P6S_ENV_OK` / `P6S_CACHE_OK`; otherwise stop and report its log. Then set in `<WORK>/site.env`:
+`SGLANG_BIN=<WORK>/sglang-0.5.21/bin` and `SGLANG_HF_HOME=<WORK>/sglang-hf`, and add the line `export CUDA_HOME`
+(SGLang builds its all-reduce kernel on first use and looks for `nvcc` there). P6s-3:
+
+```bash
+sbatch <partition/account> --nodes=1 --gres=gpu:4 --exclusive --mem=0 --time=02:00:00 --output=<WORK>/%j.out \
+  --nodelist=<node-a> --export=ALL,THIS_DIR=$S,SITE=<WORK>/site.env,TAG=p6s,ARMS=sglang,SHAPES=768p $S/gen_bench.sbatch
+```
+
+**Expected:** `<WORK>/runs/p6-gen-p6s/summary.txt` has one line `sglang 768p exit=0` with 4 timed requests;
+`sglang-768p/gen_bench.json` holds the times and the server command, `sglang_server.log` the server's own log. This
+arm has not run end to end anywhere yet (the B200 P6 dry run was preempted), so a failure to start or an
+out-of-memory is a result: report it with `sglang_server.log` and stop P6s. Do not change SGLang's arguments.
+Return `P6s/` with both step logs, `freeze.txt` from the new venv, and the `p6-gen-p6s/` directory without videos.
 
 ## B200 reference (8 x B200, one node, same workload, same scripts' summary)
 
