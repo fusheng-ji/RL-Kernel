@@ -12,3 +12,8 @@
   - G3: Qwen3.6 layers.
 
 Bits are compared within each board, not across boards.
+
+H100 charts (`h100/G2/figs/*.png`) were re-rendered from `h100/G2/gdn_prior_art.json` with the
+survey's own `--plot` option (code at c7094a661). The PNGs that came back from the H100 run had been
+through a text-mode copy: every non-UTF-8 byte, including the PNG signature byte, was replaced by
+U+FFFD, so they could not be decoded. The JSON is unchanged.
