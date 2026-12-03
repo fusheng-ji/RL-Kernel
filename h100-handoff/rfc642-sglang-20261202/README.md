@@ -7,8 +7,11 @@ Round 1 (results `bfa34de51`) passed S0, S1 and S2, but no engine started in any
 - **Why it failed.** On SM90, SGLang's default full-attention backend is FA3, and the miles image
   has no FA3 module: `sgl_kernel.flash_attn` is missing from sglang-kernel 0.4.11, and so is
   `sgl_fa3`.
-- **B200 never used FA3.** Every B200 report records `full_attn_backend_class`
-  `TritonAttnBackend`.
+- **What B200 used.** B200 never used FA3. On its own (`attention_backend` unset) it picked:
+  - `TritonAttnBackend` with the radix cache on (9 runs);
+  - `TRTLLMHAAttnBackend` with it off (10 runs, every GDN-bound run included).
+
+  TRT-LLM MHA exists only on SM100.
 - **The change.** Round 2 passes `attention_backend="triton"` to every run (`ATTN` in
   `scripts/run_h100.sh`), so both GPUs run the same attention backend. Nothing else changed: the
   same trees A and B, slice, `_C`, tests and 19 runs.
@@ -31,14 +34,17 @@ Round 1 (results `bfa34de51`) passed S0, S1 and S2, but no engine started in any
   - the independent logprob capture;
   - run-to-run determinism.
 
-  Pinning Triton makes H100 run the attention backend that B200 ran, so the B200 reference stays
-  comparable. FA3 is not what B200 measured, and installing it would change the image.
-- **Checked on B200 (partly).**
-  - Round 1's runbook passed a full dry run on 2 x B200, and B200 picked Triton on its own.
-  - The round-2 preflight scripts were tested on their pass and stop paths.
-  - A full B200 dry run of round 2 (engines started with the backend pinned explicitly) was
-    still queued when this branch was pushed. If it fails, a fix commit follows on this branch
-    before H100 runs it. Otherwise the engine preflight stops the round within minutes.
+  Triton is the only backend that exists on both GPUs in this image: no FA3 on H100, no
+  TRT-LLM MHA off SM100. Round 2 pins it on B200 too. `reference/b200-summary.json` is now that
+  B200 run, with Triton in all 19 runs. The round-1 reference, with backends chosen on their own,
+  is kept as `reference/b200-auto-*`. Installing FA3 would change the image.
+- **Checked on B200.** A full dry run of round 2 on 2 x B200 passed:
+  - both preflights;
+  - all 19 runs, `pass` true, with `TritonAttnBackend` on every rank;
+  - `redact.sh` (0 leftovers) and `check_binaries.sh`.
+
+  That run is the new `reference/b200-*`. Compared with the round-1 reference, only the radix-off
+  runs changed: their backend changed from TRT-LLM to Triton.
 
 How to rerun:
 
@@ -213,8 +219,9 @@ The slice copies tensor bytes, so the hashes must be identical. If not, stop and
 - `tests-B.txt`: 42 passed.
 - B200 got the same counts. Any failure is a finding; keep the log.
 
-A dry run of this exact runbook on 2 x B200 (fresh worktrees and slice, `_C` build, tests, 19
-runs, `redact.sh`) reproduced every `checks` value of `reference/b200-summary.json`.
+Round 1's runbook passed a full dry run on 2 x B200 (fresh worktrees and slice, `_C` build,
+tests, 19 runs, `redact.sh`). Round 2's dry run produced the current `reference/b200-*` (Triton
+pinned).
 
 **S3.** 19 runs (10 with `TPS=1`, 9 with `TPS=2`). Compare `S3/summary.json` with
 `reference/b200-summary.json`. `reference/b200-runs.md` and `reference/b200-coverage.md` are the
@@ -249,9 +256,9 @@ Report these as they come. They are measurements, not pass/fail:
 
 | Value | B200 |
 | --- | --- |
-| RoPE shadow vs SGLang's fused QK-norm/RoPE/gate kernel, bitwise q / k / gate out of 49 calls | TP1 42 / 47 / 49, GDN TP1 39 / 46 / 49, TP2 47 / 49 / 49, GDN TP2 45 / 49 / 49; differences at most 1 BF16 ulp |
+| RoPE shadow vs SGLang's fused QK-norm/RoPE/gate kernel, bitwise q / k / gate out of 49 calls | TP1 43 / 47 / 49, GDN TP1 41 / 46 / 49, TP2 47 / 49 / 49, GDN TP2 45 / 49 / 49; differences at most 1 BF16 ulp. TP1 q was 42 or 43 in different B200 jobs |
 | Captured logprob vs SGLang sampler, bitwise out of 144 | 0, max abs diff about 0.03 (SGLang's sampler uses BF16 logits) |
-| `batch_vs_single` (request 0 alone vs in the batch of 4, bitwise rows out of 16) | native TP1 16 (all observe/partial variants), native TP2 0, GDN TP1 4 with different tokens, GDN TP2 0 |
+| `batch_vs_single` (request 0 alone vs in the batch of 4, bitwise rows out of 16) | native TP1 16 (all observe/partial variants), native TP2 0, GDN TP1 4 (same tokens with Triton; different tokens with TRT-LLM MHA in round 1), GDN TP2 0 with different tokens |
 
 The GDN TP1 row is the open finding from B200. A per-request trace put the batch dependence in
 the `b` input of the GDN. `b` comes from SGLang's native `in_proj_ba` BF16 GEMM, which is not
