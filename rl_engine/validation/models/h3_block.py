@@ -214,8 +214,8 @@ class _InterimLinear(torch.autograd.Function):
         from rl_engine.backends.shared.triton.gemm.det_gemm import _triton_gemm_fp32
 
         ctx.save_for_backward(x2, weight)
-        # BF16 operands: the pinned TF32 MMA on sm_100, so the bits do not depend on the Triton
-        # version (``_triton_gemm_fp32``)
+        # BF16 operands: the pinned TF32 MMA on sm_90 and sm_100, so the bits do not depend on
+        # the Triton version (``_triton_gemm_fp32``)
         pin = x2.dtype == weight.dtype == torch.bfloat16
         return _triton_gemm_fp32(x2, weight.t(), bf16_tf32_mma=pin).to(x2.dtype)
 

@@ -1001,12 +1001,14 @@ def _triton_gemm_fp32(
     The generic FP32-output entry points request compensated accumulation on
     NVIDIA. Direct callers retain the original four-warp arithmetic by default.
 
-    bf16_tf32_mma pins the instruction for BF16 operands on sm_100: the TF32 tensor-core
-    MMA. Triton 3.7 lowers the default IEEE dot on these promoted operands to that MMA
-    (``tcgen05.mma kind::tf32``), Triton 3.8 to an FP32 FMA chain, so without the pin the
-    bits depend on the Triton version. With it both versions emit the same MMA and give
-    Triton 3.7's bits. It only applies to BF16 operands (exact in TF32) on compute
-    capability 10.x; elsewhere it is refused or ignored.
+    bf16_tf32_mma pins the instruction for BF16 operands on sm_100 and sm_90: the TF32
+    tensor-core MMA. On sm_100, Triton 3.7 lowers the default IEEE dot on these promoted
+    operands to that MMA (``tcgen05.mma kind::tf32``), Triton 3.8 to an FP32 FMA chain, so
+    without the pin the bits depend on the Triton version. With it both versions emit the same
+    MMA and give Triton 3.7's bits. On sm_90 the strict path also differs between the two
+    versions; the pin names the Hopper TF32 MMA (``wgmma ... .tf32``) there. It only applies to
+    BF16 operands (exact in TF32) on compute capability 9.x and 10.x; elsewhere it is refused
+    or ignored.
     """
 
     a, b = a.contiguous(), b.contiguous()
@@ -1054,13 +1056,14 @@ def _triton_gemm_fp32(
 
 
 def _bf16_tf32_mma_applies(a: torch.Tensor, b: torch.Tensor) -> bool:
-    """Whether the pinned TF32 MMA applies: BF16 operands on an sm_100-class NVIDIA GPU."""
+    """Whether the pinned TF32 MMA applies: BF16 operands on an sm_90- or sm_100-class NVIDIA
+    GPU."""
 
     if a.dtype != torch.bfloat16 or b.dtype != torch.bfloat16:
         raise TypeError("bf16_tf32_mma needs BF16 operands (exact in TF32)")
     if a.device.type != "cuda" or torch.version.hip is not None:
         return False
-    return torch.cuda.get_device_capability(a.device)[0] == 10
+    return torch.cuda.get_device_capability(a.device)[0] in (9, 10)
 
 
 def _triton_gemm(

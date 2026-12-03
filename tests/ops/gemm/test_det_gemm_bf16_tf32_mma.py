@@ -3,7 +3,8 @@
 """The pinned TF32 MMA of the FP32 GEMM on BF16 operands (``bf16_tf32_mma``).
 
 Triton 3.7 lowers the default IEEE dot on promoted BF16 operands to ``tcgen05.mma kind::tf32``
-on sm_100 and Triton 3.8 to an FP32 FMA chain. The pin names the MMA, so both emit it.
+on sm_100 and Triton 3.8 to an FP32 FMA chain. The pin names the MMA, so both emit it. On sm_90
+the pin names the Hopper TF32 MMA (``wgmma ... .tf32``).
 """
 
 import re
@@ -27,16 +28,16 @@ def test_pin_does_not_apply_off_cuda():
     assert det_gemm._bf16_tf32_mma_applies(a, b) is False
 
 
-def _sm100() -> bool:
+def _pinned_arch() -> bool:
     return (
         torch.cuda.is_available()
         and torch.version.hip is None
-        and torch.cuda.get_device_capability()[0] == 10
+        and torch.cuda.get_device_capability()[0] in (9, 10)
         and det_gemm._TRITON_AVAILABLE
     )
 
 
-@pytest.mark.skipif(not _sm100(), reason="needs an sm_100 NVIDIA GPU and Triton")
+@pytest.mark.skipif(not _pinned_arch(), reason="needs an sm_90 or sm_100 NVIDIA GPU and Triton")
 def test_pinned_gemm_is_the_tf32_mma_and_repeats_bitwise(monkeypatch):
     kernel = det_gemm._det_gemm_fp32_kernel
     compiled = []
@@ -59,7 +60,10 @@ def test_pinned_gemm_is_the_tf32_mma_and_repeats_bitwise(monkeypatch):
     assert torch.equal(first, again)
     pinned, ptx = compiled[0]
     assert pinned is True
-    assert "kind::tf32" in ptx
+    if torch.cuda.get_device_capability()[0] == 10:
+        assert "kind::tf32" in ptx
+    else:
+        assert re.search(r"wgmma\.mma_async\S*\.tf32\.tf32", ptx)
     assert not re.search(r"fma\.rn\.f32", ptx)
     exact = a.double() @ w.double().t()
     assert float((first.double() - exact).norm() / exact.norm()) < 1e-4
