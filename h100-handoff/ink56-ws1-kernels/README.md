@@ -127,23 +127,25 @@ a time (same command with one stage name, same `TAG` only for stages not yet run
   `reference/b200-digest.json`; any value is acceptable, just report it. B200: all as above; four processes (two attempts, with and without an Inkling `_C`) gave identical
   digests.
 - **W3** PASS = the benchmark finishes (rc 0). There is no speed gate; report `bench.md`. B200 reference
-  (idle GPU): `reference/b200-bench.json`. What B200 showed (B200 shared with another job at 93-95 % utilization, so absolute
-  numbers are noisy; ratios are what to compare):
-  - short conv forward at 16384 tokens: Triton 0.116 ms (2304 ch) / 0.058 ms (1024 ch) vs Miles eager 1.60 /
-    0.75 ms and the scalar `_C` 0.27 / 0.13 ms; forward+backward 0.84 / 0.48 ms vs `_C` 24.5 / 13.4 ms;
-  - dynamic K/V conv at 16384 tokens: forward 0.128 ms vs Miles 1.03 ms; forward+backward 4.4 ms, dominated by
-    the no-split-K `weight_proj` gradient GEMM (M = 32);
-  - O projection: Triton FP32 tile 6.4 ms forward at 16384 tokens vs cuBLAS BF16 0.17 ms; scalar `_C` on the
-    square contract 956 ms vs Triton 2.3 ms;
-  - logprob with fused softcap: INK-32 0.50 vs 3.79 ms at 1024 tokens, INK-40 0.70 vs 11.9 ms (the unfused
-    INK-40 includes the `.tolist()` mask and validation syncs);
-  - embedding forward equal to `F.embedding`; forward+backward 0.47 vs 0.86 ms at 16384 tokens (earlier run);
-  - LM head, hidden -> selected logprob at 4096 tokens (`ink32_lm_head/T4096`): tensor-core v2 forward 18.0 ms
-    vs 73.9 ms for the FFMA path and 37.8 ms for cuBLAS FP32 logits + eager softcap/`log_softmax`;
-    forward+backward 152 vs 319 / 97.7 ms. On a moment with the GPU idle the v2 forward took 8.5 ms and the
-    backward 67.6 ms (per four-tile chunk: logit-gradient recompute 0.79 ms, `dH` 1.76 ms, `dW` 1.75 ms).
-    The v2 path needs about 1 GiB beyond the inputs for forward+backward (the weight gradient plus one
-    chunk), against 13 GiB peak for the FFMA path at 4096 tokens.
+  (idle GPU): `reference/b200-bench.json`. What B200 showed (idle GPU; at 1 and 64 tokens forward+backward is host bound on that node, about
+  0.5-1 ms for every implementation, so compare forward+backward at 4096 and 16384 tokens):
+  - short conv at 16384 tokens: forward 0.116 ms (2304 channels) / 0.058 ms (1024) vs Miles eager 1.60 /
+    0.75 ms and the scalar `_C` 0.27 / 0.13 ms; forward+backward 0.84 / 0.85 ms vs `_C` 5.39 / 4.40 ms and
+    Miles 3.85 / 1.89 ms;
+  - dynamic K/V conv at 16384 tokens: forward 0.128 ms vs Miles 1.02 ms; forward+backward 1.18 ms vs Miles
+    2.29 ms (the scalar `_C` row covers K and V together on precomputed coefficients);
+  - O projection (FP32 FFMA det-GEMM tile): 1.38 ms forward at 16384 tokens vs cuBLAS BF16 0.20 ms; on the
+    scalar `_C`'s square contract 1.03 ms vs 321 ms;
+  - softcapped logprob, fused vs unfused at 4096 tokens: INK-32 1.54 vs 3.84 ms forward, 2.89 vs 8.35 ms
+    forward+backward; INK-40 2.36 vs 6.45 ms and 3.75 vs 13.4 ms;
+  - LM head, hidden -> selected logprob at 4096 tokens: tensor-core v2 forward 8.54 ms vs 39.4 ms for the
+    FFMA path and 18.8 ms for cuBLAS FP32 logits + eager softcap/`log_softmax`; forward+backward 69.3 vs
+    149.5 / 50.4 ms (the v2 backward's two GEMMs run at about 135 TFLOPS). At 1 token the v2 forward takes
+    0.71 ms (64 programs) vs 2.9 ms (FFMA) and 0.31 ms (cuBLAS). The v2 path needs about 1 GiB beyond the
+    inputs for forward+backward (the weight gradient plus one chunk), against 13 GiB peak for the FFMA
+    path at 4096 tokens;
+  - embedding forward equals `F.embedding` (0.049 vs 0.045 ms at 16384 tokens); forward+backward 0.70 vs
+    0.86 ms.
 
 If W0 fails because the card is not SM90, stop and report. If any stage hits a Triton compile error on SM90,
 keep the whole log (it is the finding) and continue with the other stages.
@@ -190,7 +192,8 @@ for f in $(find <results checkout>/results -name '*.json'); do <PY> -c "import j
   only change from the H100 command): once with an Inkling `_C` build in the worktree (W0-W3 PASS) and once
   without (W0-W2 PASS; the environment's own `_C` lacks the Inkling symbols, so 4 existing tests skip).
   All four W2 processes produced the same digest (`reference/b200-digest.json`).
-- `reference/b200-bench.json` / `b200-bench.md` are the W3 output of that run (shared GPU, see above).
+- `reference/b200-bench.json` / `b200-bench.md` are a separate W3 run of the same scripts on an idle B200
+  (the dry-run W3 above shared its GPU with another job and is not used as the reference).
 - Peak memory measured separately: 15.3 GiB (logprob, 4096 tokens), 13.1 GiB (LM head rows, 4096 tokens),
   3.5 GiB (other rows, 16384 tokens).
 - W2 on this commit: all rows except `ink32_lm_head_tc_v2` have the same hashes as on `23d87e89a` (the code
