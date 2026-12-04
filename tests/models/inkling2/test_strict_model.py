@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: Apache-2.0
+"""INK-56 P1: strict model modes agree bitwise (tiny random config, one GPU)."""
+
+import pytest
+import torch
+
+pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA + Triton")
+
+
+def _tiny():
+    from rl_engine.models.inkling2.strict import StrictInkling2Config
+
+    return StrictInkling2Config(
+        hidden=64,
+        vocab_size=512,
+        valid_vocab=500,
+        n_heads=4,
+        n_kv_heads=2,
+        head_dim=16,
+        d_rel=4,
+        rel_extent=24,
+        sliding_window=40,
+        num_experts=16,
+        moe_hidden=32,
+        gate_rank=8,
+    )
+
+
+@pytest.fixture(scope="module")
+def model():
+    from rl_engine.models.inkling2.strict import StrictInkling2Model, random_weights
+
+    return StrictInkling2Model(random_weights(_tiny(), device="cuda", seed=3))
+
+
+def _doc(seed: int, length: int) -> torch.Tensor:
+    gen = torch.Generator().manual_seed(seed)
+    return torch.randint(0, 500, (length,), generator=gen).cuda()
+
+
+def _targets(doc: torch.Tensor) -> torch.Tensor:
+    return torch.cat((doc[1:], doc.new_full((1,), -100)))
+
+
+def _full(model, docs):
+    tokens = torch.cat(docs)
+    positions = torch.cat([torch.arange(len(d), device="cuda") for d in docs])
+    targets = torch.cat([_targets(d) for d in docs])
+    with torch.no_grad():
+        out = model.forward_full(tokens, positions, targets=targets)
+    return out, list(out.logprob.split([len(d) for d in docs]))
+
+
+def _bits(x: torch.Tensor) -> torch.Tensor:
+    return x.contiguous().view(torch.int32)
+
+
+def test_full_matches_prefill_and_decode(model):
+    from rl_engine.models.inkling2.strict import StrictKVPool
+
+    doc = _doc(0, 150)
+    out, (full,) = _full(model, [doc])
+    assert out.evidence["fallback_free"] and out.evidence["logical_visits"] == 48
+    assert out.routes.shape == (150, 48, 8)
+    for chunk in (150, 64, 7, 1):
+        pool = StrictKVPool(model.config, num_pages=4, page_size=128)
+        state = model.new_sequence(pool)
+        rows, targets = [], _targets(doc)
+        start = 0
+        prefill = min(chunk, 100)
+        rows.append(
+            model.prefill_chunk([state], [doc[:prefill]], targets=[targets[:prefill]]).logprob
+        )
+        start = prefill
+        while start < len(doc):
+            if chunk == 1:
+                step = model.decode_step([state], doc[start : start + 1], targets=targets[start])
+            else:
+                stop = min(start + chunk, len(doc))
+                step = model.prefill_chunk(
+                    [state], [doc[start:stop]], targets=[targets[start:stop]]
+                )
+            rows.append(step.logprob)
+            start += step.logprob.numel()
+        assert torch.equal(_bits(torch.cat(rows)), _bits(full)), chunk
+
+
+def test_packing_and_batch_are_bitwise(model):
+    docs = [_doc(i, n) for i, n in enumerate((90, 17, 130, 1, 45, 64, 70, 33))]
+    _, alone = _full(model, docs[:1])
+    _, packed = _full(model, docs)
+    _, reordered = _full(model, docs[::-1])
+    assert torch.equal(_bits(alone[0]), _bits(packed[0]))
+    for a, b in zip(packed, reordered[::-1], strict=True):
+        assert torch.equal(_bits(a), _bits(b))
+
+
+def test_batched_decode_matches_single(model):
+    from rl_engine.models.inkling2.strict import StrictKVPool
+
+    docs = [_doc(10 + i, 60 + 7 * i) for i in range(8)]
+    _, full = _full(model, docs)
+    pool = StrictKVPool(model.config, num_pages=64, page_size=16)
+    states = [model.new_sequence(pool) for _ in docs]
+    prompt = [5 + 3 * i for i in range(8)]
+    got = [
+        [x]
+        for x in model.prefill_chunk(
+            states,
+            [d[:p] for d, p in zip(docs, prompt, strict=True)],
+            targets=[_targets(d)[:p] for d, p in zip(docs, prompt, strict=True)],
+        ).logprob.split(prompt)
+    ]
+    for step in range(max(len(d) for d in docs)):
+        live = [i for i, d in enumerate(docs) if prompt[i] + step < len(d)]
+        if not live:
+            break
+        tok = torch.stack([docs[i][prompt[i] + step] for i in live])
+        tgt = torch.stack([_targets(docs[i])[prompt[i] + step] for i in live])
+        lp = model.decode_step([states[i] for i in live], tok, targets=tgt).logprob
+        for j, i in enumerate(live):
+            got[i].append(lp[j : j + 1])
+    for i in range(8):
+        assert torch.equal(_bits(torch.cat(got[i])), _bits(full[i])), i
+
+
+def test_attention_chunking_is_bitwise():
+    from rl_engine.models.inkling2.strict.attention import reference_attention
+
+    torch.manual_seed(0)
+    n, h, hk, d, e = 300, 4, 2, 16, 24
+    q = torch.randn(n, h, d, device="cuda").bfloat16()
+    k = torch.randn(n, hk, d, device="cuda").bfloat16()
+    v = torch.randn(n, hk, d, device="cuda").bfloat16()
+    rel = torch.randn(n, h, e, device="cuda").bfloat16()
+    pos = torch.arange(n, device="cuda")
+    seg = torch.zeros(n, dtype=torch.long, device="cuda")
+    table = torch.arange(n, device="cuda", dtype=torch.int32)[None]
+    for window in (None, 40):
+        ref = reference_attention(q, k, v, rel, pos, seg, table, 1, window=window, scale=0.25)
+        small = reference_attention(
+            q, k, v, rel, pos, seg, table, 1, window=window, scale=0.25, budget_bytes=1
+        )
+        assert torch.equal(ref[0], small[0]) and torch.equal(ref[1], small[1])
+        last = reference_attention(
+            q[-1:], k, v, rel[-1:], pos[-1:], seg[:1], table, 1, window=window, scale=0.25
+        )
+        assert torch.equal(last[0], ref[0][-1:]) and torch.equal(last[1], ref[1][-1:])
+
+
+def test_forward_full_backward_runs(model):
+    doc = _doc(5, 40)
+    weights = model.weights
+    weights.layers[3].wq.requires_grad_(True)
+    try:
+        out = model.forward_full(doc, torch.arange(40, device="cuda"), targets=_targets(doc))
+        out.logprob.sum().backward()
+        grad = weights.layers[3].wq.grad
+        assert grad is not None and bool(torch.isfinite(grad).all())
+    finally:
+        weights.layers[3].wq.requires_grad_(False)
+        weights.layers[3].wq.grad = None
+
+
+def test_separate_local_page_table(model):
+    """Local (window) visits may live in other pages, as in SGLang's SWA sub-pool."""
+    from rl_engine.models.inkling2.strict import StrictKVPool
+
+    doc = _doc(7, 90)
+    _, (full,) = _full(model, [doc])
+    pool = StrictKVPool(model.config, num_pages=32, page_size=8)
+    state = model.new_sequence(pool)
+    state.local_pages = pool.allocate(12)[::-1]
+    targets = _targets(doc)
+    rows = [model.prefill_chunk([state], [doc[:50]], targets=[targets[:50]]).logprob]
+    for i in range(50, 90):
+        rows.append(model.decode_step([state], doc[i : i + 1], targets=targets[i]).logprob)
+    assert torch.equal(_bits(torch.cat(rows)), _bits(full))

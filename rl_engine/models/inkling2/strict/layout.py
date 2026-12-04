@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Row layouts shared by the strict model and its framework bindings.
+
+A call processes ``N`` packed rows grouped into contiguous segments (training:
+documents; inference: requests). ``full_layout`` is the training layout
+``forward_full`` uses; ``cached_layout`` builds the same fields for rows
+appended to sequences that already hold ``prefix_len`` tokens. Bindings that
+keep their own module tree (Miles TorchTitan) call these and
+``conv_history`` so key order and convolution history match bitwise.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import torch
+
+
+@dataclass
+class StrictLayout:
+    seg: torch.Tensor  # [N] segment of each row (int64)
+    pos: torch.Tensor  # [N] position inside the segment's document (int64)
+    tau: torch.Tensor  # [N] FP32 full-attention log scaling
+    hist_index: torch.Tensor  # [N, taps-1] rows of cat(state, x): lag 1 .. taps-1
+    state_index: torch.Tensor  # [S, taps-1] rows of cat(state, x): next state, oldest first
+    num_segments: int
+    taps: int  # kernel taps - 1 (history length)
+    # Training attention key table over the fresh K/V rows (block_size 1); None for inference.
+    block_table: torch.Tensor | None = None
+    block_size: int = 1
+
+
+def log_scaling_tau(pos: torch.Tensor, n_floor: int, alpha: float) -> torch.Tensor:
+    """Miles ``PackedDocs`` tau: ``1 + alpha * log(max((pos + 1) / n_floor, 1))`` in FP32."""
+    ratio = (pos + 1).float() / n_floor
+    return 1.0 + alpha * torch.log(torch.clamp(ratio, min=1.0))
+
+
+def _history_index(seg, local, starts, lengths, num_segments: int, taps: int):
+    device = seg.device
+    lags = torch.arange(1, taps + 1, device=device)
+    back = local[:, None] - lags[None, :]
+    rows = torch.arange(seg.shape[0], device=device)
+    from_x = num_segments * taps + rows[:, None] - lags[None, :]
+    from_state = seg[:, None] * taps + taps + back
+    hist_index = torch.where(back >= 0, from_x, from_state)
+    q = torch.arange(taps, device=device)
+    ext = lengths[:, None] + q[None, :]  # index into [state_s; x_s]
+    state_index = torch.where(
+        ext < taps,
+        torch.arange(num_segments, device=device)[:, None] * taps + ext,
+        num_segments * taps + starts[:, None] + ext - taps,
+    )
+    return hist_index, state_index
+
+
+def full_layout(
+    positions: torch.Tensor,
+    *,
+    sconv_kernel: int = 4,
+    log_n_floor: int = 8192,
+    log_alpha: float = 0.1,
+) -> StrictLayout:
+    """Packed training layout; ``positions`` restart at 0 at every document (Miles)."""
+    pos = positions.long()
+    n = pos.shape[0]
+    if pos.ndim != 1 or n == 0 or int(pos[0]) != 0:
+        raise ValueError("positions must be a nonempty 1-D packed sequence starting at 0")
+    steps = pos[1:] - pos[:-1]
+    if bool(((steps != 1) & (pos[1:] != 0)).any()):
+        raise ValueError("positions must count 0, 1, 2, ... within each document")
+    starts = torch.nonzero(pos == 0).flatten()
+    lengths = torch.diff(starts, append=torch.tensor([n], device=pos.device))
+    seg = torch.cumsum((pos == 0).long(), 0) - 1
+    width = int(lengths.max())
+    table = (starts[:, None] + torch.arange(width, device=pos.device)[None, :]).clamp(max=n - 1)
+    taps = sconv_kernel - 1
+    hist_index, state_index = _history_index(seg, pos, starts, lengths, len(starts), taps)
+    return StrictLayout(
+        seg=seg,
+        pos=pos,
+        tau=log_scaling_tau(pos, log_n_floor, log_alpha),
+        hist_index=hist_index,
+        state_index=state_index,
+        num_segments=len(starts),
+        taps=taps,
+        block_table=table.to(torch.int32),
+        block_size=1,
+    )
+
+
+def cached_layout(
+    segments: list[tuple[int, int, int]],
+    *,
+    device: torch.device | str,
+    sconv_kernel: int = 4,
+    log_n_floor: int = 8192,
+    log_alpha: float = 0.1,
+) -> StrictLayout:
+    """Inference layout from ``(row_start, row_end, prefix_len)`` per segment, in row order."""
+    if not segments:
+        raise ValueError("need at least one segment")
+    expected = 0
+    for start, end, prefix in segments:
+        if start != expected or end <= start or prefix < 0:
+            raise ValueError("segments must tile the rows contiguously, each nonempty")
+        expected = end
+    counts = torch.tensor([e - s for s, e, _ in segments], device=device)
+    starts = torch.tensor([s for s, _, _ in segments], device=device)
+    prefix = torch.tensor([p for _, _, p in segments], device=device)
+    seg = torch.repeat_interleave(torch.arange(len(segments), device=device), counts)
+    local = torch.arange(expected, device=device) - starts[seg]
+    pos = prefix[seg] + local
+    taps = sconv_kernel - 1
+    hist_index, state_index = _history_index(seg, local, starts, counts, len(segments), taps)
+    return StrictLayout(
+        seg=seg,
+        pos=pos,
+        tau=log_scaling_tau(pos, log_n_floor, log_alpha),
+        hist_index=hist_index,
+        state_index=state_index,
+        num_segments=len(segments),
+        taps=taps,
+    )
+
+
+def conv_history(
+    x: torch.Tensor, layout: StrictLayout, state: torch.Tensor | None = None
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return (history [N, taps-1, C] for ``ops.short_conv``, next state [S, taps-1, C]).
+
+    ``state`` [S, taps-1, C] holds each segment's previous raw inputs, oldest
+    first (zeros / None for a sequence that starts in this call).
+    """
+    s, taps, c = layout.num_segments, layout.taps, x.shape[-1]
+    if state is None:
+        flat = x.new_zeros((s * taps, c))
+    else:
+        if state.shape != (s, taps, c):
+            raise ValueError(f"conv state must be {(s, taps, c)}, got {tuple(state.shape)}")
+        flat = state.to(x.dtype).reshape(s * taps, c)
+    ext = torch.cat((flat, x))
+    return ext[layout.hist_index], ext[layout.state_index]
