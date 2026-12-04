@@ -11,7 +11,10 @@ on purpose):
                release of the stock DiT), as the R/R rollout runs it (eager)
   sglang       SGLang Diffusion's lossless 4-GPU path (Ulysses 4, encoder parallel auto,
                performance mode speed), served over HTTP on this node; the client polls
-               every 50 ms
+               every 50 ms. SGLANG_SERVE_ARGS (environment, split on spaces) replaces
+               "--performance-mode speed" with other residency flags of SGLang's own
+               (e.g. "--performance-mode auto": its default memory policy); they move
+               weights between CPU and GPU, not the model's math
 
 Shapes: g6 = 384 x 256, 5.0417 s (121 frames), the G6 workload (vLLM-Omni arms only: SGLang's
 T2VA aspect ratios do not include 3:2); 768p = 1344 x 768, 5 s, the shape both engines publish.
@@ -255,7 +258,8 @@ def run_sglang(args, texts: list[str]) -> dict:
     cmd = [
         "sglang", "serve", "--model-path", args.sglang_model, "--model-variant", "fl2va",
         "--num-gpus", "4", "--ulysses-degree", "4", "--encoder-parallel", "auto",
-        "--performance-mode", "speed", "--port", str(port),
+        *os.environ.get("SGLANG_SERVE_ARGS", "--performance-mode speed").split(),
+        "--port", str(port),
     ]  # fmt: skip
     log = open(args.out / "sglang_server.log", "w")
     server = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)

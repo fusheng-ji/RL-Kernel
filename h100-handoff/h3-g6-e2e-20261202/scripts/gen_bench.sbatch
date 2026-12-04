@@ -6,6 +6,7 @@
 # usage: sbatch [--partition/--account/--time/--output] --gres=gpu:4 --exclusive --mem=0 \
 #          --export=ALL,THIS_DIR=<this scripts dir>,SITE=<site env file>,TAG=<tag>[,ARMS="...",SHAPES="..."] gen_bench.sbatch
 # Defaults: ARMS="omni-stock omni-recipe rlk sglang", SHAPES="g6 768p" (sglang runs 768p only).
+# Optional SGLANG_SERVE_ARGS: the sglang arm's residency flags in place of "--performance-mode speed" (gen_bench.py).
 set -u
 : "${THIS_DIR:?}" "${SITE:?}" "${TAG:?}"
 source "$SITE"
@@ -25,6 +26,7 @@ for shape in $SHAPES; do
     [[ $arm == sglang && $shape == g6 ]] && continue
     out=$RUN/$arm-$shape; mkdir -p "$out"
     nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits -l 2 > "$out/smi.csv" & smi=$!
+    (while :; do free -m | awk '/^Mem:/ {print $3}'; sleep 2; done) > "$out/host_mem_used_MiB.txt" & hostmem=$!
     if [[ $arm == sglang ]]; then
       (export PATH=$SGLANG_BIN:$PATH HF_HOME=$SGLANG_HF_HOME HF_HUB_OFFLINE=1 PYTHONPATH=; \
        timeout ${ARM_TIMEOUT:-5400} "$SGLANG_BIN/python" "$THIS_DIR/gen_bench.py" --arm sglang --shape "$shape" \
@@ -36,9 +38,12 @@ for shape in $SHAPES; do
         > "$out/run.log" 2>&1
     fi
     rc=$?
-    kill $smi 2>/dev/null
+    kill $smi $hostmem 2>/dev/null
     peak=$(awk -F', ' '{if ($2 > m) m = $2} END {print m}' "$out/smi.csv")
-    echo "$arm $shape exit=$rc peak_MiB=$peak $(tail -1 "$out/run.log" | cut -c1-200)" | tee -a "$RUN/summary.txt"
+    hostpeak=$(sort -n "$out/host_mem_used_MiB.txt" | tail -1)
+    extra=; [[ $arm == sglang ]] && extra="serve_args=\"${SGLANG_SERVE_ARGS:---performance-mode speed}\" "
+    echo "$arm $shape exit=$rc peak_MiB=$peak host_used_peak_MiB=$hostpeak $extra$(tail -1 "$out/run.log" | cut -c1-200)" \
+      | tee -a "$RUN/summary.txt"
     sleep 20  # let the previous engine's processes go before the next arm starts
   done
 done
