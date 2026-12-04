@@ -10,7 +10,7 @@ H100 what was run on B200, as supplementary proof that the implementation is not
 | Stage | Proves | B200 |
 |---|---|---|
 | **M0** preflight | image, Miles revision, RL-Kernel checkout; the bootstrap seam and the strict package import on SM90; unit tests | n/a (identities recorded in the B200 jobs) |
-| **M1** binding check (1 GPU) | Miles model built through the RL-Kernel package in strict mode == `forward_full`, bit for bit (tiny model with backward; real checkpoint) | 0 bit mismatches on tiny (192 tokens) and real (8,616 tokens, 2 packed samples, with backward) |
+| **M1** binding check (1 GPU) | Miles model built through the RL-Kernel package in strict mode == `forward_full`, bit for bit (tiny model with backward; real checkpoint) | code of this branch, `ARITH=v1`: 0 bit mismatches on tiny (192 tokens) and real (8,616 tokens, 2 packed samples, with backward; 106.8 s, 670 finite gradients) |
 | **M2** EP8 / FSDP2 (2 x 4) | the passthrough package is inert (bitwise equal to native); the strict arm trains under EP8/FSDP2 across two nodes with 48 visits and no fallback per forward; its trainer `old_log_probs` == `forward_full` | one node x 8 B200 run, pending at the time of writing |
 
 How strict is turned on (`rl_engine/integrations/common/inkling2_strict_env.py`): both arms run the unchanged
@@ -31,8 +31,13 @@ reference, so no timing is a performance result).
   both nodes. Its H0 and H1 must have passed: `<WORK>/images/miles-inkling2-mini.sqsh`,
   `<WORK>/runs/h0/image_digest.txt`, `<WORK>/models/Inkling-2-Mini-bf16` (BF16 conversion, `bf16 tensors: 1116`),
   `<WORK>/datasets/dapo-math-17k`. Nothing is downloaded or installed by this handoff. Outputs go to `<WORK>/ink56/runs/`.
-- `<RLK>`: a clean checkout of the combined INK-56 handoff branch (it holds this folder, the binding and the strict
-  model package `rl_engine/models/inkling2/strict`). Do not edit it while a stage runs.
+- `<RLK>`: a clean checkout of `handoff/h100-ink56-miles-binding-20261204` (this branch). It holds this folder, the
+  Miles binding and the strict model package `rl_engine/models/inkling2/strict` (merged from the strict-model branch at
+  `ac9d8e39d`, which includes the ops-kernels Triton ops `3e65c4ccc`). M0 checks that the code is exactly what was
+  validated on B200: `git rev-parse HEAD:rl_engine` = `de47a6e142962b347a1d74ebd0ed96cc397ff03c` and
+  `git rev-parse HEAD:tests` = `905bca142fc9a1887a30e4835f1c6728397cf7b5` (whole merged tree on B200:
+  `466a9ef52a56ade38c8510f34a390738fcb1649d`; later commits on this branch touch only this folder). Do not edit
+  `<RLK>` while a stage runs.
 - `<THIS_DIR>`: `<RLK>/h100-handoff/ink56-miles-binding`.
 - `<PART>`, `<ACCOUNT>`: your Slurm partition and account. Job names stay `exp`.
 
@@ -40,6 +45,10 @@ reference, so no timing is a performance result).
 SB="sbatch -p <PART> -A <ACCOUNT> --output=<WORK>/ink56/jobs/exp-%j.out"
 mkdir -p <WORK>/ink56/jobs
 ```
+
+Arithmetic contract: `RL_KERNEL_INKLING2_ARITH=v1` (det GEMM tile, reference attention and MoE), set by
+`scripts/strict_env.sh`. The faster `v2` contract is not part of this handoff; it comes as a later revision once it
+passes on B200.
 
 No `pip install` anywhere: everything runs in the Miles image with `<RLK>` on `PYTHONPATH`. `rl_engine._C` is not
 needed (all strict operators are Triton or PyTorch); the log line `Core binary extension (_C) unavailable` is
@@ -64,7 +73,10 @@ $SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK>,TAG=r1 --time=00:30:00 <T
 Pass (`<WORK>/ink56/runs/m0_preflight-<TAG>/`):
 - `identity.txt`: `image_digest` equals `image_digest_expected`; `miles` equals `miles_expected`
   (`1e1d3fe833fcd79c072c35149a56937536492559`); `miles_status []` and `rlk_status []`; `gpu NVIDIA H100 ... sm90`;
-  `b200-rollout0.pt` sha256 `fcc7356b809b16261c58fcaaf16855549f8611f7bef821ed07a6984787415eff`. Report the SGLang status line as it is.
+  `b200-rollout0.pt` sha256 `fcc7356b809b16261c58fcaaf16855549f8611f7bef821ed07a6984787415eff`;
+  `rlk_rl_engine_tree` and `rlk_tests_tree` equal their `_expected` lines. Report the SGLang status line as it is.
+  (The git calls on `<RLK>` pass `-c safe.directory=<RLK>` for that command only: the container's remapped root
+  does not own the mounted checkout. No global or node setting changes.)
 - `seam.txt`: roots start with `rl_engine.integrations.orchestrators.miles.titan_models`; package
   `rl_engine.integrations.orchestrators.miles.titan_models.inkling2`; `train_env_vars forwards strict env: True`;
   `strict package available: True`.
@@ -169,7 +181,8 @@ decided: `e2e_acceptance.validate_pair` still requires 8 x B200, and this handof
 
 ## Return
 
-Branch `handoff/h100-ink56-strict-results-<YYYYMMDD>`, folder `results/<stage>/` (`M0/`, `M1/`, `M2/`, later
+Branch `handoff/h100-ink56-strict-results-20261204` (shared by the INK-56 handoffs), folder
+`results/miles-binding/<stage>/` (`M0/`, `M1/`, `M2/`, later
 `E1/`, `E2/`, `E3/` with the same files as the native H3/H5/H6 returns plus `readback/` and
 `strict_launch_env.txt`), plus
 `not-green-attempts/` if any. Per stage, the whole run directory except `triton/`, `tmp/`, `*/out/` and model
@@ -183,6 +196,17 @@ Before pushing:
 - **Binary files** (`*.pt`) are copied byte for byte, never edited: record `sha256sum` before and after the copy and
   check each loads (`python3 -c "import torch,sys; torch.load(sys.argv[1], weights_only=False)" <file>`).
 - `git add -f` the `*.log` files; commit with `git commit -s`, no AI attribution lines.
+
+## Code in this branch and its dependencies
+
+- Miles binding (this session): `rl_engine/integrations/orchestrators/miles/` (`titan_bootstrap/`, `titan_models/`,
+  `inkling2_recipe.py`), `rl_engine/integrations/common/inkling2_strict_env.py`,
+  `rl_engine/validation/models/inkling2/{miles_binding_check,miles_strict_parity,miles_run_report}.py`, on top of
+  `test/inkling2-miles-native-strict` (`cab48e08a`).
+- Strict model (ink56-strict-model session), merged at `ac9d8e39d`: `rl_engine/models/inkling2/strict/`, which
+  already merges the ops-kernels Triton ops `3e65c4ccc`.
+- Not needed for M0-M2: the SGLang strict package and WS2 (the bootstrap leaves SGLang native and does not touch the
+  actor when they are absent), `moe_triton` (only for `ARITH=v2`).
 
 ## Files
 

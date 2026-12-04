@@ -7,5 +7,5 @@
 RLK=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
 READBACK=$RUN/readback
 source "$RLK/h100-handoff/ink56-miles-binding/scripts/strict_env.sh" strict
-{ env | grep -E "^RL_KERNEL_INKLING2_" | sort; echo "PYTHONPATH=$PYTHONPATH"; echo "rlk $(git -C "$RLK" rev-parse HEAD 2>&1)"; } > "$RUN/strict_launch_env.txt"
+{ env | grep -E "^RL_KERNEL_INKLING2_" | sort; echo "PYTHONPATH=$PYTHONPATH"; echo "rlk $(git -c safe.directory="$RLK" -C "$RLK" rev-parse HEAD 2>&1)"; } > "$RUN/strict_launch_env.txt"
 exec bash "$THIS/scripts/h5_run.sh" "$@"

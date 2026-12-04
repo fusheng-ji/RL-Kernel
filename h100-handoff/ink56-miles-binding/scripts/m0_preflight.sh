@@ -12,8 +12,12 @@ MILES_REV=1e1d3fe833fcd79c072c35149a56937536492559
   echo "miles_status [$(git -C /root/miles status --porcelain -uno | tr '\n' ' ')]"
   echo "sglang $(git -C /sgl-workspace/sglang rev-parse HEAD)"
   echo "sglang_status [$(git -C /sgl-workspace/sglang status --porcelain -uno | tr '\n' ' ')]"
-  echo "rlk $(git -C $RLK rev-parse HEAD)"
-  echo "rlk_status [$(git -C $RLK status --porcelain -uno | tr '\n' ' ')]"
+  echo "rlk $(git -c safe.directory=$RLK -C $RLK rev-parse HEAD)"
+  echo "rlk_status [$(git -c safe.directory=$RLK -C $RLK status --porcelain -uno | tr '\n' ' ')]"
+  echo "rlk_rl_engine_tree $(git -c safe.directory=$RLK -C $RLK rev-parse HEAD:rl_engine)"
+  echo "rlk_rl_engine_tree_expected de47a6e142962b347a1d74ebd0ed96cc397ff03c"
+  echo "rlk_tests_tree $(git -c safe.directory=$RLK -C $RLK rev-parse HEAD:tests)"
+  echo "rlk_tests_tree_expected 905bca142fc9a1887a30e4835f1c6728397cf7b5"
   python3 -c "import sys,torch,triton;print('python',sys.version.split()[0]);print('torch',torch.__version__);print('triton',triton.__version__);p=torch.cuda.get_device_properties(0);print('gpu',p.name,f'sm{p.major}{p.minor}',p.total_memory>>30,'GiB')"
   (cd $WORK/models/Inkling-2-Mini-bf16 && sha256sum config.json model.safetensors.index.json)
   sha256sum $THIS/reference/b200-rollout0.pt
