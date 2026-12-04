@@ -11,16 +11,19 @@ changed; the engine flags Miles passes stay as they are.
 ```bash
 export PYTHONPATH=<RL-Kernel checkout>:$PYTHONPATH
 export SGLANG_EXTERNAL_MODEL_PACKAGE=rl_engine.integrations.engines.rollout.sglang.inkling2_strict
-export RLK_INKLING2_SGLANG_MODE=strict        # or passthrough: the native model, unchanged
+export RL_KERNEL_INKLING2_STRICT=1   # unset or 0: the package serves the native model
 ```
 
-Optional:
+The variables are the ones the trainer binding reads (`RL_KERNEL_INKLING2_*`); Miles
+copies them into its Ray runtime_env, and SGLang's scheduler processes inherit them.
 
 | Variable | Effect |
 | --- | --- |
-| `RLK_INKLING2_SGLANG_VERIFY_WEIGHTS=<checkpoint dir>` | after the first load, compare every weight view with the checkpoint bits; refuse to serve on a mismatch |
-| `RLK_INKLING2_SGLANG_RECORD_DIR=<dir>` | one file per forward: per request `rid`, positions and the `[rows, 48, 8]` routes (selection order), plus the 48-visit evidence |
-| `RLK_INKLING2_STRICT_ATTENTION`, `RLK_INKLING2_STRICT_MOE` | strict model backends (default `reference`) |
+| `RL_KERNEL_INKLING2_READBACK_DIR=<dir>` | one JSON line per forward in `sglang-gpu<device>-<pid>.jsonl` (`t`, `side`, `logical_visits`, `complete`, `fallback_free`, `fallbacks`), next to the trainer's `trainer-*.jsonl` |
+| `RL_KERNEL_INKLING2_ATTENTION_BACKEND`, `RL_KERNEL_INKLING2_MOE_BACKEND` | strict model backends (default `reference`) |
+| `RL_KERNEL_INKLING2_SGLANG_MODE=passthrough` | diagnostic: load the package, serve the native model |
+| `RL_KERNEL_INKLING2_SGLANG_VERIFY_WEIGHTS=<checkpoint dir>` | after the first load, compare every weight view with the checkpoint bits; refuse to serve on a mismatch |
+| `RL_KERNEL_INKLING2_SGLANG_ROUTES_DIR=<dir>` | one file per forward: per request `rid`, positions and the `[rows, 48, 8]` routes (selection order) |
 
 ## What the package does
 

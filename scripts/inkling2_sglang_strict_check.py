@@ -93,7 +93,8 @@ class Server:
         env = dict(os.environ)
         if mode != "native":
             env["SGLANG_EXTERNAL_MODEL_PACKAGE"] = PACKAGE
-            env["RLK_INKLING2_SGLANG_MODE"] = mode
+            env["RL_KERNEL_INKLING2_STRICT"] = "1" if mode == "strict" else "0"
+            env["RL_KERNEL_INKLING2_SGLANG_MODE"] = mode
             env["PYTHONPATH"] = REPO + os.pathsep + env.get("PYTHONPATH", "")
         cmd = [
             sys.executable,

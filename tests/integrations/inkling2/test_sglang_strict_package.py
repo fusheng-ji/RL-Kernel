@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """CPU tests of the SGLang strict package glue (SGLang itself is stubbed)."""
 
+import json
 import sys
 from types import ModuleType, SimpleNamespace
 
@@ -180,22 +181,45 @@ def test_cache_segments_tables_and_conv(monkeypatch):
     assert dec.segments == [(0, 1, 5), (1, 2, 2)] and dec.is_decode
 
 
-def test_recorder_requires_complete_evidence(monkeypatch, tmp_path):
-    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import recorder
+def test_recorder_routes_readback_and_evidence(monkeypatch, tmp_path):
+    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import env, recorder
 
     seg = SimpleNamespace(row_start=0, row_end=2, prefix_len=3, seq_len=5)
     cache = SimpleNamespace(num_rows=2, is_decode=False, requests=[seg])
-    fb = SimpleNamespace(req_pool_indices=torch.tensor([4]))
+    fb = SimpleNamespace(rids=["r0"], req_pool_indices=torch.tensor([4]))
+    records = [{"fallback": None}] * 48
     good = SimpleNamespace(
-        evidence={"fallback_free": True, "logical_visits": 48},
+        evidence={
+            "fallback_free": True,
+            "logical_visits": 48,
+            "complete": True,
+            "records": records,
+        },
         routes=torch.zeros(2, 48, 8, dtype=torch.int32),
     )
-    recorder.record_forward(fb, cache, good, str(tmp_path))
-    saved = torch.load(next(tmp_path.iterdir()))
-    assert saved["requests"][0]["key"] == "slot4" and saved["requests"][0]["positions"] == (3, 5)
+    monkeypatch.setenv(env.ROUTES_DIR, str(tmp_path / "routes"))
+    monkeypatch.setenv(env.READBACK_DIR, str(tmp_path / "readback"))
+    recorder.record_forward(fb, cache, good)
+    saved = torch.load(next((tmp_path / "routes").iterdir()))
+    assert saved["requests"][0]["key"] == "r0" and saved["requests"][0]["positions"] == (3, 5)
     assert saved["requests"][0]["routes"].shape == (2, 48, 8)
+    (line,) = next((tmp_path / "readback").iterdir()).read_text().splitlines()
+    row = json.loads(line)
+    assert row["side"] == "sglang" and row["logical_visits"] == 48 and row["fallback_free"]
+    assert row["fallbacks"] == []
     bad = SimpleNamespace(
-        evidence={"fallback_free": False, "logical_visits": 47}, routes=good.routes
+        evidence={"fallback_free": False, "logical_visits": 47, "records": []}, routes=good.routes
     )
     with pytest.raises(RuntimeError, match="evidence"):
-        recorder.record_forward(fb, cache, bad, None)
+        recorder.record_forward(fb, cache, bad)
+
+
+def test_mode_follows_the_shared_switch():
+    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import env
+
+    assert env.selected_mode({}) == "passthrough"
+    assert env.selected_mode({env.STRICT: "1"}) == "strict"
+    assert env.selected_mode({env.STRICT: "1", env.SGLANG_MODE: "passthrough"}) == "passthrough"
+    assert env.backends({env.ATTENTION_BACKEND: "triton"})["attention_backend"] == "triton"
+    with pytest.raises(ValueError):
+        env.selected_mode({env.STRICT: "yes"})

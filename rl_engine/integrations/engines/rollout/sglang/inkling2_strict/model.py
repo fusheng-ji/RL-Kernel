@@ -23,21 +23,6 @@ import torch
 from sglang.srt.models.inkling2 import Inkling2LoopForConditionalGeneration as _NativeInkling2Loop
 
 logger = logging.getLogger(__name__)
-MODE_ENV = "RLK_INKLING2_SGLANG_MODE"
-MODES = ("passthrough", "strict")
-# optional: checkpoint dir; after every load the weight views are compared bitwise
-VERIFY_ENV = "RLK_INKLING2_SGLANG_VERIFY_WEIGHTS"
-# optional: directory for per-forward routing / evidence records
-RECORD_ENV = "RLK_INKLING2_SGLANG_RECORD_DIR"
-ATTENTION_ENV = "RLK_INKLING2_STRICT_ATTENTION"
-MOE_ENV = "RLK_INKLING2_STRICT_MOE"
-
-
-def selected_mode() -> str:
-    mode = os.environ.get(MODE_ENV, "strict")
-    if mode not in MODES:
-        raise ValueError(f"{MODE_ENV} must be one of {MODES}, got {mode!r}")
-    return mode
 
 
 def _disable_decode_cuda_graph() -> None:
@@ -68,7 +53,9 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
 
     def __init__(self, config, quant_config=None, prefix: str = ""):
         super().__init__(config, quant_config=quant_config, prefix=prefix)
-        self.rlk_mode = selected_mode()
+        from . import env
+
+        self.rlk_mode = env.selected_mode()
         logger.info("RL-Kernel Inkling2 SGLang model package active, mode=%s", self.rlk_mode)
         self.rlk_strict = None
         self.rlk_loads = 0
@@ -97,6 +84,7 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
     def _rlk_bind_weights(self) -> None:
         from rl_engine.models.inkling2.strict import StrictInkling2Model
 
+        from . import env
         from .logprob import swap_logits_processor
         from .weights import SGLangWeightViews, strict_weights_from, verify_against_checkpoint
 
@@ -104,14 +92,13 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
         strict_weights = strict_weights_from(self.rlk_config, lambda n: views.get("model.llm." + n))
         self.rlk_strict = StrictInkling2Model(
             strict_weights,
-            attention_backend=os.environ.get(ATTENTION_ENV, "reference"),
-            moe_backend=os.environ.get(MOE_ENV, "reference"),
+            **env.backends(),
         )
         self.rlk_loads += 1
         if self.rlk_loads == 1:
             swap_logits_processor(self.llm.logits_processor, self._rlk_head())
-            if os.environ.get(VERIFY_ENV):
-                report = verify_against_checkpoint(views, os.environ[VERIFY_ENV])
+            if os.environ.get(env.VERIFY_WEIGHTS):
+                report = verify_against_checkpoint(views, os.environ[env.VERIFY_WEIGHTS])
                 logger.info("strict Inkling2 weight views vs checkpoint: %s", json.dumps(report))
                 if report["mismatched"]:
                     raise RuntimeError(
@@ -163,7 +150,7 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
         cache = SGLangStrictCache(forward_batch, self.text_config)
         # forward_cached checks that positions are prefix_len + 0, 1, ... per request
         out = self.rlk_strict.forward_cached(input_ids, positions, cache)
-        record_forward(forward_batch, cache, out, os.environ.get(RECORD_ENV))
+        record_forward(forward_batch, cache, out)
         return self.llm.logits_processor(input_ids, out.hidden, self.llm.lm_head, forward_batch)
 
 

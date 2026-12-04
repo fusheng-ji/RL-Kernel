@@ -1,43 +1,70 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Per-forward routing ([rows, 48, 8], selection order) and 48-visit evidence records.
+"""Per-forward evidence (48 visits, fallback-free) and routing records.
 
-The strict gate's choices come straight from the strict model's output (one
-``route`` per visit), not from SGLang's routed-experts capturer, which indexes
-24 physical layers and would let the three core passes overwrite each other.
+Every strict forward must report 48 logical visits, all fallback-free;
+otherwise the request fails instead of returning a logprob.
 
-When ``RLK_INKLING2_SGLANG_RECORD_DIR`` is set, every forward appends one file
-``fwd-<pid>-<n>.pt`` holding, per request, its key (``rid`` when SGLang exposes
-it, else the request-pool slot), the absolute positions of its rows and their
-routes, plus the forward's evidence report. INK-59 ``export_selected_logprob``
-consumes the routes after the caller aligns them with its token rows.
+``RL_KERNEL_INKLING2_READBACK_DIR``: one JSON line per forward in
+``sglang-gpu<device>-<pid>.jsonl`` (the trainer writes ``trainer-*.jsonl`` to the
+same directory); ``miles_run_report --readback`` aggregates them per step.
+
+``RL_KERNEL_INKLING2_SGLANG_ROUTES_DIR``: one ``fwd-<pid>-<n>.pt`` per forward
+holding, per request, its ``rid``, the positions of its rows and their routes
+(``[rows, 48, 8]``, selection order). The routes come from the strict gate, not
+from SGLang's routed-experts capturer, which indexes 24 physical layers so the
+three core passes would overwrite each other. INK-59 ``export_selected_logprob``
+consumes them after the caller aligns them with its token rows.
 """
 
 from __future__ import annotations
 
 import itertools
+import json
 import os
+import time
 
 import torch
+
+from . import env
 
 _COUNTER = itertools.count()
 _LAST: dict = {}
 
 
 def last_record() -> dict:
-    """The most recent forward's summary (evidence + shapes), for tests and probes."""
+    """The most recent forward's summary (mode, rows, evidence)."""
     return dict(_LAST)
 
 
 def _request_keys(forward_batch, n: int) -> list:
-    for attr in ("rids", "req_ids"):
-        keys = getattr(forward_batch, attr, None)
-        if keys is not None and len(keys) == n:
-            return list(keys)
+    keys = getattr(forward_batch, "rids", None)
+    if keys is not None and len(keys) == n:
+        return list(keys)
     return [f"slot{int(r)}" for r in forward_batch.req_pool_indices.tolist()]
 
 
-def record_forward(forward_batch, cache, out, directory: str | None) -> None:
+def _readback_line(directory: str, evidence: dict) -> None:
+    records = evidence.get("records", [])
+    line = {
+        "t": time.time(),
+        "side": "sglang",
+        "logical_visits": evidence.get("logical_visits"),
+        "complete": evidence.get("complete"),
+        "fallback_free": evidence.get("fallback_free"),
+        "fallbacks": sorted({r["fallback"] for r in records if r.get("fallback")}),
+    }
+    device = torch.cuda.current_device() if torch.cuda.is_available() else "cpu"
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, f"sglang-gpu{device}-{os.getpid()}.jsonl")
+    with open(path, "a") as f:
+        f.write(json.dumps(line) + "\n")
+
+
+def record_forward(forward_batch, cache, out) -> None:
     evidence = out.evidence
+    readback = os.environ.get(env.READBACK_DIR)
+    if readback:
+        _readback_line(readback, evidence)
     if not evidence.get("fallback_free") or evidence.get("logical_visits") != 48:
         raise RuntimeError(
             f"strict forward evidence incomplete: {evidence.get('logical_visits')} visits"
@@ -49,6 +76,7 @@ def record_forward(forward_batch, cache, out, directory: str | None) -> None:
     _LAST.update(
         mode="decode" if cache.is_decode else "extend", rows=cache.num_rows, evidence=evidence
     )
+    directory = os.environ.get(env.ROUTES_DIR)
     if not directory:
         return
     keys = _request_keys(forward_batch, len(cache.requests))

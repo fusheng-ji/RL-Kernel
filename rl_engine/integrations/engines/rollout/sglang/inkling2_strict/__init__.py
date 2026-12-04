@@ -4,8 +4,9 @@
 Start SGLang with the engine flags Miles already uses and::
 
     SGLANG_EXTERNAL_MODEL_PACKAGE=rl_engine.integrations.engines.rollout.sglang.inkling2_strict
-    RLK_INKLING2_SGLANG_MODE=passthrough | strict
+    RL_KERNEL_INKLING2_STRICT=1
 
-SGLang imports every plain module of this package and registers each
-``EntryClass``; only ``model.py`` defines one. No SGLang source is changed.
+(``env.py`` lists the other variables.) SGLang imports every plain module of this
+package and registers each ``EntryClass``; only ``model.py`` defines one. No SGLang
+source is changed.
 """

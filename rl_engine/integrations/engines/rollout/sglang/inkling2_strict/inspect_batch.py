@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Debug helper: describe one ForwardBatch and the KV / conv-state pools it uses.
 
-Enabled with ``RLK_INKLING2_SGLANG_INSPECT=<dir>``; writes one JSON per forward mode.
+Enabled with ``RL_KERNEL_INKLING2_SGLANG_INSPECT=<dir>``; writes one JSON per forward mode.
 """
 
 import json
@@ -96,7 +96,7 @@ _SEEN: set = set()
 
 def maybe_inspect(forward_batch, model) -> None:
     """Never raises: a failed description is written instead."""
-    target = os.environ.get("RLK_INKLING2_SGLANG_INSPECT")
+    target = os.environ.get("RL_KERNEL_INKLING2_SGLANG_INSPECT")
     if not target or torch.cuda.is_current_stream_capturing():
         return
     mode = getattr(forward_batch.forward_mode, "name", str(forward_batch.forward_mode))
