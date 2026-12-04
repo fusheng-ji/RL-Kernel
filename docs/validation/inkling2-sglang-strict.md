@@ -16,6 +16,11 @@ export RL_KERNEL_INKLING2_STRICT=1   # unset or 0: the package serves the native
 
 The variables are the ones the trainer binding reads (`RL_KERNEL_INKLING2_*`); Miles
 copies them into its Ray runtime_env, and SGLang's scheduler processes inherit them.
+In a Miles run the trainer binding's bootstrap directory
+(`rl_engine/integrations/orchestrators/miles/titan_bootstrap`) is on `PYTHONPATH` too;
+its `sitecustomize` sets `SGLANG_EXTERNAL_MODEL_PACKAGE` to this package whenever
+`RL_KERNEL_INKLING2_STRICT=1` (an explicit value wins), so the strict arm needs only
+`RL_KERNEL_INKLING2_STRICT=1` and the same command line as the native arm.
 
 | Variable | Effect |
 | --- | --- |
