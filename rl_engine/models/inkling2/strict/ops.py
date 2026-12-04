@@ -14,7 +14,6 @@ model (``miles/backends/torchtitan_utils/models/inkling2``).
 from __future__ import annotations
 
 import os
-import weakref
 from typing import Any, Callable
 
 import torch
@@ -225,9 +224,6 @@ def det_linear(
     return _DetLinear.apply(x, weight, out_dtype)
 
 
-_CONCAT_WEIGHTS: dict[tuple[int, ...], tuple[list, list[int], torch.Tensor]] = {}
-
-
 def det_linear_multi(
     x: torch.Tensor, weights: list[torch.Tensor], out_dtype: torch.dtype = torch.bfloat16
 ) -> list[torch.Tensor]:
@@ -235,29 +231,11 @@ def det_linear_multi(
 
     Output columns are independent in every registered backend (fixed tile, K
     order per element), so each result equals ``det_linear(x, w)`` bit for bit;
-    only ``dX`` is reduced in one GEMM. Frozen weights are concatenated once per
-    weight version; weights that need gradients are concatenated every call.
+    only ``dX`` is reduced in one GEMM. The weights are concatenated on every
+    call: no cache, because an engine may update a weight in place through a
+    different tensor object (``param.data.copy_``) that a cache cannot see.
     """
-    if any(w.requires_grad for w in weights):
-        cat = torch.cat(weights)
-    else:
-        key = tuple(id(w) for w in weights)
-        try:
-            versions = [w._version for w in weights]
-        except RuntimeError:  # inference tensors have no version counter
-            versions = None
-        hit = _CONCAT_WEIGHTS.get(key)
-        if (
-            versions is not None
-            and hit is not None
-            and all(ref() is w for ref, w in zip(hit[0], weights, strict=True))
-            and hit[1] == versions
-        ):
-            cat = hit[2]
-        else:
-            cat = torch.cat(weights)
-            if versions is not None:
-                _CONCAT_WEIGHTS[key] = ([weakref.ref(w) for w in weights], versions, cat)
+    cat = torch.cat(weights)
     out = det_linear(x, cat, out_dtype)
     return [part.contiguous() for part in out.split([w.shape[0] for w in weights], dim=1)]
 
@@ -270,34 +248,9 @@ def fold_last(values: torch.Tensor) -> torch.Tensor:
     return acc
 
 
-_FP32_WEIGHTS: dict[int, tuple[weakref.ref, int, torch.Tensor]] = {}
-
-
-def _fp32_weight(weight: torch.Tensor) -> torch.Tensor:
-    """FP32 copy of a frozen norm weight, reused until the weight changes in place.
-
-    Weights that need a gradient are cast every call so autograd reaches them;
-    the copy is keyed on the tensor's version counter, so an engine's in-place
-    weight update invalidates it. Same values as ``weight.float()``.
-    """
-    if weight.dtype == torch.float32 or weight.requires_grad:
-        return weight
-    try:
-        version = weight._version
-    except RuntimeError:  # inference tensors have no version counter
-        return weight
-    hit = _FP32_WEIGHTS.get(id(weight))
-    if hit is not None and hit[0]() is weight and hit[1] == version:
-        return hit[2]
-    value = weight.float().contiguous()
-    _FP32_WEIGHTS[id(weight)] = (weakref.ref(weight), version, value)
-    return value
-
-
 def rmsnorm(x: torch.Tensor, weight: torch.Tensor | None, eps: float, out_dtype=torch.bfloat16):
     """``F.rms_norm(x.float(), weight.float(), eps).to(out_dtype)`` with the row Triton kernel."""
-    w = None if weight is None else _fp32_weight(weight)
-    return inkling_rmsnorm(x, w, eps=eps, out_dtype=out_dtype)
+    return inkling_rmsnorm(x, weight, eps=eps, out_dtype=out_dtype)
 
 
 def l2_clip(x, *, threshold: float, scale=None, output_scale=None) -> torch.Tensor:
