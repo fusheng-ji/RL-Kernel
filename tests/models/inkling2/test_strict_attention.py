@@ -334,3 +334,218 @@ def test_gqa_packing_other_group_sizes(q_heads, kv_heads):
                 q, k, v, rel, cu_q, pos, kv_starts, is_local=is_local, pack_gqa=pack
             )
             assert torch.equal(out[0], ref[0]) and torch.equal(out[1], ref[1])
+
+
+def test_cuda_graph_capture_and_replay():
+    """Paged decode (packed / unpacked), chunked prefill and training forward + backward are
+    capturable in a CUDA graph (no host sync) and replay bitwise like eager calls."""
+    sa = _strict()
+    lengths = [700, 300, 129]
+    q, k, v, rel, cu = _inputs(lengths, seed=31)
+    k_cache, v_cache, table = _paged_cache(k, v, cu, 128, seed=32)
+    n = len(lengths)
+    dev = dict(dtype=torch.int32, device="cuda")
+    last = (cu[1:] - 1).long()
+    s_q, s_rel = q[last].clone(), rel[last].clone()
+    s_pos = (cu[1:] - cu[:-1] - 1).to(torch.int32)
+    s_cu = torch.arange(n + 1, **dev)
+    calls = {
+        "decode-packed": lambda: sa.strict_relative_attention_paged(
+            s_q, k_cache, v_cache, s_rel, s_cu, s_pos, table, is_local=True, pack_gqa=True
+        ),
+        "decode-unpacked": lambda: sa.strict_relative_attention_paged(
+            s_q, k_cache, v_cache, s_rel, s_cu, s_pos, table, is_local=False, pack_gqa=False
+        ),
+        "chunk": lambda: sa.strict_relative_attention_chunk(
+            s_q, k, v, s_rel, s_cu, s_pos, cu[:-1].clone(), is_local=True
+        ),
+    }
+    stream = torch.cuda.Stream()
+    for name, fn in calls.items():
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            fn()  # warm-up / compile outside the graph
+        torch.cuda.current_stream().wait_stream(stream)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            out_g, lse_g = fn()
+        for step in range(3):  # new inputs in the same buffers, as a decode loop does
+            s_q.copy_(q[last - step])
+            s_rel.copy_(rel[last - step])
+            s_pos.copy_((cu[1:] - cu[:-1] - 1 - step).to(torch.int32))
+            graph.replay()
+            out_e, lse_e = fn()
+            assert torch.equal(out_g, out_e) and torch.equal(lse_g, lse_e), (name, step)
+
+    # training forward + backward in one graph
+    leaves = [t.detach().clone().requires_grad_(True) for t in (q, k, v, rel)]
+    g_out = torch.randn(q.shape, device="cuda")
+    g_lse = torch.randn(q.shape[:2], device="cuda")
+
+    def train_step():
+        for t in leaves:
+            t.grad = None
+        out, lse = sa.strict_relative_attention(*leaves, cu, is_local=True)
+        torch.autograd.backward((out, lse), (g_out, g_lse))
+        return out
+
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        train_step()
+    torch.cuda.current_stream().wait_stream(stream)
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        out_g = train_step()
+    graph.replay()
+    grads_g = [t.grad.clone() for t in leaves]
+    out_e = train_step()
+    assert torch.equal(out_g, out_e)
+    for a, b in zip(grads_g, leaves):
+        assert torch.equal(a, b.grad)
+
+
+def test_reused_meta_gives_the_same_bits():
+    """One AttentionMeta per batch / decode step, reused by every layer, changes no bit."""
+    sa = _strict()
+    lengths = [900, 130, 1]
+    q, k, v, rel, cu = _inputs(lengths, seed=41)
+    meta = sa.varlen_attention_meta(cu, q.shape[0])
+    k_cache, v_cache, table = _paged_cache(k, v, cu, 128, seed=42)
+    last = (cu[1:] - 1).long()
+    pos = (cu[1:] - cu[:-1] - 1).to(torch.int32)
+    cu_q = torch.arange(len(lengths) + 1, dtype=torch.int32, device="cuda")
+    pmeta = sa.paged_attention_meta(cu_q, pos, table, 128, len(lengths))
+    for is_local in (True, False):
+        ref = sa.strict_relative_attention(q, k, v, rel, cu, is_local=is_local)
+        got = sa.strict_relative_attention(q, k, v, rel, cu, is_local=is_local, meta=meta)
+        assert torch.equal(ref[0], got[0]) and torch.equal(ref[1], got[1])
+        dec = sa.strict_relative_attention_paged(
+            q[last], k_cache, v_cache, rel[last], None, None, None, is_local=is_local, meta=pmeta
+        )
+        assert torch.equal(dec[0], ref[0][last]) and torch.equal(dec[1], ref[1][last])
+
+
+@pytest.mark.parametrize("lengths,window,qk_scale", LAYOUTS)
+def test_drel_fully_written_without_zero_init(lengths, window, qk_scale, monkeypatch):
+    """The backward allocates d_rel uninitialised; poisoning that allocation with NaN must
+    not change the gradient (every element is written by the dq kernel)."""
+    sa = _strict()
+    q, k, v, rel, cu = _inputs(lengths, seed=51, qk_scale=qk_scale)
+    is_local = window is not None
+    sw = (window or 0) + 1
+
+    def rel_grad():
+        leaves = [t.detach().clone().requires_grad_(True) for t in (q, k, v, rel)]
+        out, lse = sa.strict_relative_attention(*leaves, cu, is_local=is_local, sliding_window=sw)
+        torch.autograd.backward((out, lse), (torch.ones_like(out), torch.ones_like(lse)))
+        return leaves[3].grad
+
+    clean = rel_grad()
+    empty_like = torch.empty_like
+
+    def nan_empty_like(t, *args, **kwargs):
+        out = empty_like(t, *args, **kwargs)
+        if out.is_floating_point():
+            out.fill_(float("nan"))
+        return out
+
+    monkeypatch.setattr(torch, "empty_like", nan_empty_like)
+    assert torch.equal(rel_grad(), clean)
+
+
+def _gate_inputs(tokens, seed):
+    gen = torch.Generator().manual_seed(seed)
+    gate = (torch.randn(tokens, HQ * D, generator=gen) * 2).bfloat16().cuda()
+    sinks = (torch.randn(tokens, HQ, generator=gen) * 2 + 3).bfloat16().cuda()
+    return gate, sinks
+
+
+def _sink_gate_reference(ctx, lse, sinks, gate):
+    """Miles / apply_attention_sink_gate: (ctx * sigmoid(gate)) * sigmoid(lse - sink)."""
+    g = torch.sigmoid(gate.float()).reshape_as(ctx)
+    return (ctx.float() * g) * torch.sigmoid(lse - sinks.float()).unsqueeze(-1)
+
+
+@pytest.mark.parametrize("out_dtype", [torch.float32, torch.bfloat16])
+@pytest.mark.parametrize("window", [1023, None])
+def test_gated_epilogue_is_bitwise_the_strict_formula(window, out_dtype):
+    sa = _strict()
+    lengths = [1100, 333, 1]
+    q, k, v, rel, cu = _inputs(lengths, seed=61)
+    gate, sinks = _gate_inputs(q.shape[0], seed=62)
+    is_local = window is not None
+    ctx, lse = sa.strict_relative_attention(
+        q, k, v, rel, cu, is_local=is_local, out_dtype=out_dtype
+    )
+    expect = _sink_gate_reference(ctx, lse, sinks, gate).bfloat16()
+    y, lse_g = sa.strict_relative_attention(
+        q, k, v, rel, cu, is_local=is_local, out_dtype=out_dtype, gate=gate, sinks=sinks
+    )
+    assert y.dtype == torch.bfloat16 and y.shape == ctx.shape
+    assert torch.equal(lse_g, lse)
+    assert torch.equal(y, expect)
+    # the same bits from a paged decode of every token, GQA-packed, and from chunks
+    k_cache, v_cache, table = _paged_cache(k, v, cu, 128, seed=63)
+    seq_of_row = torch.repeat_interleave(torch.arange(len(lengths)), torch.tensor(lengths)).cuda()
+    pos = torch.cat([torch.arange(n) for n in lengths]).int().cuda()
+    cu_q = torch.arange(q.shape[0] + 1, dtype=torch.int32, device="cuda")
+    for pack in (False, True):
+        y_d, _ = sa.strict_relative_attention_paged(
+            q,
+            k_cache,
+            v_cache,
+            rel,
+            cu_q,
+            pos,
+            table[seq_of_row],
+            is_local=is_local,
+            out_dtype=out_dtype,
+            pack_gqa=pack,
+            gate=gate,
+            sinks=sinks,
+        )
+        assert torch.equal(y_d, y)
+    kv_starts = torch.repeat_interleave(cu[:-1].cpu(), torch.tensor(lengths)).int().cuda()
+    y_c, _ = sa.strict_relative_attention_chunk(
+        q,
+        k,
+        v,
+        rel,
+        cu_q,
+        pos,
+        kv_starts,
+        is_local=is_local,
+        out_dtype=out_dtype,
+        gate=gate,
+        sinks=sinks,
+    )
+    assert torch.equal(y_c, y)
+
+
+@pytest.mark.parametrize("lengths,window,qk_scale", LAYOUTS)
+def test_gated_backward_deterministic_and_close_to_reference(lengths, window, qk_scale):
+    sa = _strict()
+    q, k, v, rel, cu = _inputs(lengths, seed=71, qk_scale=qk_scale)
+    gate, sinks = _gate_inputs(q.shape[0], seed=72)
+    is_local = window is not None
+    sw = (window or 0) + 1
+    g_y = torch.randn(q.shape, generator=torch.Generator().manual_seed(73)).bfloat16().cuda()
+
+    def run():
+        leaves = [t.detach().clone().requires_grad_(True) for t in (q, k, v, rel, gate, sinks)]
+        y, _ = sa.strict_relative_attention(
+            *leaves[:4], cu, is_local=is_local, sliding_window=sw, gate=leaves[4], sinks=leaves[5]
+        )
+        y.backward(g_y)
+        return [t.grad for t in leaves]
+
+    first, second = run(), run()
+    for a, b in zip(first, second):
+        assert torch.equal(a, b)
+    leaves = [t.detach().float().requires_grad_(True) for t in (q, k, v, rel, gate, sinks)]
+    ctx, lse = _reference(*leaves[:4], cu, window)
+    y_ref = _sink_gate_reference(ctx, lse, leaves[5], leaves[4])
+    y_ref.backward(g_y.float())
+    for name, got, ref in zip("q k v rel gate sinks".split(), first, leaves):
+        err = (got.float() - ref.grad).norm() / ref.grad.norm().clamp_min(1e-12)
+        assert err < 1e-2, f"d{name} relative error {err:.3e}"

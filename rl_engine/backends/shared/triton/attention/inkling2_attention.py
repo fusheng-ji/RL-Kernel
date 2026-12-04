@@ -47,25 +47,42 @@ and then the query blocks in ascending order.
 
 from __future__ import annotations
 
+import functools
 import math
+from dataclasses import dataclass
 from typing import Optional
 
 import torch
 import triton
 import triton.language as tl
+from triton.language.extra.cuda import libdevice
+from triton.tools.tensor_descriptor import TensorDescriptor
 
 BLOCK_M = 64
 BLOCK_N = 64
-NUM_WARPS = 4
-NUM_STAGES = 2
 BWD_BLOCK_M = 64
 BWD_BLOCK_N = 64
-BWD_NUM_WARPS = 4
-BWD_NUM_STAGES = 1
+# Launch configs, fixed per GPU architecture (compute capability major): (num_warps,
+# num_stages) of the forward, dq and dk/dv kernels.  A config never depends on the batch.
+# SM100 values are measured on B200 (dq spills registers with 4 warps; dk/dv is fastest
+# with 4 warps / 1 stage; more forward stages or 8 forward warps are slower).  SM90 starts
+# from the same values: not yet tuned on H100 (the H100 handoff measures the candidates).
+LAUNCH_CONFIGS = {
+    10: {"fwd": (4, 2), "dq": (8, 3), "dkv": (4, 1)},
+    9: {"fwd": (4, 2), "dq": (8, 3), "dkv": (4, 1)},
+}
+_DEFAULT_ARCH = 10
 
 # auto GQA packing when sequences average at most this many query tokens (decode, verify)
 PACK_GQA_MAX_TOKENS_PER_SEQ = 16
 _LOG2E = 1.4426950408889634
+
+
+@triton.jit
+def _sigmoid_rn(x):
+    # 1 / (1 + expf(-x)) with libdevice expf and an IEEE division: PyTorch's CUDA sigmoid,
+    # and the expression of the strict sink/gate epilogue (apply_attention_sink_gate_strict).
+    return tl.math.div_rn(1.0, 1.0 + libdevice.exp(-x))
 
 
 @triton.jit
@@ -120,6 +137,8 @@ def _fwd_tile(
     pg,
     K,
     V,
+    KD,
+    VD,
     REL,
     PT,
     seq,
@@ -145,6 +164,7 @@ def _fwd_tile(
     MODE: tl.constexpr,
     PAGED: tl.constexpr,
     BLOCK_N: tl.constexpr,
+    USE_TMA: tl.constexpr = False,
 ):
     """One key tile of the online softmax; returns the page of the next tile too.
 
@@ -156,6 +176,7 @@ def _fwd_tile(
     changes how the K/V rows are addressed.
     """
     offs_n = t * BLOCK_N + tl.arange(0, BLOCK_N)
+    HD: tl.constexpr = offs_d.shape[0]
     kmask = offs_n < kv_len
     if PAGED:
         # this tile's page was loaded one iteration earlier; fetch the next one now
@@ -187,8 +208,12 @@ def _fwd_tile(
             EXTENT,
         )
     elif MODE == 1:
-        k = tl.load(K + rows[:, None] * s_kt + kvh * s_kh + offs_d[None, :])
-        v = tl.load(V + rows[:, None] * s_vt + kvh * s_vh + offs_d[None, :])
+        if USE_TMA and not PAGED:
+            k = KD.load([(kv_loc + t * BLOCK_N).to(tl.int32), kvh * HD])
+            v = VD.load([(kv_loc + t * BLOCK_N).to(tl.int32), kvh * HD])
+        else:
+            k = tl.load(K + rows[:, None] * s_kt + kvh * s_kh + offs_d[None, :])
+            v = tl.load(V + rows[:, None] * s_vt + kvh * s_vh + offs_d[None, :])
         dist = offs_m[:, None] - offs_n[None, :]
         row_off = q_rows * s_rt + h * s_rh
         bias = tl.load(REL + row_off[:, None] + dist, mask=row_ok[:, None], other=0.0).to(
@@ -197,8 +222,12 @@ def _fwd_tile(
         s = tl.dot(q, tl.trans(k)) * sm_scale
         s2 = (s + bias) * 1.4426950408889634
     else:
-        k = tl.load(K + rows[:, None] * s_kt + kvh * s_kh + offs_d[None, :])
-        v = tl.load(V + rows[:, None] * s_vt + kvh * s_vh + offs_d[None, :])
+        if USE_TMA and not PAGED:
+            k = KD.load([(kv_loc + t * BLOCK_N).to(tl.int32), kvh * HD])
+            v = VD.load([(kv_loc + t * BLOCK_N).to(tl.int32), kvh * HD])
+        else:
+            k = tl.load(K + rows[:, None] * s_kt + kvh * s_kh + offs_d[None, :])
+            v = tl.load(V + rows[:, None] * s_vt + kvh * s_vh + offs_d[None, :])
         s2 = tl.dot(q, tl.trans(k)) * sm_scale * 1.4426950408889634
     m_new = tl.maximum(m_i, tl.max(s2, 1))
     m_use = tl.where(m_new == float("-inf"), 0.0, m_new)
@@ -220,6 +249,8 @@ def _ink2_attn_fwd_kernel(
     Q,
     K,
     V,
+    KD,
+    VD,
     REL,
     OUT,
     LSE,
@@ -247,6 +278,15 @@ def _ink2_attn_fwd_kernel(
     s_oh,
     s_lt,
     s_lh,
+    GATE,
+    SINK,
+    Y,
+    s_gt,
+    s_gh,
+    s_st,
+    s_sh,
+    s_yt,
+    s_yh,
     sm_scale,
     WINDOW: tl.constexpr,
     EXTENT: tl.constexpr,
@@ -256,8 +296,12 @@ def _ink2_attn_fwd_kernel(
     BLOCK_N: tl.constexpr,
     OUT_BF16: tl.constexpr,
     PAGED: tl.constexpr,
+    STORE_CTX: tl.constexpr,
+    GATED: tl.constexpr,
+    USE_TMA: tl.constexpr,
 ):
-    bid = tl.program_id(0)
+    # heaviest blocks first: later query blocks see more key tiles (full layers)
+    bid = tl.num_programs(0) - 1 - tl.program_id(0)
     hb = tl.program_id(1)
     seq = tl.load(BLK_SEQ + bid)
     if seq >= num_seqs:
@@ -307,6 +351,8 @@ def _ink2_attn_fwd_kernel(
     args = (
         K,
         V,
+        KD,
+        VD,
         REL,
         PT,
         seq,
@@ -339,15 +385,15 @@ def _ink2_attn_fwd_kernel(
         # local layers: [lo, w0) window edge | [w0, d0) mask-free with bias | [d0, end) diagonal
         for t in range(lo, w0):
             acc, l_i, m_i, pg = _fwd_tile(
-                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 0, PAGED, BLOCK_N
+                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 0, PAGED, BLOCK_N, USE_TMA
             )
         for t in range(w0, d0):
             acc, l_i, m_i, pg = _fwd_tile(
-                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 1, PAGED, BLOCK_N
+                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 1, PAGED, BLOCK_N, USE_TMA
             )
         for t in range(d0, end):
             acc, l_i, m_i, pg = _fwd_tile(
-                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 0, PAGED, BLOCK_N
+                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 0, PAGED, BLOCK_N, USE_TMA
             )
     else:
         # full layers: [lo, w0) window edge | [w0, a1) mask-free beyond the extent |
@@ -355,16 +401,16 @@ def _ink2_attn_fwd_kernel(
         if WINDOW >= 0:
             for t in range(lo, w0):
                 acc, l_i, m_i, pg = _fwd_tile(
-                    acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 0, PAGED, BLOCK_N
+                    acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 0, PAGED, BLOCK_N, USE_TMA
                 )
         a1 = tl.minimum(tl.maximum(tl.maximum(m_start - EXTENT + 1, 0) // BLOCK_N, w0), d0)
         for t in range(w0, a1):
             acc, l_i, m_i, pg = _fwd_tile(
-                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 2, PAGED, BLOCK_N
+                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 2, PAGED, BLOCK_N, USE_TMA
             )
         for t in range(a1, end):
             acc, l_i, m_i, pg = _fwd_tile(
-                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 0, PAGED, BLOCK_N
+                acc, l_i, m_i, q, t, pg, *args, WINDOW, EXTENT, 0, PAGED, BLOCK_N, USE_TMA
             )
 
     has_mass = l_i > 0.0
@@ -373,13 +419,33 @@ def _ink2_attn_fwd_kernel(
     out = acc / l_use[:, None] + 0.0
     lse = tl.where(has_mass, (m_i + tl.math.log2(l_use)) * 0.6931471805599453, float("-inf"))
     if OUT_BF16:
-        out = out.to(tl.bfloat16)
-    tl.store(
-        OUT + q_rows[:, None] * s_ot + h[:, None] * s_oh + offs_d[None, :],
-        out,
-        mask=row_ok[:, None],
-    )
+        out_c = out.to(tl.bfloat16)
+        ctx = out_c.to(tl.float32)  # the gate sees the context after the declared cast
+    else:
+        out_c = out
+        ctx = out
+    if STORE_CTX:
+        tl.store(
+            OUT + q_rows[:, None] * s_ot + h[:, None] * s_oh + offs_d[None, :],
+            out_c,
+            mask=row_ok[:, None],
+        )
     tl.store(LSE + q_rows * s_lt + h * s_lh, lse, mask=row_ok)
+    if GATED:
+        # sink / output gate epilogue, same expression and order as the strict epilogue:
+        # y = (ctx * sigmoid(gate)) * sigmoid(lse - sink), rounded once to bf16
+        gate = tl.load(
+            GATE + q_rows[:, None] * s_gt + h[:, None] * s_gh + offs_d[None, :],
+            mask=row_ok[:, None],
+            other=0.0,
+        ).to(tl.float32)
+        sink = tl.load(SINK + q_rows * s_st + h * s_sh, mask=row_ok, other=0.0).to(tl.float32)
+        y = (ctx * _sigmoid_rn(gate)) * _sigmoid_rn(lse - sink)[:, None]
+        tl.store(
+            Y + q_rows[:, None] * s_yt + h[:, None] * s_yh + offs_d[None, :],
+            y.to(tl.bfloat16),
+            mask=row_ok[:, None],
+        )
 
 
 @triton.jit
@@ -409,13 +475,13 @@ def _bwd_dq_tile(
     sm_scale,
     WINDOW: tl.constexpr,
     EXTENT: tl.constexpr,
-    PLAIN: tl.constexpr,
+    MODE: tl.constexpr,
     BLOCK_N: tl.constexpr,
 ):
-    # PLAIN: all keys visible to all rows and at distance >= extent (no bias gradient).
+    # MODE 0 masked; 2: all keys visible to all rows, at distance >= extent (no bias).
     offs_n = t * BLOCK_N + tl.arange(0, BLOCK_N)
     rows_n = (loc + offs_n).to(tl.int64)
-    if PLAIN:
+    if MODE == 2:
         k = tl.load(K + rows_n[:, None] * s_kt + kvh * s_kh + offs_d[None, :])
         v = tl.load(V + rows_n[:, None] * s_kt + kvh * s_kh + offs_d[None, :])
         s2 = tl.dot(q, tl.trans(k)) * sm_scale * 1.4426950408889634
@@ -487,13 +553,28 @@ def _bwd_dkv_tile(
     sm_scale,
     WINDOW: tl.constexpr,
     EXTENT: tl.constexpr,
-    PLAIN: tl.constexpr,
+    MODE: tl.constexpr,
     BLOCK_M: tl.constexpr,
 ):
-    # PLAIN: every row of the query tile is valid, sees every key, at distance >= extent.
+    # MODE 0 masked.  MODE 1 / 2: every row of the query tile is valid and sees every
+    # key of the block; 1 inside the extent (bias kept), 2 at distance >= extent.
     offs_m = mt * BLOCK_M + tl.arange(0, BLOCK_M)
     rows_m = (loc + offs_m).to(tl.int64)
-    if PLAIN:
+    if MODE == 1:
+        q = tl.load(Q + rows_m[:, None] * s_qt + h * s_qh + offs_d[None, :])
+        do = tl.load(DO + rows_m[:, None] * s_qt + h * s_qh + offs_d[None, :])
+        lse2 = tl.load(LSE2 + rows_m * s_dt + h * s_dh)
+        delta = tl.load(DELTA + rows_m * s_dt + h * s_dh)
+        dist = offs_m[:, None] - offs_n[None, :]
+        row_off = rows_m * s_rt + h * s_rh
+        # key columns past the document end are never stored; keep their reads in bounds
+        bias = tl.load(REL + row_off[:, None] + dist, mask=kmask[None, :], other=0.0).to(tl.float32)
+        s2 = (tl.dot(q, tl.trans(k)) * sm_scale + bias) * 1.4426950408889634
+        p = tl.math.exp2(s2 - lse2[:, None])
+        dv = tl.dot(tl.trans(p.to(do.dtype)), do, dv)
+        dp = tl.dot(do, tl.trans(v))
+        ds = p * (dp - delta[:, None])
+    elif MODE == 2:
         q = tl.load(Q + rows_m[:, None] * s_qt + h * s_qh + offs_d[None, :])
         do = tl.load(DO + rows_m[:, None] * s_qt + h * s_qh + offs_d[None, :])
         lse2 = tl.load(LSE2 + rows_m * s_dt + h * s_dh)
@@ -592,6 +673,21 @@ def _ink2_attn_bwd_dq_kernel(
     delta = tl.load(DELTA + rows_m * s_dt + h * s_dh, mask=row_ok, other=0.0)
     dq = tl.zeros([BLOCK_M, HEAD_DIM], tl.float32)
 
+    # d_rel is allocated uninitialised: the tile loop below writes every distance a row can
+    # see (d <= min(pos, window)); zero the rest of the row (d up to extent) here.
+    if WINDOW >= 0:
+        z_row = tl.minimum(offs_m, WINDOW) + 1
+        z_first = tl.minimum(m_start, WINDOW) + 1
+    else:
+        z_row = offs_m + 1
+        z_first = m_start + 1
+    rel_off = rows_m * s_rt + h * s_rh
+    zeros = tl.zeros([BLOCK_M, BLOCK_N], DREL.dtype.element_ty)
+    for e0 in range((z_first // BLOCK_N) * BLOCK_N, EXTENT, BLOCK_N):
+        d = e0 + tl.arange(0, BLOCK_N)
+        zmask = row_ok[:, None] & (d[None, :] >= z_row[:, None]) & (d[None, :] < EXTENT)
+        tl.store(DREL + rel_off[:, None] + d[None, :], zeros, mask=zmask)
+
     lo = 0
     if WINDOW >= 0:
         lo = tl.maximum(m_start - WINDOW, 0) // BLOCK_N
@@ -616,8 +712,9 @@ def _ink2_attn_bwd_dq_kernel(
         sm_scale,
     )
     if WINDOW >= 0 and WINDOW < EXTENT:
+        # local layers: one masked loop (a mask-free interior path measured slower for dq)
         for t in range(lo, end):
-            dq = _bwd_dq_tile(dq, q, do, lse2, delta, t, *args, WINDOW, EXTENT, False, BLOCK_N)
+            dq = _bwd_dq_tile(dq, q, do, lse2, delta, t, *args, WINDOW, EXTENT, 0, BLOCK_N)
     else:
         # same split as the forward: [lo, w0) masked | [w0, a1) plain | [a1, end) masked
         d0 = tl.maximum((m_start + 1) // BLOCK_N, lo)
@@ -625,12 +722,12 @@ def _ink2_attn_bwd_dq_kernel(
         if WINDOW >= 0:
             w0 = tl.minimum(tl.maximum(_cdiv_pos(m_start + BLOCK_M - 1 - WINDOW, BLOCK_N), lo), d0)
             for t in range(lo, w0):
-                dq = _bwd_dq_tile(dq, q, do, lse2, delta, t, *args, WINDOW, EXTENT, False, BLOCK_N)
+                dq = _bwd_dq_tile(dq, q, do, lse2, delta, t, *args, WINDOW, EXTENT, 0, BLOCK_N)
         a1 = tl.minimum(tl.maximum(tl.maximum(m_start - EXTENT + 1, 0) // BLOCK_N, w0), d0)
         for t in range(w0, a1):
-            dq = _bwd_dq_tile(dq, q, do, lse2, delta, t, *args, WINDOW, EXTENT, True, BLOCK_N)
+            dq = _bwd_dq_tile(dq, q, do, lse2, delta, t, *args, WINDOW, EXTENT, 2, BLOCK_N)
         for t in range(a1, end):
-            dq = _bwd_dq_tile(dq, q, do, lse2, delta, t, *args, WINDOW, EXTENT, False, BLOCK_N)
+            dq = _bwd_dq_tile(dq, q, do, lse2, delta, t, *args, WINDOW, EXTENT, 0, BLOCK_N)
 
     dq = dq * sm_scale
     tl.store(
@@ -697,12 +794,18 @@ def _ink2_attn_bwd_dkv_kernel(
     if WINDOW >= 0:
         last_row = tl.minimum(last_row, n_start + BLOCK_N - 1 + WINDOW)
     q_hi = last_row // BLOCK_M
-    # query tiles in ascending order; on full layers the tiles that are entirely valid,
-    # entirely after the key block and at distance >= extent take the plain path:
-    # [q_lo, p0) masked | [p0, p1) plain | [p1, q_hi] masked.
+    # query tiles in ascending order: [q_lo, p0) masked | [p0, p1) mask-free | [p1, q_hi]
+    # masked.  Mask-free tiles are entirely valid and every row sees every key of the block:
+    # inside the window with bias on local layers, at distance >= extent on full layers.
     p0 = q_hi + 1
     p1 = q_hi + 1
-    if not (WINDOW >= 0 and WINDOW < EXTENT):
+    if WINDOW >= 0 and WINDOW < EXTENT:
+        # local layers: query tiles entirely after the key block, entirely valid and whose
+        # rows all have the whole block inside their window run mask-free (bias kept)
+        p0 = tl.minimum(tl.maximum(_cdiv_pos(n_start + BLOCK_N - 1, BLOCK_M), q_lo), q_hi + 1)
+        p1 = tl.minimum((n_start + WINDOW + 1) // BLOCK_M, seq_len // BLOCK_M)
+        p1 = tl.minimum(tl.maximum(p1, p0), q_hi + 1)
+    else:
         p0 = tl.minimum(
             tl.maximum(_cdiv_pos(n_start + BLOCK_N - 1 + EXTENT, BLOCK_M), q_lo), q_hi + 1
         )
@@ -715,11 +818,14 @@ def _ink2_attn_bwd_dkv_kernel(
         h = kvh * GROUP + g
         tail = (h, offs_n, offs_d, kmask, s_qt, s_qh, s_rt, s_rh, s_dt, s_dh, sm_scale)
         for mt in range(q_lo, p0):
-            dk, dv = _bwd_dkv_tile(dk, dv, k, v, mt, *args, *tail, WINDOW, EXTENT, False, BLOCK_M)
+            dk, dv = _bwd_dkv_tile(dk, dv, k, v, mt, *args, *tail, WINDOW, EXTENT, 0, BLOCK_M)
         for mt in range(p0, p1):
-            dk, dv = _bwd_dkv_tile(dk, dv, k, v, mt, *args, *tail, WINDOW, EXTENT, True, BLOCK_M)
+            if WINDOW >= 0 and WINDOW < EXTENT:  # compile-time choice
+                dk, dv = _bwd_dkv_tile(dk, dv, k, v, mt, *args, *tail, WINDOW, EXTENT, 1, BLOCK_M)
+            else:
+                dk, dv = _bwd_dkv_tile(dk, dv, k, v, mt, *args, *tail, WINDOW, EXTENT, 2, BLOCK_M)
         for mt in range(p1, q_hi + 1):
-            dk, dv = _bwd_dkv_tile(dk, dv, k, v, mt, *args, *tail, WINDOW, EXTENT, False, BLOCK_M)
+            dk, dv = _bwd_dkv_tile(dk, dv, k, v, mt, *args, *tail, WINDOW, EXTENT, 0, BLOCK_M)
 
     dk = dk * sm_scale
     tl.store(
@@ -732,6 +838,85 @@ def _ink2_attn_bwd_dkv_kernel(
         dv.to(DV.dtype.element_ty),
         mask=kmask[:, None],
     )
+
+
+@triton.jit
+def _ink2_attn_bwd_pre_kernel(
+    DY,
+    CTX,
+    LSE,
+    DLSE,
+    GATE,
+    SINK,
+    DO,
+    DELTA,
+    LSE2,
+    DGATE,
+    DSINK,
+    num_tokens,
+    s_yt,
+    s_yh,
+    s_ct,
+    s_ch,
+    s_lt,
+    s_lh,
+    s_gt,
+    s_gh,
+    s_st,
+    s_sh,
+    HEAD_DIM: tl.constexpr,
+    BLOCK_T: tl.constexpr,
+    GATED: tl.constexpr,
+    HAS_DLSE: tl.constexpr,
+):
+    """Backward preprocess, one (token block, head) per program, fixed reduction order.
+
+    Without the gate: do = bf16(dy), delta = sum_d(do * ctx) - dlse.  With the gate
+    (y = (ctx * sg) * sc, sg = sigmoid(gate), sc = sigmoid(lse - sink)) it also applies the
+    epilogue's backward: do = bf16(dy * sc * sg), d_gate = dy * sc * ctx * sg * (1 - sg),
+    d_lse += sum_d(dy * ctx * sg) * sc * (1 - sc), d_sink = -that.  lse2 = lse * log2(e).
+    DO, DELTA, LSE2 share the [T, H(, D)] layout of CTX / LSE.
+    """
+    tb = tl.program_id(0)
+    h = tl.program_id(1)
+    rows = tb * BLOCK_T + tl.arange(0, BLOCK_T)
+    ok = rows < num_tokens
+    r64 = rows.to(tl.int64)
+    offs_d = tl.arange(0, HEAD_DIM)
+    dy = tl.load(
+        DY + r64[:, None] * s_yt + h * s_yh + offs_d[None, :], mask=ok[:, None], other=0.0
+    ).to(tl.float32)
+    ctx = tl.load(
+        CTX + r64[:, None] * s_ct + h * s_ch + offs_d[None, :], mask=ok[:, None], other=0.0
+    ).to(tl.float32)
+    lse = tl.load(LSE + r64 * s_lt + h * s_lh, mask=ok, other=0.0)
+    dlse = tl.zeros([BLOCK_T], tl.float32)
+    if HAS_DLSE:
+        dlse = tl.load(DLSE + r64 * s_lt + h * s_lh, mask=ok, other=0.0)
+    if GATED:
+        gate = tl.load(
+            GATE + r64[:, None] * s_gt + h * s_gh + offs_d[None, :], mask=ok[:, None], other=0.0
+        ).to(tl.float32)
+        sink = tl.load(SINK + r64 * s_st + h * s_sh, mask=ok, other=0.0).to(tl.float32)
+        sg = _sigmoid_rn(gate)
+        sc = _sigmoid_rn(lse - sink)
+        da = dy * sc[:, None]
+        dctx = da * sg
+        tl.store(
+            DGATE + r64[:, None] * s_gt + h * s_gh + offs_d[None, :],
+            (da * ctx * (1.0 - sg) * sg).to(DGATE.dtype.element_ty),
+            mask=ok[:, None],
+        )
+        dz = tl.sum(dy * (ctx * sg), axis=1) * (1.0 - sc) * sc
+        tl.store(DSINK + r64 * s_st + h * s_sh, (-dz).to(DSINK.dtype.element_ty), mask=ok)
+        dlse = dlse + dz
+    else:
+        dctx = dy
+    do = dctx.to(tl.bfloat16)
+    tl.store(DO + r64[:, None] * s_ct + h * s_ch + offs_d[None, :], do, mask=ok[:, None])
+    delta = tl.sum(do.to(tl.float32) * ctx, axis=1) - dlse
+    tl.store(DELTA + r64 * s_lt + h * s_lh, delta, mask=ok)
+    tl.store(LSE2 + r64 * s_lt + h * s_lh, lse * 1.4426950408889634, mask=ok)
 
 
 # --------------------------------------------------------------------------------------
@@ -764,6 +949,20 @@ def _aligned(t: torch.Tensor) -> torch.Tensor:
     same Triton specialisation (Triton keys compiled kernels on divisibility by 16)."""
     ok = t.data_ptr() % 16 == 0 and all(st % 16 == 0 for st in t.stride()[:-1])
     return t if ok else t.contiguous()
+
+
+@functools.lru_cache(maxsize=None)
+def _cc_major(device: torch.device) -> int:
+    return torch.cuda.get_device_capability(device)[0]
+
+
+def _launch_opts(device: torch.device, kernel: str) -> dict:
+    warps, stages = LAUNCH_CONFIGS.get(_cc_major(device), LAUNCH_CONFIGS[_DEFAULT_ARCH])[kernel]
+    return {"num_warps": warps, "num_stages": stages}
+
+
+def _has_tma(device: torch.device) -> bool:
+    return _cc_major(device) >= 9
 
 
 def _next_power_of_2(value: int) -> int:
@@ -799,75 +998,210 @@ def _block_table(
     return blk_seq, cu_blk, grid
 
 
-def _launch_fwd(
-    q: torch.Tensor,
-    k: torch.Tensor,
-    v: torch.Tensor,
-    rel: torch.Tensor,
+@dataclass(frozen=True)
+class AttentionMeta:
+    """Per-batch launch metadata, reusable by every attention call with the same layout.
+
+    Build it once per batch (training) or per decode step with one of
+    :func:`varlen_attention_meta`, :func:`chunk_attention_meta` or
+    :func:`paged_attention_meta` and pass it as ``meta=`` to all 48 visits: this skips
+    the per-call index kernels and Python work.  Everything stays on the GPU (no host
+    sync, CUDA-graph capturable).  The bits of the result do not depend on it.
+    """
+
+    num_tokens: int
+    group: int
+    q_locs: torch.Tensor
+    q_starts: torch.Tensor
+    q_lens: torch.Tensor
+    kv_locs: torch.Tensor
+    page_table: Optional[torch.Tensor]
+    page_size: int
+    blk_seq: torch.Tensor
+    cu_blk: torch.Tensor
+    grid: int
+    row_group: int
+    heads_per_prog: int
+    cu_seqlens: Optional[torch.Tensor] = None  # varlen only (backward)
+
+
+def _build_meta(
+    num_tokens: int,
+    group: int,
     q_locs: torch.Tensor,
     q_starts: torch.Tensor,
     q_lens: torch.Tensor,
     kv_locs: torch.Tensor,
     page_table: Optional[torch.Tensor],
     page_size: int,
+    pack_gqa: Optional[bool],
+    cu_seqlens: Optional[torch.Tensor] = None,
+) -> AttentionMeta:
+    dev = q_lens.device
+    q_locs, q_starts, q_lens, kv_locs = (
+        t.to(device=dev, dtype=torch.int32).contiguous()
+        for t in (q_locs, q_starts, q_lens, kv_locs)
+    )
+    num_seqs = q_lens.numel()
+    if pack_gqa is None:
+        # decode / speculative verify: few query tokens per sequence (shape-only, no sync)
+        pack_gqa = group > 1 and num_tokens <= PACK_GQA_MAX_TOKENS_PER_SEQ * num_seqs
+    row_group = _next_power_of_2(group) if pack_gqa else 1
+    heads_per_prog = group if pack_gqa else 1
+    if BLOCK_M % row_group:
+        raise ValueError("GQA group too large to pack into one tile")
+    blk_seq, cu_blk, grid = _block_table(q_starts, q_lens, num_tokens, BLOCK_M // row_group)
+    if page_table is None:
+        # contiguous K/V: the page table is not read (PAGED=False)
+        pt: Optional[torch.Tensor] = None
+        page_size = 1 << 30
+    else:
+        if page_size <= 0 or page_size % BLOCK_N:
+            raise ValueError(f"page_size must be a positive multiple of {BLOCK_N}")
+        if page_table.ndim != 2 or page_table.shape[0] != num_seqs:
+            raise ValueError("page_table must be [num_seqs, max_pages]")
+        pt = page_table.to(device=dev, dtype=torch.int32).contiguous()
+    return AttentionMeta(
+        num_tokens=num_tokens,
+        group=group,
+        q_locs=q_locs,
+        q_starts=q_starts,
+        q_lens=q_lens,
+        kv_locs=kv_locs,
+        page_table=pt,
+        page_size=page_size,
+        blk_seq=blk_seq,
+        cu_blk=cu_blk,
+        grid=grid,
+        row_group=row_group,
+        heads_per_prog=heads_per_prog,
+        cu_seqlens=cu_seqlens,
+    )
+
+
+def varlen_attention_meta(
+    cu_seqlens: torch.Tensor, num_tokens: int, group: int = 3
+) -> AttentionMeta:
+    """Metadata for :func:`inkling2_attention_varlen` (training layout, unpacked)."""
+    cu = cu_seqlens.to(dtype=torch.int32).contiguous()
+    locs = cu[:-1]
+    return _build_meta(
+        num_tokens, group, locs, torch.zeros_like(locs), cu[1:] - locs, locs, None, 1, False, cu
+    )
+
+
+def chunk_attention_meta(
+    cu_q: torch.Tensor,
+    q_start_positions: torch.Tensor,
+    kv_starts: torch.Tensor,
+    num_tokens: int,
+    group: int = 3,
+    pack_gqa: Optional[bool] = None,
+) -> AttentionMeta:
+    """Metadata for :func:`inkling2_attention_chunk`."""
+    cu = cu_q.to(dtype=torch.int32)
+    return _build_meta(
+        num_tokens,
+        group,
+        cu[:-1],
+        q_start_positions,
+        cu[1:] - cu[:-1],
+        kv_starts,
+        None,
+        1,
+        pack_gqa,
+    )
+
+
+def paged_attention_meta(
+    cu_q: torch.Tensor,
+    q_start_positions: torch.Tensor,
+    page_table: torch.Tensor,
+    page_size: int,
+    num_tokens: int,
+    group: int = 3,
+    pack_gqa: Optional[bool] = None,
+) -> AttentionMeta:
+    """Metadata for :func:`inkling2_attention_paged`."""
+    cu = cu_q.to(dtype=torch.int32)
+    return _build_meta(
+        num_tokens,
+        group,
+        cu[:-1],
+        q_start_positions,
+        cu[1:] - cu[:-1],
+        torch.zeros_like(cu[:-1]),
+        page_table,
+        page_size,
+        pack_gqa,
+    )
+
+
+def _launch_fwd(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    rel: torch.Tensor,
+    meta: AttentionMeta,
     window: Optional[int],
     scale: float,
     out_dtype: torch.dtype,
-    pack_gqa: Optional[bool] = False,
-) -> tuple[torch.Tensor, torch.Tensor]:
+    gate: Optional[torch.Tensor] = None,
+    sinks: Optional[torch.Tensor] = None,
+    store_ctx: bool = True,
+) -> tuple[Optional[torch.Tensor], torch.Tensor, Optional[torch.Tensor]]:
+    """Returns (context or None, lse, gated bf16 output or None)."""
     _check_common(q, k, v, rel)
     q, k, v, rel = (_aligned(t) for t in (q, k, v, rel))
     if out_dtype not in (torch.float32, torch.bfloat16):
         raise TypeError("out_dtype must be float32 or bfloat16")
     tokens, q_heads, head_dim = q.shape
-    num_seqs = q_lens.numel()
-    dev = q.device
-    q_locs, q_starts, q_lens, kv_locs = (
-        t.to(device=dev, dtype=torch.int32).contiguous()
-        for t in (q_locs, q_starts, q_lens, kv_locs)
+    if meta.num_tokens != tokens or meta.group != q_heads // k.shape[1]:
+        raise ValueError("attention meta was built for another token count or GQA group")
+    out = torch.empty(
+        (tokens, q_heads, head_dim) if store_ctx else (1, 1, 1), dtype=out_dtype, device=q.device
     )
-    out = torch.empty((tokens, q_heads, head_dim), dtype=out_dtype, device=q.device)
     lse = torch.empty((tokens, q_heads), dtype=torch.float32, device=q.device)
+    # gate, sinks and y are dummies (lse) when ungated
+    gated = gate is not None
+    g_t, s_t, y_t = lse, lse, lse
+    y: Optional[torch.Tensor] = None
+    if gate is not None:
+        g_t, s_t = _gate_views(gate, sinks, q)
+        y = y_t = torch.empty((tokens, q_heads, head_dim), dtype=torch.bfloat16, device=q.device)
+    num_seqs = meta.q_lens.numel()
+    ctx_out = out if store_ctx else None
     if tokens == 0 or num_seqs == 0:
-        return out, lse
-    group = q_heads // k.shape[1]
-    if pack_gqa is None:
-        # decode / speculative verify: few query tokens per sequence (shape-only, no sync)
-        pack_gqa = group > 1 and tokens <= PACK_GQA_MAX_TOKENS_PER_SEQ * num_seqs
-    row_group = _next_power_of_2(group) if pack_gqa else 1
-    heads_per_prog = group if pack_gqa else 1
-    if BLOCK_M % row_group:
-        raise ValueError("GQA group too large to pack into one tile")
-    blk_seq, cu_blk, grid = _block_table(q_starts, q_lens, tokens, BLOCK_M // row_group)
-    if page_table is None:
-        # contiguous K/V: the page table is not read (PAGED=False)
-        pt, pt_stride, page_size = torch.zeros(1, dtype=torch.int32, device=dev), 0, 1 << 30
-    else:
-        if page_size % BLOCK_N:
-            raise ValueError(f"page_size must be a multiple of {BLOCK_N}")
-        if page_table.ndim != 2 or page_table.shape[0] != num_seqs:
-            raise ValueError("page_table must be [num_seqs, max_pages]")
-        pt = page_table.to(device=dev, dtype=torch.int32).contiguous()
-        pt_stride = pt.stride(0)
-    _ink2_attn_fwd_kernel[(grid, q_heads // heads_per_prog)](
+        return ctx_out, lse, y
+    pt = meta.page_table if meta.page_table is not None else meta.q_lens
+    pt_stride = meta.page_table.stride(0) if meta.page_table is not None else 0
+    # Contiguous K/V on Hopper / Blackwell: mask-free tiles load K/V with TMA (the values are
+    # the same as pointer loads; masked tiles and the paged layout keep pointer loads).
+    use_tma = meta.page_table is None and _has_tma(q.device)
+    hd = k.shape[-1]
+    kd = TensorDescriptor.from_tensor(k.view(k.shape[0], -1), [BLOCK_N, hd])  # unused if not
+    vd = TensorDescriptor.from_tensor(v.view(v.shape[0], -1), [BLOCK_N, hd])  # use_tma
+    _ink2_attn_fwd_kernel[(meta.grid, q_heads // meta.heads_per_prog)](
         q,
         k,
         v,
+        kd,
+        vd,
         rel,
         out,
         lse,
-        blk_seq,
-        cu_blk,
-        q_locs,
-        q_starts,
-        q_lens,
-        kv_locs,
+        meta.blk_seq,
+        meta.cu_blk,
+        meta.q_locs,
+        meta.q_starts,
+        meta.q_lens,
+        meta.kv_locs,
         pt,
         num_seqs,
         pt_stride,
-        page_size,
-        row_group,
-        heads_per_prog,
+        meta.page_size,
+        meta.row_group,
+        meta.heads_per_prog,
         q.stride(0),
         q.stride(1),
         k.stride(0),
@@ -880,6 +1214,15 @@ def _launch_fwd(
         out.stride(1),
         lse.stride(0),
         lse.stride(1),
+        g_t,
+        s_t,
+        y_t,
+        g_t.stride(0),
+        g_t.stride(1),
+        s_t.stride(0),
+        s_t.stride(1),
+        y_t.stride(0),
+        y_t.stride(1),
         float(scale),
         WINDOW=_window_arg(window),
         EXTENT=rel.shape[-1],
@@ -888,53 +1231,116 @@ def _launch_fwd(
         BLOCK_M=BLOCK_M,
         BLOCK_N=BLOCK_N,
         OUT_BF16=out_dtype == torch.bfloat16,
-        PAGED=page_table is not None,
-        num_warps=NUM_WARPS,
-        num_stages=NUM_STAGES,
+        PAGED=meta.page_table is not None,
+        STORE_CTX=store_ctx,
+        GATED=gated,
+        USE_TMA=use_tma,
+        **_launch_opts(q.device, "fwd"),
     )
-    return out, lse
+    return ctx_out, lse, y
 
 
-def _varlen_meta(cu_seqlens: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    cu = cu_seqlens.to(dtype=torch.int32).contiguous()
-    locs = cu[:-1]
-    return locs, torch.zeros_like(locs), cu[1:] - locs
+def _gate_views(
+    gate: torch.Tensor, sinks: Optional[torch.Tensor], q: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """gate [T, Hq * D] or [T, Hq, D] -> [T, Hq, D] view; sinks [T, Hq]."""
+    tokens, q_heads, head_dim = q.shape
+    if sinks is None:
+        raise ValueError("gate and sinks go together")
+    if gate.shape not in ((tokens, q_heads * head_dim), (tokens, q_heads, head_dim)):
+        raise ValueError("gate must be [T, Hq * D] or [T, Hq, D]")
+    if sinks.shape != (tokens, q_heads):
+        raise ValueError("sinks must be [T, Hq]")
+    for t in (gate, sinks):
+        if t.dtype not in (torch.bfloat16, torch.float32) or t.device != q.device:
+            raise TypeError("gate / sinks must be bf16 or fp32 on the query device")
+    gate3 = gate.contiguous().view(tokens, q_heads, head_dim)
+    return _aligned(gate3), sinks.contiguous()
 
 
 class _Inkling2VarlenAttention(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, q, k, v, rel, cu_seqlens, window, scale, out_dtype):
+    def forward(ctx, q, k, v, rel, gate, sinks, meta, window, scale, out_dtype):
         q, k, v, rel = (t.contiguous() for t in (q, k, v, rel))
         if k.shape[0] != q.shape[0]:
             raise ValueError("varlen attention needs one K/V row per query row")
-        locs, starts, lens = _varlen_meta(cu_seqlens)
-        out, lse = _launch_fwd(
-            q, k, v, rel, locs, starts, lens, locs, None, 1, window, scale, out_dtype
-        )
-        ctx.save_for_backward(q, k, v, rel, out, lse, cu_seqlens)
+        if meta.cu_seqlens is None or meta.page_table is not None or meta.row_group != 1:
+            raise ValueError("training attention needs varlen_attention_meta()")
+        out, lse, y = _launch_fwd(q, k, v, rel, meta, window, scale, out_dtype, gate, sinks)
+        gated = y is not None
+        if gated:
+            gate3, sinks2 = _gate_views(gate, sinks, q)
+            ctx.save_for_backward(q, k, v, rel, out, lse, gate3, sinks2)
+            ctx.gate_shape = gate.shape
+        else:
+            ctx.save_for_backward(q, k, v, rel, out, lse)
+        ctx.gated = gated
+        ctx.meta = meta
         ctx.window = window
         ctx.scale = scale
+        if gated:
+            return y, lse
         return out, lse
 
     @staticmethod
     def backward(ctx, grad_out, grad_lse):
-        q, k, v, rel, out, lse, cu_seqlens = ctx.saved_tensors
+        if ctx.gated:
+            q, k, v, rel, out, lse, gate3, sinks = ctx.saved_tensors
+        else:
+            q, k, v, rel, out, lse = ctx.saved_tensors
+            gate3 = sinks = None
+        meta = ctx.meta
         tokens, q_heads, head_dim = q.shape
-        do = torch.zeros_like(q) if grad_out is None else grad_out.to(q.dtype).contiguous()
-        delta = (do.float() * out.float()).sum(-1)
-        if grad_lse is not None:
-            delta = delta - grad_lse.float()
-        delta = delta.contiguous()
-        lse2 = (lse * _LOG2E).contiguous()
+        do = torch.empty(q.shape, dtype=q.dtype, device=q.device)
+        delta = torch.empty_like(lse)
+        lse2 = torch.empty_like(lse)
+        dgate = torch.empty_like(gate3) if ctx.gated else None
+        dsinks = torch.empty_like(sinks) if ctx.gated else None
+        if tokens:
+            if grad_out is None:
+                dy = torch.zeros(q.shape, dtype=torch.float32, device=q.device)
+            else:
+                dy = grad_out.contiguous()
+            dlse = grad_lse.contiguous() if grad_lse is not None else lse
+            g_t, s_t = (gate3, sinks) if ctx.gated else (dy, lse)
+            pre_block = 16
+            _ink2_attn_bwd_pre_kernel[(triton.cdiv(tokens, pre_block), q_heads)](
+                dy,
+                out,
+                lse,
+                dlse,
+                g_t,
+                s_t,
+                do,
+                delta,
+                lse2,
+                dgate if ctx.gated else do,
+                dsinks if ctx.gated else lse2,
+                tokens,
+                dy.stride(0),
+                dy.stride(1),
+                out.stride(0),
+                out.stride(1),
+                lse.stride(0),
+                lse.stride(1),
+                g_t.stride(0),
+                g_t.stride(1),
+                s_t.stride(0),
+                s_t.stride(1),
+                HEAD_DIM=head_dim,
+                BLOCK_T=pre_block,
+                GATED=ctx.gated,
+                HAS_DLSE=grad_lse is not None,
+                num_warps=4,
+                num_stages=1,
+            )
         dq = torch.empty_like(q)
         dk = torch.empty_like(k)
         dv = torch.empty_like(v)
-        drel = torch.zeros_like(rel)
-        locs, starts, lens = _varlen_meta(cu_seqlens)
-        cu = cu_seqlens.to(dtype=torch.int32).contiguous()
-        # The dk/dv grid reuses the query-block table, so key blocks are BWD_BLOCK_M wide.
-        assert BWD_BLOCK_M == BWD_BLOCK_N
-        blk_seq, cu_blk, grid = _block_table(starts, lens, tokens, BWD_BLOCK_M)
+        drel = torch.empty_like(rel)  # every element is written by the dq kernel
+        # The backward reuses the forward's query-block table: blocks of 64 positions, which
+        # are also the key blocks of the dk/dv grid.
+        assert BWD_BLOCK_M == BWD_BLOCK_N == BLOCK_M
         common = dict(
             WINDOW=_window_arg(ctx.window),
             EXTENT=rel.shape[-1],
@@ -942,8 +1348,6 @@ class _Inkling2VarlenAttention(torch.autograd.Function):
             HEAD_DIM=head_dim,
             BLOCK_M=BWD_BLOCK_M,
             BLOCK_N=BWD_BLOCK_N,
-            num_warps=BWD_NUM_WARPS,
-            num_stages=BWD_NUM_STAGES,
         )
         strides = (
             q.stride(0),
@@ -956,7 +1360,8 @@ class _Inkling2VarlenAttention(torch.autograd.Function):
             lse.stride(1),
             float(ctx.scale),
         )
-        _ink2_attn_bwd_dq_kernel[(grid, q_heads)](
+        num_seqs = meta.q_lens.numel()
+        _ink2_attn_bwd_dq_kernel[(meta.grid, q_heads)](
             q,
             k,
             v,
@@ -966,14 +1371,15 @@ class _Inkling2VarlenAttention(torch.autograd.Function):
             delta,
             dq,
             drel,
-            blk_seq,
-            cu_blk,
-            cu,
-            lens.numel(),
+            meta.blk_seq,
+            meta.cu_blk,
+            meta.cu_seqlens,
+            num_seqs,
             *strides,
             **common,
+            **_launch_opts(q.device, "dq"),
         )
-        _ink2_attn_bwd_dkv_kernel[(grid, k.shape[1])](
+        _ink2_attn_bwd_dkv_kernel[(meta.grid, k.shape[1])](
             q,
             k,
             v,
@@ -983,18 +1389,54 @@ class _Inkling2VarlenAttention(torch.autograd.Function):
             delta,
             dk,
             dv,
-            blk_seq,
-            cu_blk,
-            cu,
-            lens.numel(),
+            meta.blk_seq,
+            meta.cu_blk,
+            meta.cu_seqlens,
+            num_seqs,
             *strides,
             **common,
+            **_launch_opts(q.device, "dkv"),
         )
-        return dq, dk, dv, drel, None, None, None, None
+        dgate_out = dgate.view(ctx.gate_shape) if ctx.gated else None
+        return dq, dk, dv, drel, dgate_out, dsinks, None, None, None, None
 
 
 def _scale(head_dim: int, scale: Optional[float]) -> float:
     return float(scale) if scale is not None else 1.0 / math.sqrt(head_dim)
+
+
+def _group(q: torch.Tensor, k: torch.Tensor) -> int:
+    if q.ndim != 3 or k.ndim != 3 or q.shape[1] % k.shape[1]:
+        raise ValueError("expected q [T, Hq, D] and k [Tk, Hkv, D] with Hq % Hkv == 0")
+    return q.shape[1] // k.shape[1]
+
+
+def _forward_only(q, k, v, rel, meta, window, scale, out_dtype, gate, sinks):
+    out, lse, y = _launch_fwd(
+        q,
+        k,
+        v,
+        rel,
+        meta,
+        window,
+        _scale(q.shape[-1], scale),
+        out_dtype,
+        gate,
+        sinks,
+        store_ctx=gate is None,
+    )
+    return (y, lse) if gate is not None else (out, lse)
+
+
+_PACK_DOC = """
+    ``pack_gqa``: put the query heads of one KV head in the same tile (fewer K/V reads,
+    for decode / verify).  ``None`` picks it when sequences average at most
+    ``PACK_GQA_MAX_TOKENS_PER_SEQ`` query tokens.  Results are bitwise the same either way.
+    ``meta``: metadata from the matching ``*_attention_meta`` builder, to reuse across calls
+    with the same layout (then the layout arguments and ``pack_gqa`` are ignored).
+    ``gate`` / ``sinks``: apply the sink / output gate in the epilogue and return the bf16
+    gated output instead of the context (see :func:`inkling2_attention_varlen`).
+"""
 
 
 def inkling2_attention_varlen(
@@ -1002,11 +1444,14 @@ def inkling2_attention_varlen(
     k: torch.Tensor,
     v: torch.Tensor,
     rel: torch.Tensor,
-    cu_seqlens: torch.Tensor,
+    cu_seqlens: Optional[torch.Tensor],
     *,
     window: Optional[int],
     scale: Optional[float] = None,
     out_dtype: torch.dtype = torch.float32,
+    meta: Optional[AttentionMeta] = None,
+    gate: Optional[torch.Tensor] = None,
+    sinks: Optional[torch.Tensor] = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Packed training layout (differentiable in q, k, v, rel and through lse).
 
@@ -1014,10 +1459,21 @@ def inkling2_attention_varlen(
     ranges ``cu_seqlens[i]:cu_seqlens[i + 1]`` and positions restart at 0 in each.
     ``window`` is the largest allowed ``pos_q - pos_k`` (Miles ``sliding_window - 1``)
     or ``None`` for full causal attention.  Returns ``(out [T, Hq, D] out_dtype,
-    lse [T, Hq] fp32 natural log)``.
+    lse [T, Hq] fp32 natural log)``.  ``meta``: :func:`varlen_attention_meta` result to
+    reuse across the layers of one batch (``cu_seqlens`` is then ignored).
+
+    With ``gate`` ([T, Hq * D] or [T, Hq, D]) and ``sinks`` ([T, Hq]) the sink / output gate
+    is applied in the epilogue and the first output is ``bf16((ctx * sigmoid(gate)) *
+    sigmoid(lse - sinks))`` [T, Hq, D] (ctx = the context after the ``out_dtype`` cast),
+    bit-identical to ``apply_attention_sink_gate_strict`` followed by ``.bfloat16()``;
+    gradients then also flow to ``gate`` and ``sinks``.
     """
+    if meta is None:
+        if cu_seqlens is None:
+            raise ValueError("pass cu_seqlens or meta")
+        meta = varlen_attention_meta(cu_seqlens, q.shape[0], _group(q, k))
     return _Inkling2VarlenAttention.apply(
-        q, k, v, rel, cu_seqlens, window, _scale(q.shape[-1], scale), out_dtype
+        q, k, v, rel, gate, sinks, meta, window, _scale(q.shape[-1], scale), out_dtype
     )
 
 
@@ -1026,42 +1482,33 @@ def inkling2_attention_chunk(
     k: torch.Tensor,
     v: torch.Tensor,
     rel: torch.Tensor,
-    cu_q: torch.Tensor,
-    q_start_positions: torch.Tensor,
-    kv_starts: torch.Tensor,
+    cu_q: Optional[torch.Tensor],
+    q_start_positions: Optional[torch.Tensor],
+    kv_starts: Optional[torch.Tensor],
     *,
     window: Optional[int],
     scale: Optional[float] = None,
     out_dtype: torch.dtype = torch.float32,
     pack_gqa: Optional[bool] = None,
+    meta: Optional[AttentionMeta] = None,
+    gate: Optional[torch.Tensor] = None,
+    sinks: Optional[torch.Tensor] = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Chunked prefill over contiguous K/V (forward only).
 
     Sequence ``i`` has queries ``q[cu_q[i]:cu_q[i + 1]]`` at document positions
     ``q_start_positions[i] + j``; its K/V for positions ``0 .. q_start + n - 1``
     (history and the new chunk) are the rows ``kv_starts[i] + pos`` of ``k``/``v``.
-
-    ``pack_gqa``: put the query heads of one KV head in the same tile (fewer K/V reads,
-    for decode / verify).  ``None`` picks it when sequences average at most
-    ``PACK_GQA_MAX_TOKENS_PER_SEQ`` query tokens.  Results are bitwise the same either way.
     """
-    cu = cu_q.to(dtype=torch.int32)
-    return _launch_fwd(
-        q,
-        k,
-        v,
-        rel,
-        cu[:-1],
-        q_start_positions,
-        cu[1:] - cu[:-1],
-        kv_starts,
-        None,
-        1,
-        window,
-        _scale(q.shape[-1], scale),
-        out_dtype,
-        pack_gqa,
-    )
+    if meta is None:
+        if cu_q is None or q_start_positions is None or kv_starts is None:
+            raise ValueError("pass the layout tensors or meta")
+        meta = chunk_attention_meta(
+            cu_q, q_start_positions, kv_starts, q.shape[0], _group(q, k), pack_gqa
+        )
+    elif meta.page_table is not None:
+        raise ValueError("chunk attention needs chunk_attention_meta()")
+    return _forward_only(q, k, v, rel, meta, window, scale, out_dtype, gate, sinks)
 
 
 def inkling2_attention_paged(
@@ -1069,51 +1516,55 @@ def inkling2_attention_paged(
     k_cache: torch.Tensor,
     v_cache: torch.Tensor,
     rel: torch.Tensor,
-    cu_q: torch.Tensor,
-    q_start_positions: torch.Tensor,
-    page_table: torch.Tensor,
+    cu_q: Optional[torch.Tensor],
+    q_start_positions: Optional[torch.Tensor],
+    page_table: Optional[torch.Tensor],
     *,
     page_size: int,
     window: Optional[int],
     scale: Optional[float] = None,
     out_dtype: torch.dtype = torch.float32,
     pack_gqa: Optional[bool] = None,
+    meta: Optional[AttentionMeta] = None,
+    gate: Optional[torch.Tensor] = None,
+    sinks: Optional[torch.Tensor] = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Decode / prefill over a paged KV cache (forward only).
 
     ``k_cache``/``v_cache`` are [num_slots, Hkv, D]; position ``pos`` of sequence ``i``
-    lives in slot ``page_table[i, pos // page_size] * page_size + pos % page_size``.
-    The cache must already hold K/V for every position up to the last query.
-
-    ``pack_gqa``: put the query heads of one KV head in the same tile (fewer K/V reads,
-    for decode / verify).  ``None`` picks it when sequences average at most
-    ``PACK_GQA_MAX_TOKENS_PER_SEQ`` query tokens.  Results are bitwise the same either way.
+    lives in slot ``page_table[i, pos // page_size] * page_size + pos % page_size``
+    (``page_size`` a multiple of 64).  The cache must already hold K/V for every position
+    up to the last query.
     """
-    if page_size <= 0 or page_size % BLOCK_N:
-        raise ValueError(f"page_size must be a positive multiple of {BLOCK_N}")
-    cu = cu_q.to(dtype=torch.int32)
-    return _launch_fwd(
-        q,
-        k_cache,
-        v_cache,
-        rel,
-        cu[:-1],
-        q_start_positions,
-        cu[1:] - cu[:-1],
-        torch.zeros_like(cu[:-1]),
-        page_table,
-        page_size,
-        window,
-        _scale(q.shape[-1], scale),
-        out_dtype,
-        pack_gqa,
-    )
+    if meta is None:
+        if cu_q is None or q_start_positions is None or page_table is None:
+            raise ValueError("pass the layout tensors or meta")
+        meta = paged_attention_meta(
+            cu_q,
+            q_start_positions,
+            page_table,
+            page_size,
+            q.shape[0],
+            _group(q, k_cache),
+            pack_gqa,
+        )
+    elif meta.page_table is None:
+        raise ValueError("paged attention needs paged_attention_meta()")
+    return _forward_only(q, k_cache, v_cache, rel, meta, window, scale, out_dtype, gate, sinks)
+
+
+inkling2_attention_chunk.__doc__ = (inkling2_attention_chunk.__doc__ or "") + _PACK_DOC
+inkling2_attention_paged.__doc__ = (inkling2_attention_paged.__doc__ or "") + _PACK_DOC
 
 
 __all__ = [
+    "AttentionMeta",
     "BLOCK_M",
     "BLOCK_N",
     "inkling2_attention_chunk",
     "inkling2_attention_paged",
     "inkling2_attention_varlen",
+    "chunk_attention_meta",
+    "paged_attention_meta",
+    "varlen_attention_meta",
 ]
