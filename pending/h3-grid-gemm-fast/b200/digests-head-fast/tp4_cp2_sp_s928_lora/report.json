@@ -1,0 +1,934 @@
+{
+ "contract": "h3-parallel-model-v1",
+ "tp": 4,
+ "cp": 2,
+ "pp": 1,
+ "pp_sizes": null,
+ "inject_handoff": null,
+ "train_time_embedder": false,
+ "torch_deterministic_algorithms": false,
+ "sp": true,
+ "cp_mode": "ulysses",
+ "attention": "fa4",
+ "lora_gemm": "fast",
+ "size": "928",
+ "packed_rows": 1008,
+ "inject": null,
+ "sharded": true,
+ "lora": {
+  "contract": "h3-parallel-lora-v2",
+  "rank": 64,
+  "alpha": 128.0,
+  "seed": 0,
+  "b_zero": false,
+  "scale": 2.0
+ },
+ "strict_boundaries": false,
+ "nccl_env": {
+  "NCCL_RUNTIME_CONNECT": null
+ },
+ "world": 8,
+ "spans": [
+  [
+   0,
+   126
+  ],
+  [
+   126,
+   252
+  ],
+  [
+   252,
+   378
+  ],
+  [
+   378,
+   504
+  ],
+  [
+   504,
+   630
+  ],
+  [
+   630,
+   756
+  ],
+  [
+   756,
+   882
+  ],
+  [
+   882,
+   1008
+  ]
+ ],
+ "all_bitwise": true,
+ "ranks": [
+  {
+   "rank": 0,
+   "host": "node-d",
+   "checks": {
+    "video_velocity_bitwise": true,
+    "audio_velocity_bitwise": true,
+    "input_grad.hidden_states": true,
+    "input_grad.audio_hidden_states": true,
+    "input_grad.encoder_hidden_states": true,
+    "block_outputs_bitwise": true,
+    "block_output_gradients_bitwise": true,
+    "weight_shard_gradients_bitwise": true,
+    "lora_gradients_bitwise": true
+   },
+   "weight_shards_compared": 350,
+   "weight_shards_mismatched": [],
+   "lora_shards_compared": 650,
+   "lora_shards_mismatched": [],
+   "shards_missing": [],
+   "lora_bytes": {
+    "canonical": 665190400,
+    "grid": 321126400
+   },
+   "first_drift_forward": null,
+   "first_drift_backward": null,
+   "seconds": {
+    "load": 16.56059833895415,
+    "canonical": 13.201062287203968,
+    "parallel": 4.861290174536407
+   },
+   "readback": {
+    "contract": "h3-parallel-model-v1",
+    "parallel_contract": "h3-parallel-v2",
+    "rank": 0,
+    "tp": 4,
+    "cp": 2,
+    "sp": true,
+    "lora_gemm": "fast",
+    "tp_rank": 0,
+    "cp_rank": 0,
+    "first_rank": 0,
+    "rank_order": "first_rank + cp_rank * tp + tp_rank (TP groups are consecutive ranks)",
+    "tp_group_ranks": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "cp_group_ranks": [
+     0,
+     4
+    ],
+    "tp_collective": {
+     "backend": "cuda_ipc_fixed_tree",
+     "class": "DeterministicCollective",
+     "world_size": 4,
+     "local_size": null,
+     "groups": null
+    },
+    "cp_mode": "ulysses",
+    "cp_contract": "ulysses",
+    "attention": "fa4",
+    "attention_readback": {
+     "contract": "h3-fa4-deterministic-v1",
+     "backend": "flash_attention_4.cute",
+     "api_source": "vllm.vllm_flash_attn.cute.interface",
+     "package_version": "0.33.0",
+     "num_splits": 1,
+     "deterministic_backward": true
+    },
+    "adaln_projection": {
+     "op": "tp_adaln_3mod",
+     "kernel_id": "rl_engine._C.h3_det_linear_forward[column_shard]+all_gather[rank_order]",
+     "backward_kernel_id": "rl_engine._C.h3_det_linear_backward_weight+rl_engine._C.h3_det_linear_backward_input_partials+all_gather+rl_engine._C.h3_det_linear_fold_chunks",
+     "collective_ops": [
+      "all_gather"
+     ],
+     "columns": [
+      0,
+      24192
+     ]
+    },
+    "base_gemm": {
+     "contract": "h3-base-gemm-v1",
+     "backend": "quack",
+     "setting": "auto",
+     "quack_version": "0.6.5"
+    },
+    "kernels": {
+     "projection": "rl_engine.backends.cuda.model_specific.minimax_h3.adaln_projection.H3AdaLNProjectionCudaOp",
+     "norm": "rl_engine.backends.cuda.model_specific.minimax_h3.rmsnorm.H3RMSNormCudaOp",
+     "qk_norm": "rl_engine.backends.cuda.model_specific.minimax_h3.qk_rmsnorm.H3QKRMSNormCudaOp",
+     "gate": "rl_engine.backends.cuda.model_specific.minimax_h3.gate_residual.H3GateResidualCudaOp",
+     "rope": "rl_engine.backends.shared.triton.rope.h3_mm_rope.TritonH3MMRoPEOp",
+     "gemm": "rl_engine.backends.shared.triton.gemm.det_gemm.TritonDetGemmOp",
+     "qkv": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3QKVGemmCudaOp",
+     "attention": "rl_engine.backends.cuda.attention.deterministic_attn.DeterministicAttentionOp",
+     "attention_h3": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+     "swiglu": "rl_engine.backends.cuda.activation.swiglu.SwiGLUCudaOp"
+    }
+   },
+   "sharded": {
+    "load_seconds": 7.207560194656253,
+    "resident_param_bytes": 17863367680,
+    "full_model_param_bytes": 66280430080,
+    "parallel_peak_bytes": 20269787648
+   }
+  },
+  {
+   "rank": 1,
+   "host": "node-d",
+   "checks": {
+    "video_velocity_bitwise": true,
+    "audio_velocity_bitwise": true,
+    "input_grad.hidden_states": true,
+    "input_grad.audio_hidden_states": true,
+    "input_grad.encoder_hidden_states": true,
+    "block_outputs_bitwise": true,
+    "block_output_gradients_bitwise": true,
+    "weight_shard_gradients_bitwise": true,
+    "lora_gradients_bitwise": true
+   },
+   "weight_shards_compared": 350,
+   "weight_shards_mismatched": [],
+   "lora_shards_compared": 650,
+   "lora_shards_mismatched": [],
+   "shards_missing": [],
+   "lora_bytes": {
+    "canonical": 665190400,
+    "grid": 321126400
+   },
+   "first_drift_forward": null,
+   "first_drift_backward": null,
+   "seconds": {
+    "load": 15.24861966073513,
+    "canonical": 13.164369871839881,
+    "parallel": 5.3791669718921185
+   },
+   "readback": {
+    "contract": "h3-parallel-model-v1",
+    "parallel_contract": "h3-parallel-v2",
+    "rank": 1,
+    "tp": 4,
+    "cp": 2,
+    "sp": true,
+    "lora_gemm": "fast",
+    "tp_rank": 1,
+    "cp_rank": 0,
+    "first_rank": 0,
+    "rank_order": "first_rank + cp_rank * tp + tp_rank (TP groups are consecutive ranks)",
+    "tp_group_ranks": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "cp_group_ranks": [
+     1,
+     5
+    ],
+    "tp_collective": {
+     "backend": "cuda_ipc_fixed_tree",
+     "class": "DeterministicCollective",
+     "world_size": 4,
+     "local_size": null,
+     "groups": null
+    },
+    "cp_mode": "ulysses",
+    "cp_contract": "ulysses",
+    "attention": "fa4",
+    "attention_readback": {
+     "contract": "h3-fa4-deterministic-v1",
+     "backend": "flash_attention_4.cute",
+     "api_source": "vllm.vllm_flash_attn.cute.interface",
+     "package_version": "0.33.0",
+     "num_splits": 1,
+     "deterministic_backward": true
+    },
+    "adaln_projection": {
+     "op": "tp_adaln_3mod",
+     "kernel_id": "rl_engine._C.h3_det_linear_forward[column_shard]+all_gather[rank_order]",
+     "backward_kernel_id": "rl_engine._C.h3_det_linear_backward_weight+rl_engine._C.h3_det_linear_backward_input_partials+all_gather+rl_engine._C.h3_det_linear_fold_chunks",
+     "collective_ops": [
+      "all_gather"
+     ],
+     "columns": [
+      24192,
+      48384
+     ]
+    },
+    "base_gemm": {
+     "contract": "h3-base-gemm-v1",
+     "backend": "quack",
+     "setting": "auto",
+     "quack_version": "0.6.5"
+    },
+    "kernels": {
+     "projection": "rl_engine.backends.cuda.model_specific.minimax_h3.adaln_projection.H3AdaLNProjectionCudaOp",
+     "norm": "rl_engine.backends.cuda.model_specific.minimax_h3.rmsnorm.H3RMSNormCudaOp",
+     "qk_norm": "rl_engine.backends.cuda.model_specific.minimax_h3.qk_rmsnorm.H3QKRMSNormCudaOp",
+     "gate": "rl_engine.backends.cuda.model_specific.minimax_h3.gate_residual.H3GateResidualCudaOp",
+     "rope": "rl_engine.backends.shared.triton.rope.h3_mm_rope.TritonH3MMRoPEOp",
+     "gemm": "rl_engine.backends.shared.triton.gemm.det_gemm.TritonDetGemmOp",
+     "qkv": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3QKVGemmCudaOp",
+     "attention": "rl_engine.backends.cuda.attention.deterministic_attn.DeterministicAttentionOp",
+     "attention_h3": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+     "swiglu": "rl_engine.backends.cuda.activation.swiglu.SwiGLUCudaOp"
+    }
+   },
+   "sharded": {
+    "load_seconds": 6.917078307829797,
+    "resident_param_bytes": 17863367680,
+    "full_model_param_bytes": 66280430080,
+    "parallel_peak_bytes": 20269787648
+   }
+  },
+  {
+   "rank": 2,
+   "host": "node-d",
+   "checks": {
+    "video_velocity_bitwise": true,
+    "audio_velocity_bitwise": true,
+    "input_grad.hidden_states": true,
+    "input_grad.audio_hidden_states": true,
+    "input_grad.encoder_hidden_states": true,
+    "block_outputs_bitwise": true,
+    "block_output_gradients_bitwise": true,
+    "weight_shard_gradients_bitwise": true,
+    "lora_gradients_bitwise": true
+   },
+   "weight_shards_compared": 350,
+   "weight_shards_mismatched": [],
+   "lora_shards_compared": 650,
+   "lora_shards_mismatched": [],
+   "shards_missing": [],
+   "lora_bytes": {
+    "canonical": 665190400,
+    "grid": 321126400
+   },
+   "first_drift_forward": null,
+   "first_drift_backward": null,
+   "seconds": {
+    "load": 17.320531661622226,
+    "canonical": 13.16488702595234,
+    "parallel": 5.291606025770307
+   },
+   "readback": {
+    "contract": "h3-parallel-model-v1",
+    "parallel_contract": "h3-parallel-v2",
+    "rank": 2,
+    "tp": 4,
+    "cp": 2,
+    "sp": true,
+    "lora_gemm": "fast",
+    "tp_rank": 2,
+    "cp_rank": 0,
+    "first_rank": 0,
+    "rank_order": "first_rank + cp_rank * tp + tp_rank (TP groups are consecutive ranks)",
+    "tp_group_ranks": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "cp_group_ranks": [
+     2,
+     6
+    ],
+    "tp_collective": {
+     "backend": "cuda_ipc_fixed_tree",
+     "class": "DeterministicCollective",
+     "world_size": 4,
+     "local_size": null,
+     "groups": null
+    },
+    "cp_mode": "ulysses",
+    "cp_contract": "ulysses",
+    "attention": "fa4",
+    "attention_readback": {
+     "contract": "h3-fa4-deterministic-v1",
+     "backend": "flash_attention_4.cute",
+     "api_source": "vllm.vllm_flash_attn.cute.interface",
+     "package_version": "0.33.0",
+     "num_splits": 1,
+     "deterministic_backward": true
+    },
+    "adaln_projection": {
+     "op": "tp_adaln_3mod",
+     "kernel_id": "rl_engine._C.h3_det_linear_forward[column_shard]+all_gather[rank_order]",
+     "backward_kernel_id": "rl_engine._C.h3_det_linear_backward_weight+rl_engine._C.h3_det_linear_backward_input_partials+all_gather+rl_engine._C.h3_det_linear_fold_chunks",
+     "collective_ops": [
+      "all_gather"
+     ],
+     "columns": [
+      48384,
+      72576
+     ]
+    },
+    "base_gemm": {
+     "contract": "h3-base-gemm-v1",
+     "backend": "quack",
+     "setting": "auto",
+     "quack_version": "0.6.5"
+    },
+    "kernels": {
+     "projection": "rl_engine.backends.cuda.model_specific.minimax_h3.adaln_projection.H3AdaLNProjectionCudaOp",
+     "norm": "rl_engine.backends.cuda.model_specific.minimax_h3.rmsnorm.H3RMSNormCudaOp",
+     "qk_norm": "rl_engine.backends.cuda.model_specific.minimax_h3.qk_rmsnorm.H3QKRMSNormCudaOp",
+     "gate": "rl_engine.backends.cuda.model_specific.minimax_h3.gate_residual.H3GateResidualCudaOp",
+     "rope": "rl_engine.backends.shared.triton.rope.h3_mm_rope.TritonH3MMRoPEOp",
+     "gemm": "rl_engine.backends.shared.triton.gemm.det_gemm.TritonDetGemmOp",
+     "qkv": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3QKVGemmCudaOp",
+     "attention": "rl_engine.backends.cuda.attention.deterministic_attn.DeterministicAttentionOp",
+     "attention_h3": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+     "swiglu": "rl_engine.backends.cuda.activation.swiglu.SwiGLUCudaOp"
+    }
+   },
+   "sharded": {
+    "load_seconds": 6.868458811193705,
+    "resident_param_bytes": 17863367680,
+    "full_model_param_bytes": 66280430080,
+    "parallel_peak_bytes": 20269787648
+   }
+  },
+  {
+   "rank": 3,
+   "host": "node-d",
+   "checks": {
+    "video_velocity_bitwise": true,
+    "audio_velocity_bitwise": true,
+    "input_grad.hidden_states": true,
+    "input_grad.audio_hidden_states": true,
+    "input_grad.encoder_hidden_states": true,
+    "block_outputs_bitwise": true,
+    "block_output_gradients_bitwise": true,
+    "weight_shard_gradients_bitwise": true,
+    "lora_gradients_bitwise": true
+   },
+   "weight_shards_compared": 350,
+   "weight_shards_mismatched": [],
+   "lora_shards_compared": 650,
+   "lora_shards_mismatched": [],
+   "shards_missing": [],
+   "lora_bytes": {
+    "canonical": 665190400,
+    "grid": 321126400
+   },
+   "first_drift_forward": null,
+   "first_drift_backward": null,
+   "seconds": {
+    "load": 16.451705722138286,
+    "canonical": 13.169210833497345,
+    "parallel": 5.12879900354892
+   },
+   "readback": {
+    "contract": "h3-parallel-model-v1",
+    "parallel_contract": "h3-parallel-v2",
+    "rank": 3,
+    "tp": 4,
+    "cp": 2,
+    "sp": true,
+    "lora_gemm": "fast",
+    "tp_rank": 3,
+    "cp_rank": 0,
+    "first_rank": 0,
+    "rank_order": "first_rank + cp_rank * tp + tp_rank (TP groups are consecutive ranks)",
+    "tp_group_ranks": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "cp_group_ranks": [
+     3,
+     7
+    ],
+    "tp_collective": {
+     "backend": "cuda_ipc_fixed_tree",
+     "class": "DeterministicCollective",
+     "world_size": 4,
+     "local_size": null,
+     "groups": null
+    },
+    "cp_mode": "ulysses",
+    "cp_contract": "ulysses",
+    "attention": "fa4",
+    "attention_readback": {
+     "contract": "h3-fa4-deterministic-v1",
+     "backend": "flash_attention_4.cute",
+     "api_source": "vllm.vllm_flash_attn.cute.interface",
+     "package_version": "0.33.0",
+     "num_splits": 1,
+     "deterministic_backward": true
+    },
+    "adaln_projection": {
+     "op": "tp_adaln_3mod",
+     "kernel_id": "rl_engine._C.h3_det_linear_forward[column_shard]+all_gather[rank_order]",
+     "backward_kernel_id": "rl_engine._C.h3_det_linear_backward_weight+rl_engine._C.h3_det_linear_backward_input_partials+all_gather+rl_engine._C.h3_det_linear_fold_chunks",
+     "collective_ops": [
+      "all_gather"
+     ],
+     "columns": [
+      72576,
+      96768
+     ]
+    },
+    "base_gemm": {
+     "contract": "h3-base-gemm-v1",
+     "backend": "quack",
+     "setting": "auto",
+     "quack_version": "0.6.5"
+    },
+    "kernels": {
+     "projection": "rl_engine.backends.cuda.model_specific.minimax_h3.adaln_projection.H3AdaLNProjectionCudaOp",
+     "norm": "rl_engine.backends.cuda.model_specific.minimax_h3.rmsnorm.H3RMSNormCudaOp",
+     "qk_norm": "rl_engine.backends.cuda.model_specific.minimax_h3.qk_rmsnorm.H3QKRMSNormCudaOp",
+     "gate": "rl_engine.backends.cuda.model_specific.minimax_h3.gate_residual.H3GateResidualCudaOp",
+     "rope": "rl_engine.backends.shared.triton.rope.h3_mm_rope.TritonH3MMRoPEOp",
+     "gemm": "rl_engine.backends.shared.triton.gemm.det_gemm.TritonDetGemmOp",
+     "qkv": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3QKVGemmCudaOp",
+     "attention": "rl_engine.backends.cuda.attention.deterministic_attn.DeterministicAttentionOp",
+     "attention_h3": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+     "swiglu": "rl_engine.backends.cuda.activation.swiglu.SwiGLUCudaOp"
+    }
+   },
+   "sharded": {
+    "load_seconds": 6.998181015253067,
+    "resident_param_bytes": 17863367680,
+    "full_model_param_bytes": 66280430080,
+    "parallel_peak_bytes": 20269787648
+   }
+  },
+  {
+   "rank": 4,
+   "host": "node-d",
+   "checks": {
+    "video_velocity_bitwise": true,
+    "audio_velocity_bitwise": true,
+    "input_grad.hidden_states": true,
+    "input_grad.audio_hidden_states": true,
+    "input_grad.encoder_hidden_states": true,
+    "block_outputs_bitwise": true,
+    "block_output_gradients_bitwise": true,
+    "weight_shard_gradients_bitwise": true,
+    "lora_gradients_bitwise": true
+   },
+   "weight_shards_compared": 350,
+   "weight_shards_mismatched": [],
+   "lora_shards_compared": 650,
+   "lora_shards_mismatched": [],
+   "shards_missing": [],
+   "lora_bytes": {
+    "canonical": 665190400,
+    "grid": 321126400
+   },
+   "first_drift_forward": null,
+   "first_drift_backward": null,
+   "seconds": {
+    "load": 17.319010954350233,
+    "canonical": 13.181772175244987,
+    "parallel": 5.098871354013681
+   },
+   "readback": {
+    "contract": "h3-parallel-model-v1",
+    "parallel_contract": "h3-parallel-v2",
+    "rank": 4,
+    "tp": 4,
+    "cp": 2,
+    "sp": true,
+    "lora_gemm": "fast",
+    "tp_rank": 0,
+    "cp_rank": 1,
+    "first_rank": 0,
+    "rank_order": "first_rank + cp_rank * tp + tp_rank (TP groups are consecutive ranks)",
+    "tp_group_ranks": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "cp_group_ranks": [
+     0,
+     4
+    ],
+    "tp_collective": {
+     "backend": "cuda_ipc_fixed_tree",
+     "class": "DeterministicCollective",
+     "world_size": 4,
+     "local_size": null,
+     "groups": null
+    },
+    "cp_mode": "ulysses",
+    "cp_contract": "ulysses",
+    "attention": "fa4",
+    "attention_readback": {
+     "contract": "h3-fa4-deterministic-v1",
+     "backend": "flash_attention_4.cute",
+     "api_source": "vllm.vllm_flash_attn.cute.interface",
+     "package_version": "0.33.0",
+     "num_splits": 1,
+     "deterministic_backward": true
+    },
+    "adaln_projection": {
+     "op": "tp_adaln_3mod",
+     "kernel_id": "rl_engine._C.h3_det_linear_forward[column_shard]+all_gather[rank_order]",
+     "backward_kernel_id": "rl_engine._C.h3_det_linear_backward_weight+rl_engine._C.h3_det_linear_backward_input_partials+all_gather+rl_engine._C.h3_det_linear_fold_chunks",
+     "collective_ops": [
+      "all_gather"
+     ],
+     "columns": [
+      0,
+      24192
+     ]
+    },
+    "base_gemm": {
+     "contract": "h3-base-gemm-v1",
+     "backend": "quack",
+     "setting": "auto",
+     "quack_version": "0.6.5"
+    },
+    "kernels": {
+     "projection": "rl_engine.backends.cuda.model_specific.minimax_h3.adaln_projection.H3AdaLNProjectionCudaOp",
+     "norm": "rl_engine.backends.cuda.model_specific.minimax_h3.rmsnorm.H3RMSNormCudaOp",
+     "qk_norm": "rl_engine.backends.cuda.model_specific.minimax_h3.qk_rmsnorm.H3QKRMSNormCudaOp",
+     "gate": "rl_engine.backends.cuda.model_specific.minimax_h3.gate_residual.H3GateResidualCudaOp",
+     "rope": "rl_engine.backends.shared.triton.rope.h3_mm_rope.TritonH3MMRoPEOp",
+     "gemm": "rl_engine.backends.shared.triton.gemm.det_gemm.TritonDetGemmOp",
+     "qkv": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3QKVGemmCudaOp",
+     "attention": "rl_engine.backends.cuda.attention.deterministic_attn.DeterministicAttentionOp",
+     "attention_h3": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+     "swiglu": "rl_engine.backends.cuda.activation.swiglu.SwiGLUCudaOp"
+    }
+   },
+   "sharded": {
+    "load_seconds": 7.030416969209909,
+    "resident_param_bytes": 17863367680,
+    "full_model_param_bytes": 66280430080,
+    "parallel_peak_bytes": 20269787648
+   }
+  },
+  {
+   "rank": 5,
+   "host": "node-d",
+   "checks": {
+    "video_velocity_bitwise": true,
+    "audio_velocity_bitwise": true,
+    "input_grad.hidden_states": true,
+    "input_grad.audio_hidden_states": true,
+    "input_grad.encoder_hidden_states": true,
+    "block_outputs_bitwise": true,
+    "block_output_gradients_bitwise": true,
+    "weight_shard_gradients_bitwise": true,
+    "lora_gradients_bitwise": true
+   },
+   "weight_shards_compared": 350,
+   "weight_shards_mismatched": [],
+   "lora_shards_compared": 650,
+   "lora_shards_mismatched": [],
+   "shards_missing": [],
+   "lora_bytes": {
+    "canonical": 665190400,
+    "grid": 321126400
+   },
+   "first_drift_forward": null,
+   "first_drift_backward": null,
+   "seconds": {
+    "load": 17.318883244879544,
+    "canonical": 13.148301715031266,
+    "parallel": 5.1478502824902534
+   },
+   "readback": {
+    "contract": "h3-parallel-model-v1",
+    "parallel_contract": "h3-parallel-v2",
+    "rank": 5,
+    "tp": 4,
+    "cp": 2,
+    "sp": true,
+    "lora_gemm": "fast",
+    "tp_rank": 1,
+    "cp_rank": 1,
+    "first_rank": 0,
+    "rank_order": "first_rank + cp_rank * tp + tp_rank (TP groups are consecutive ranks)",
+    "tp_group_ranks": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "cp_group_ranks": [
+     1,
+     5
+    ],
+    "tp_collective": {
+     "backend": "cuda_ipc_fixed_tree",
+     "class": "DeterministicCollective",
+     "world_size": 4,
+     "local_size": null,
+     "groups": null
+    },
+    "cp_mode": "ulysses",
+    "cp_contract": "ulysses",
+    "attention": "fa4",
+    "attention_readback": {
+     "contract": "h3-fa4-deterministic-v1",
+     "backend": "flash_attention_4.cute",
+     "api_source": "vllm.vllm_flash_attn.cute.interface",
+     "package_version": "0.33.0",
+     "num_splits": 1,
+     "deterministic_backward": true
+    },
+    "adaln_projection": {
+     "op": "tp_adaln_3mod",
+     "kernel_id": "rl_engine._C.h3_det_linear_forward[column_shard]+all_gather[rank_order]",
+     "backward_kernel_id": "rl_engine._C.h3_det_linear_backward_weight+rl_engine._C.h3_det_linear_backward_input_partials+all_gather+rl_engine._C.h3_det_linear_fold_chunks",
+     "collective_ops": [
+      "all_gather"
+     ],
+     "columns": [
+      24192,
+      48384
+     ]
+    },
+    "base_gemm": {
+     "contract": "h3-base-gemm-v1",
+     "backend": "quack",
+     "setting": "auto",
+     "quack_version": "0.6.5"
+    },
+    "kernels": {
+     "projection": "rl_engine.backends.cuda.model_specific.minimax_h3.adaln_projection.H3AdaLNProjectionCudaOp",
+     "norm": "rl_engine.backends.cuda.model_specific.minimax_h3.rmsnorm.H3RMSNormCudaOp",
+     "qk_norm": "rl_engine.backends.cuda.model_specific.minimax_h3.qk_rmsnorm.H3QKRMSNormCudaOp",
+     "gate": "rl_engine.backends.cuda.model_specific.minimax_h3.gate_residual.H3GateResidualCudaOp",
+     "rope": "rl_engine.backends.shared.triton.rope.h3_mm_rope.TritonH3MMRoPEOp",
+     "gemm": "rl_engine.backends.shared.triton.gemm.det_gemm.TritonDetGemmOp",
+     "qkv": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3QKVGemmCudaOp",
+     "attention": "rl_engine.backends.cuda.attention.deterministic_attn.DeterministicAttentionOp",
+     "attention_h3": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+     "swiglu": "rl_engine.backends.cuda.activation.swiglu.SwiGLUCudaOp"
+    }
+   },
+   "sharded": {
+    "load_seconds": 7.286964776925743,
+    "resident_param_bytes": 17863367680,
+    "full_model_param_bytes": 66280430080,
+    "parallel_peak_bytes": 20269787648
+   }
+  },
+  {
+   "rank": 6,
+   "host": "node-d",
+   "checks": {
+    "video_velocity_bitwise": true,
+    "audio_velocity_bitwise": true,
+    "input_grad.hidden_states": true,
+    "input_grad.audio_hidden_states": true,
+    "input_grad.encoder_hidden_states": true,
+    "block_outputs_bitwise": true,
+    "block_output_gradients_bitwise": true,
+    "weight_shard_gradients_bitwise": true,
+    "lora_gradients_bitwise": true
+   },
+   "weight_shards_compared": 350,
+   "weight_shards_mismatched": [],
+   "lora_shards_compared": 650,
+   "lora_shards_mismatched": [],
+   "shards_missing": [],
+   "lora_bytes": {
+    "canonical": 665190400,
+    "grid": 321126400
+   },
+   "first_drift_forward": null,
+   "first_drift_backward": null,
+   "seconds": {
+    "load": 15.684936195611954,
+    "canonical": 13.149622650817037,
+    "parallel": 5.0408262480050325
+   },
+   "readback": {
+    "contract": "h3-parallel-model-v1",
+    "parallel_contract": "h3-parallel-v2",
+    "rank": 6,
+    "tp": 4,
+    "cp": 2,
+    "sp": true,
+    "lora_gemm": "fast",
+    "tp_rank": 2,
+    "cp_rank": 1,
+    "first_rank": 0,
+    "rank_order": "first_rank + cp_rank * tp + tp_rank (TP groups are consecutive ranks)",
+    "tp_group_ranks": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "cp_group_ranks": [
+     2,
+     6
+    ],
+    "tp_collective": {
+     "backend": "cuda_ipc_fixed_tree",
+     "class": "DeterministicCollective",
+     "world_size": 4,
+     "local_size": null,
+     "groups": null
+    },
+    "cp_mode": "ulysses",
+    "cp_contract": "ulysses",
+    "attention": "fa4",
+    "attention_readback": {
+     "contract": "h3-fa4-deterministic-v1",
+     "backend": "flash_attention_4.cute",
+     "api_source": "vllm.vllm_flash_attn.cute.interface",
+     "package_version": "0.33.0",
+     "num_splits": 1,
+     "deterministic_backward": true
+    },
+    "adaln_projection": {
+     "op": "tp_adaln_3mod",
+     "kernel_id": "rl_engine._C.h3_det_linear_forward[column_shard]+all_gather[rank_order]",
+     "backward_kernel_id": "rl_engine._C.h3_det_linear_backward_weight+rl_engine._C.h3_det_linear_backward_input_partials+all_gather+rl_engine._C.h3_det_linear_fold_chunks",
+     "collective_ops": [
+      "all_gather"
+     ],
+     "columns": [
+      48384,
+      72576
+     ]
+    },
+    "base_gemm": {
+     "contract": "h3-base-gemm-v1",
+     "backend": "quack",
+     "setting": "auto",
+     "quack_version": "0.6.5"
+    },
+    "kernels": {
+     "projection": "rl_engine.backends.cuda.model_specific.minimax_h3.adaln_projection.H3AdaLNProjectionCudaOp",
+     "norm": "rl_engine.backends.cuda.model_specific.minimax_h3.rmsnorm.H3RMSNormCudaOp",
+     "qk_norm": "rl_engine.backends.cuda.model_specific.minimax_h3.qk_rmsnorm.H3QKRMSNormCudaOp",
+     "gate": "rl_engine.backends.cuda.model_specific.minimax_h3.gate_residual.H3GateResidualCudaOp",
+     "rope": "rl_engine.backends.shared.triton.rope.h3_mm_rope.TritonH3MMRoPEOp",
+     "gemm": "rl_engine.backends.shared.triton.gemm.det_gemm.TritonDetGemmOp",
+     "qkv": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3QKVGemmCudaOp",
+     "attention": "rl_engine.backends.cuda.attention.deterministic_attn.DeterministicAttentionOp",
+     "attention_h3": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+     "swiglu": "rl_engine.backends.cuda.activation.swiglu.SwiGLUCudaOp"
+    }
+   },
+   "sharded": {
+    "load_seconds": 7.057103260420263,
+    "resident_param_bytes": 17863367680,
+    "full_model_param_bytes": 66280430080,
+    "parallel_peak_bytes": 20269787648
+   }
+  },
+  {
+   "rank": 7,
+   "host": "node-d",
+   "checks": {
+    "video_velocity_bitwise": true,
+    "audio_velocity_bitwise": true,
+    "input_grad.hidden_states": true,
+    "input_grad.audio_hidden_states": true,
+    "input_grad.encoder_hidden_states": true,
+    "block_outputs_bitwise": true,
+    "block_output_gradients_bitwise": true,
+    "weight_shard_gradients_bitwise": true,
+    "lora_gradients_bitwise": true
+   },
+   "weight_shards_compared": 350,
+   "weight_shards_mismatched": [],
+   "lora_shards_compared": 650,
+   "lora_shards_mismatched": [],
+   "shards_missing": [],
+   "lora_bytes": {
+    "canonical": 665190400,
+    "grid": 321126400
+   },
+   "first_drift_forward": null,
+   "first_drift_backward": null,
+   "seconds": {
+    "load": 17.317089777439833,
+    "canonical": 13.205977709032595,
+    "parallel": 4.9563730051741
+   },
+   "readback": {
+    "contract": "h3-parallel-model-v1",
+    "parallel_contract": "h3-parallel-v2",
+    "rank": 7,
+    "tp": 4,
+    "cp": 2,
+    "sp": true,
+    "lora_gemm": "fast",
+    "tp_rank": 3,
+    "cp_rank": 1,
+    "first_rank": 0,
+    "rank_order": "first_rank + cp_rank * tp + tp_rank (TP groups are consecutive ranks)",
+    "tp_group_ranks": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "cp_group_ranks": [
+     3,
+     7
+    ],
+    "tp_collective": {
+     "backend": "cuda_ipc_fixed_tree",
+     "class": "DeterministicCollective",
+     "world_size": 4,
+     "local_size": null,
+     "groups": null
+    },
+    "cp_mode": "ulysses",
+    "cp_contract": "ulysses",
+    "attention": "fa4",
+    "attention_readback": {
+     "contract": "h3-fa4-deterministic-v1",
+     "backend": "flash_attention_4.cute",
+     "api_source": "vllm.vllm_flash_attn.cute.interface",
+     "package_version": "0.33.0",
+     "num_splits": 1,
+     "deterministic_backward": true
+    },
+    "adaln_projection": {
+     "op": "tp_adaln_3mod",
+     "kernel_id": "rl_engine._C.h3_det_linear_forward[column_shard]+all_gather[rank_order]",
+     "backward_kernel_id": "rl_engine._C.h3_det_linear_backward_weight+rl_engine._C.h3_det_linear_backward_input_partials+all_gather+rl_engine._C.h3_det_linear_fold_chunks",
+     "collective_ops": [
+      "all_gather"
+     ],
+     "columns": [
+      72576,
+      96768
+     ]
+    },
+    "base_gemm": {
+     "contract": "h3-base-gemm-v1",
+     "backend": "quack",
+     "setting": "auto",
+     "quack_version": "0.6.5"
+    },
+    "kernels": {
+     "projection": "rl_engine.backends.cuda.model_specific.minimax_h3.adaln_projection.H3AdaLNProjectionCudaOp",
+     "norm": "rl_engine.backends.cuda.model_specific.minimax_h3.rmsnorm.H3RMSNormCudaOp",
+     "qk_norm": "rl_engine.backends.cuda.model_specific.minimax_h3.qk_rmsnorm.H3QKRMSNormCudaOp",
+     "gate": "rl_engine.backends.cuda.model_specific.minimax_h3.gate_residual.H3GateResidualCudaOp",
+     "rope": "rl_engine.backends.shared.triton.rope.h3_mm_rope.TritonH3MMRoPEOp",
+     "gemm": "rl_engine.backends.shared.triton.gemm.det_gemm.TritonDetGemmOp",
+     "qkv": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3QKVGemmCudaOp",
+     "attention": "rl_engine.backends.cuda.attention.deterministic_attn.DeterministicAttentionOp",
+     "attention_h3": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+     "swiglu": "rl_engine.backends.cuda.activation.swiglu.SwiGLUCudaOp"
+    }
+   },
+   "sharded": {
+    "load_seconds": 7.139367321506143,
+    "resident_param_bytes": 17863367680,
+    "full_model_param_bytes": 66280430080,
+    "parallel_peak_bytes": 20269787648
+   }
+  }
+ ],
+ "torch": "2.14.0+cu130",
+ "device": "NVIDIA B200"
+}
