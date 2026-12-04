@@ -54,11 +54,14 @@ checks that `rl_engine._C` is not imported). No dependency on other sessions' co
 | AK3 | three-process digest | 1 H100 | 10 min | 00:40:00 |
 | AK4 | launch-config candidates for SM90 (performance only) | 1 H100 | 15 min | 00:45:00 |
 
-All four can run in any free single-GPU slot, in any order, also in parallel on different GPUs.
-The GPU must be idle (each stage stops with rc 96 if it holds more than 1 GiB at start; that is
-not a result: rerun with a new `TAG`). AK2 timings are only meaningful on an otherwise idle GPU.
-Not applicable here: 2 x 4 layout, NCCL settings (`NCCL_P2P_PXN_LEVEL=0` is for the two-node
-miles stages only).
+All five run in any order, each on one GPU: in its own single-GPU job (`run_1gpu.sbatch`) or,
+when single-GPU slots are scarce, side by side on the GPUs of a 1 x 4 / 2 x 4 step
+(`run_in_step.sh`, below). Each stage uses the one GPU torch sees after `CUDA_VISIBLE_DEVICES`
+and checks only that GPU (found by UUID): it must be the only one visible to torch, have compute
+capability 9.0 and hold at most 1 GiB at start, otherwise the stage stops with rc 96 / 95
+(not a result: fix the pinning or wait for the GPU, rerun with a new `TAG`). AK2 / AK4 timings
+are reported only; they are cleanest without other stages on the same node.
+Not applicable here: NCCL settings (`NCCL_P2P_PXN_LEVEL=0` is for the two-node miles stages).
 
 ## Placeholders and environment
 
@@ -86,6 +89,30 @@ X="--export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,REPO=<REPO>,TAG=r1"
 lines if your cluster names GPUs differently, and report it. Each run writes
 `<WORK>/runs/ink56-attn/<stage script>-<TAG>/` and refuses to start (rc 97) if that directory
 exists: **every rerun needs a new `TAG`**.
+
+### Running the stages inside a 1 x 4 or 2 x 4 step (no `--overlap`)
+
+Inside a running miles-image step that owns the node's GPUs (pyxis sets
+`NVIDIA_VISIBLE_DEVICES=all`; that is fine), start each stage with `run_in_step.sh`, pinned to
+one GPU with `CUDA_VISIBLE_DEVICES=<k>`; different `k` run in parallel. The step must mount
+`<WORK>`, `<REPO>` and `<THIS_DIR>`. Example, four stages at once and then AK4:
+
+```bash
+cd <REPO>
+E="WORK=<WORK> THIS=<THIS_DIR> REPO=<REPO>"
+env $E TAG=r1 CUDA_VISIBLE_DEVICES=0 bash <THIS_DIR>/scripts/run_in_step.sh <THIS_DIR>/scripts/ak0_env.sh &
+env $E TAG=r1 CUDA_VISIBLE_DEVICES=1 bash <THIS_DIR>/scripts/run_in_step.sh <THIS_DIR>/scripts/ak1_tests.sh &
+env $E TAG=r1 CUDA_VISIBLE_DEVICES=2 bash <THIS_DIR>/scripts/run_in_step.sh <THIS_DIR>/scripts/ak2_bench.sh &
+env $E TAG=r1 CUDA_VISIBLE_DEVICES=3 bash <THIS_DIR>/scripts/run_in_step.sh <THIS_DIR>/scripts/ak3_repeat.sh &
+wait
+env $E TAG=r1 CUDA_VISIBLE_DEVICES=0 bash <THIS_DIR>/scripts/run_in_step.sh <THIS_DIR>/scripts/ak4_config_sweep.sh
+```
+
+Each line prints `<stage> on CUDA_VISIBLE_DEVICES=<k>: rc=<rc>`. The stage output is in
+`<run dir>/stage.log` (give it to `collect.sh` as the job log). Do not pin two stages to the same
+GPU, and leave GPUs that other work is using out (the idle check stops the stage on a busy GPU).
+`run_in_step.sh` records the code identity (`git.txt`) inside the step with
+`git -c safe.directory=*`.
 
 ## AK0. Environment and code identity
 
@@ -178,7 +205,8 @@ error, not a failure. The SM90 entry of `LAUNCH_CONFIGS` is then set from this t
 - A stage that fails (any `FAIL` line, a traceback, a compile error, a timeout) is kept as it is:
   collect it with `NOT_GREEN=1` (below) into `not-green-attempts/<stage>-<run dir>/`, then rerun
   once with a new `TAG`. If it fails again, stop and report both attempts.
-- rc 95 (not compute capability 9.0), 96 (GPU busy / not exactly one GPU) and 97 (run directory
+- rc 95 (not compute capability 9.0), 96 (pinned GPU busy, or torch sees not exactly one GPU after
+  `CUDA_VISIBLE_DEVICES`) and 97 (run directory
   exists) are setup problems, not results: fix the allocation or the `TAG` and rerun.
 - A Triton compile error on SM90 is a result: report the first traceback with file and line.
 
@@ -188,6 +216,13 @@ Current code (`5ca8091b1` / `ffc840b29`), the scripts here launched with the com
 one B200 each) in the miles image (Triton 3.8): see `reference/b200-current-miles-image/`
 (filled from the dry run of this handoff head). Before that, during development on the same
 code: 48 passed in the miles image and in the RL-Kernel env (Triton 3.7).
+
+Pinned-GPU launch (`run_in_step.sh`), one miles-image step on a 2-GPU B200 allocation where Slurm
+set `CUDA_VISIBLE_DEVICES=0,1` and pyxis `NVIDIA_VISIBLE_DEVICES=all`: AK0, AK1, AK3 on
+`CUDA_VISIBLE_DEVICES=1` while AK2, AK4 ran on `CUDA_VISIBLE_DEVICES=0` at the same time, all
+`PASS` (48 passed); `collect.sh` with `stage.log` as the job log: scan clean.  Negative checks:
+`CUDA_VISIBLE_DEVICES=0,1` (two GPUs) stops with rc 96; with a 3 GiB process on GPU 1, AK0 pinned
+to GPU 1 stops with rc 96 ("GPU busy") while AK0 pinned to GPU 0 passes.
 
 Earlier code, same scripts in the miles image, all `PASS`: `fe68deea4` (24 tests, no reference
 copy), `56ed971b7` (`reference/b200-6551eb3f2-miles-image/`), `cc29fe593` (17 tests,
@@ -206,6 +241,8 @@ with, per stage, `results/<stage>/` (`AK0` ... `AK4`):
 WORK=<WORK> THIS=<THIS_DIR> REPO=<REPO> <THIS_DIR>/scripts/collect.sh <RESULTS> AK1 \
     <WORK>/runs/ink56-attn/ak1_tests-r1 <WORK>/jobs/exp-<job>.out
 ```
+
+(For stages started with `run_in_step.sh` the job log is `<run dir>/stage.log`.)
 
 `collect.sh` copies `git.txt`, `gpu.txt`, `env.json`, `pytest.log`, `junit.xml`, `bench.json`,
 `bench.log`, `digest_*.json`, `digest_*.log`, `config_sweep.json`, `config_sweep.log`,
