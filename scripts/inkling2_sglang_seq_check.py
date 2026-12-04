@@ -67,6 +67,9 @@ def full_request(server, tokens: list[int], new_tokens: int, seed: int) -> dict:
 
 
 def probe(a) -> None:
+    for path in [*a.long, a.chunk_sample, a.unrelated]:
+        if path and not os.path.isfile(path):
+            raise SystemExit(f"missing input {path}")  # before the server spends minutes starting
     port = int(os.environ.get("INK_PORT", "31000"))
     server = base.Server(a.model, "strict", port, a.log, a.extra)
     res: dict = {"extra": a.extra, "long": {}, "seconds": {}}
