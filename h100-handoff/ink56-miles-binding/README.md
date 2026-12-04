@@ -101,8 +101,12 @@ H100 difference: B200 ran the real check in one process, with backward. Both 50 
 fit 80 GB, so M1 runs the Miles model and the strict model in two processes (`m1_two_phase.py`), one sample per
 call, without autograd; the gradient path is checked on the tiny model and under training in M2.
 
-B200 dry run of exactly these scripts, from a fresh clone of this branch: see the commit after this one. On H100
-report both peaks of each real check (`real_v1.json`, `real_v2.json`: `miles_peak_gib`, `strict_peak_gib`).
+B200 dry run of exactly these scripts, from a fresh clone of this branch at `284f04f35` (2026-12-04, one B200,
+stand-in `<WORK>`, inside the Miles image: torch 2.14.1+cu130, Triton 3.8.0): M0 all lines as expected, including
+both tree pins, `pytest rc=0` (49 passed); M1 tiny 0 / 192 tokens (v1); real 0 / 8,616 tokens under v1 and under v2,
+no `native:` group, v2 on the tensor-core GEMM and the Triton attention with its fused sink/gate epilogue; peak GPU
+memory 58.4 GiB (Miles phase) and 51.3 / 50.5 GiB (strict phase, v1 / v2). On H100 report both peaks of each real
+check (`real_v1.json`, `real_v2.json`: `miles_peak_gib`, `strict_peak_gib`).
 
 ## M2. EP8 / FSDP2 on two nodes (2 x 4 H100, ~2 h, ask 5 h)
 
