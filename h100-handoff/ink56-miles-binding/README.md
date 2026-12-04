@@ -33,9 +33,10 @@ reference, so no timing is a performance result).
   `<WORK>/datasets/dapo-math-17k`. Nothing is downloaded or installed by this handoff. Outputs go to `<WORK>/ink56/runs/`.
 - `<RLK>`: a clean checkout of `handoff/h100-ink56-miles-binding-20261204` (this branch). It holds this folder, the
   Miles binding (up to `346f5bdab`) and the strict model package `rl_engine/models/inkling2/strict` (merged from the
-  strict-model branch at `e7db91901`). M0 checks that the code is exactly what the B200 dry run below ran:
-  `git rev-parse HEAD:rl_engine` = `7863e05d1800247aeb7da7e5b596f4ca69b1c327` and `git rev-parse HEAD:tests` =
-  `b6fb23263b625bb22b927678abf70b908a72fd27` (later commits touch only this folder). Do not edit
+  strict-model branch at `22e79b61e`, which pins the rounding of its bit-identical Triton ops so they no longer depend
+  on the Triton version). M0 checks that the code is exactly what the B200 dry run below ran:
+  `git rev-parse HEAD:rl_engine` = `651bc1ff5e0ad2411e1aa7b96f451df24a807311` and `git rev-parse HEAD:tests` =
+  `aecc05256e5db0190482ff723fc5fa6acc22d448` (later commits touch only this folder). Do not edit
   `<RLK>` while a stage runs.
 - `<THIS_DIR>`: `<RLK>/h100-handoff/ink56-miles-binding`.
 - `<PART>`, `<ACCOUNT>`: your Slurm partition and account. Job names stay `exp`.
@@ -101,12 +102,8 @@ H100 difference: B200 ran the real check in one process, with backward. Both 50 
 fit 80 GB, so M1 runs the Miles model and the strict model in two processes (`m1_two_phase.py`), one sample per
 call, without autograd; the gradient path is checked on the tiny model and under training in M2.
 
-B200 dry run of exactly these scripts, from a fresh clone of this branch at `284f04f35` (2026-12-04, one B200,
-stand-in `<WORK>`, inside the Miles image: torch 2.14.1+cu130, Triton 3.8.0): M0 all lines as expected, including
-both tree pins, `pytest rc=0` (49 passed); M1 tiny 0 / 192 tokens (v1); real 0 / 8,616 tokens under v1 and under v2,
-no `native:` group, v2 on the tensor-core GEMM and the Triton attention with its fused sink/gate epilogue; peak GPU
-memory 58.4 GiB (Miles phase) and 51.3 / 50.5 GiB (strict phase, v1 / v2). On H100 report both peaks of each real
-check (`real_v1.json`, `real_v2.json`: `miles_peak_gib`, `strict_peak_gib`).
+B200 dry run of exactly these scripts, from a fresh clone of this branch: see the commit after this one. On H100
+report both peaks of each real check (`real_v1.json`, `real_v2.json`: `miles_peak_gib`, `strict_peak_gib`).
 
 ## M2. EP8 / FSDP2 on two nodes (2 x 4 H100, ~2 h, ask 5 h)
 
@@ -211,7 +208,7 @@ Before pushing:
   `inkling2_recipe.py`), `rl_engine/integrations/common/inkling2_strict_env.py`,
   `rl_engine/validation/models/inkling2/{miles_binding_check,miles_strict_parity,miles_run_report}.py`, on top of
   `test/inkling2-miles-native-strict` (`cab48e08a`).
-- Strict model (ink56-strict-model session), merged at `e7db91901`: `rl_engine/models/inkling2/strict/` and what
+- Strict model (ink56-strict-model session), merged at `22e79b61e`: `rl_engine/models/inkling2/strict/` and what
   it merges itself: the ops-kernels Triton ops (`3e65c4ccc`), WS1 kernels (`23d87e89a`), the moe-kernels MoE and
   dense GEMM (`fdaac3df7`, used by v2 as `moe_triton` and the `tc` GEMM) and the attention kernel (`466948762`).
 - Not needed for M0-M2: the SGLang strict package and WS2 (the bootstrap leaves SGLang native and does not touch the
