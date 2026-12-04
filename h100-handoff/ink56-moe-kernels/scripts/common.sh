@@ -24,7 +24,7 @@ export TRITON_CACHE_DIR="$OUT/.triton-cache"
 export TMPDIR="${TMPDIR_RUN:-$OUT/.tmp}"
 mkdir -p "$TMPDIR"
 
-# Expected code: blob / tree ids at 391338306 (the kernels, their wrapper, the
+# Expected code: blob / tree ids at 87f51de3a (the kernels, their wrapper, the
 # modules they import, the tests and the benchmark).
 check_code() {
   local bad=0
