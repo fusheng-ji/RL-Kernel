@@ -21,6 +21,9 @@ records, on every rank, for the encoder's first ``calls`` forwards:
   NCCL / vLLM / torch environment variables, the NCCL version, vLLM's TP group communicators and
   the encoder group (class, size, backend).
 
+Forwards are counted at the token embedding, where every encode starts: vLLM-Omni's pipeline calls
+``text_encoder.encode_ids``, which bypasses the encoder module's own ``__call__``.
+
 Nothing changes what the encoder computes: hooks only read tensors.
 """
 
@@ -209,7 +212,19 @@ class EncoderDiag:
             )
             if watch:
                 self._handles.append(module.register_forward_hook(self._hook(name)))
-        self._handles.append(encoder.register_forward_pre_hook(self._root_pre))
+        # Count forwards where every encode starts: the token embedding. vLLM-Omni's pipeline calls
+        # ``text_encoder.encode_ids``, which never enters the encoder's own ``__call__``.
+        embed = next(
+            (
+                m
+                for n, m in encoder.named_modules()
+                if n.endswith("embed_tokens") and "layers." not in n
+            ),
+            None,
+        )
+        self.forward_hook_on = "embed_tokens" if embed is not None else "encoder"
+        root = embed if embed is not None else encoder
+        self._handles.append(root.register_forward_pre_hook(self._root_pre))
         self._wrap_all_reduce()
         self._wrap_encoder_groups()
         self.state["install"]["encoder_groups"] = [_group_state(g) for g in self._groups]
@@ -290,6 +305,7 @@ class EncoderDiag:
             "layers": self.layer_count,
             "first_layer": self.first_layer,
             "forwards": self._forward,
+            "forwards_counted_at": self.forward_hook_on,
             "state": self.state,
             "records": list(self.records),
             "all_reduces": list(self.ar),

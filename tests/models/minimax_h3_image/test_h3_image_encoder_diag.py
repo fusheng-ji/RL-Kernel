@@ -34,6 +34,10 @@ class Encoder(torch.nn.Module):
             h = layer(h)
         return self.norm(h)
 
+    def encode_ids(self, ids):
+        """As vLLM-Omni's encoder: the pipeline calls this, never the module's ``__call__``."""
+        return self.forward(ids)
+
 
 class Pipeline:
     def __init__(self) -> None:
@@ -115,9 +119,12 @@ def test_encoder_group_all_reduce_records_input_and_reduced_output():
     ids = torch.tensor([[1, 2, 3]])
     before = pipe.text_encoder(ids)
     diag = ed.EncoderDiag(pipe, calls=1, all_reduces=1)
-    after = pipe.text_encoder(ids)
+    after = pipe.text_encoder.encode_ids(ids)  # bypasses the encoder's own __call__
     assert torch.equal(before, after)
     rep = diag.report()
+    assert rep["forwards"] == 1 and rep["forwards_counted_at"] == "embed_tokens"
+    assert rep["state"]["first_forward"] is not None
+    assert {r["call"] for r in rep["records"]} == {0}
     assert rep["state"]["install"]["encoder_groups"][0]["class"] == "FakeGroup"
     assert rep["state"]["install"]["encoder_groups"][0]["world_size"] == 2
     (ar,) = rep["all_reduces"]  # capped at all_reduces=1
