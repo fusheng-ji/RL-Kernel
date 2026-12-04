@@ -15,4 +15,10 @@ nvidia-smi --query-gpu=name,clocks.sm,clocks.max.sm,power.draw,temperature.gpu -
 nvidia-smi -i "$CUDA_VISIBLE_DEVICES" --query-compute-apps=pid --format=csv,noheader | grep -c . > "$OUT/compute_procs_after.txt"
 "$PY" "$THIS_DIR/scripts/bench_table.py" "$OUT/bench.json" "$THIS_DIR/reference/b200-bench.json" > "$OUT/bench_table.md"
 cat "$OUT/bench_table.md"
+for size in train decode; do
+  if [ $size = train ]; then ARGS="--tokens 4096 16384 --lm-head-tokens 1024 --iters 10"; else ARGS="--tokens 1 16 256 --lm-head-tokens 64 --iters 20"; fi
+  "$PY" -m benchmarks.operators.gemm.benchmark_inkling2_fast_linear $ARGS --out "$OUT/dense_$size.jsonl" > "$OUT/dense_$size.txt" 2>&1
+  echo "dense_$size rc=$?"
+  "$PY" "$THIS_DIR/scripts/dense_table.py" "$OUT/dense_$size.jsonl" "$THIS_DIR/reference/b200-dense-$size.jsonl" > "$OUT/dense_${size}_table.md"
+done
 finish

@@ -43,8 +43,11 @@ def main() -> int:
     ):
         out = torch.empty_like(pinned)
         try:
+            x_desc = TensorDescriptor.from_tensor(xs, [k.BLOCK_M, block_k])
             k._grouped_gemm_kernel[(sms,)](
-                TensorDescriptor.from_tensor(xs, [k.BLOCK_M, block_k]),
+                x_desc,
+                x_desc,
+                x_desc,
                 out,
                 TensorDescriptor.from_tensor(w, [1, block_n, block_k]),
                 out,

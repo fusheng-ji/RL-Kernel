@@ -106,7 +106,7 @@ def main() -> int:
                     f"grouped_gemm nk={b_nk} gather={gather} warps={warps}",
                     k._grouped_gemm_kernel,
                     (
-                        TensorDescriptor.from_tensor(x, x_block),
+                        *[TensorDescriptor.from_tensor(x, x_block)] * 3,
                         row_idx,
                         TensorDescriptor.from_tensor(w, w_block),
                         y,
@@ -127,6 +127,46 @@ def main() -> int:
                     **common,
                 )
             )
+    # narrow dense layers (sink N=24, controller N=64, FP32 N=128): BLOCK_N and
+    # stages chosen from N
+    for n_out, out_t in (
+        (24, bf16),
+        (64, bf16),
+        (128, bf16),
+        (128, torch.float32),
+        (200058, torch.float32),
+    ):
+        bn = k._block_n(n_out, out_t == torch.float32)
+        w_n = torch.empty(1, min(n_out, 256), 2304, device=DEV, dtype=bf16)
+        # odd row stride: the unaligned-store epilogue is the largest
+        y_n = torch.empty(256, min(n_out, 256) + 1, device=DEV, dtype=out_t)[:, :-1]
+        stages = k._gemm_stages(bn, SM100, out_t == torch.float32)
+        rows.append(
+            compile_one(
+                f"dense nk N={n_out} {str(out_t)[6:]} bn={bn} stages={stages}",
+                k._grouped_gemm_kernel,
+                (
+                    *[TensorDescriptor.from_tensor(x, [k.BLOCK_M, k.BLOCK_K])] * 3,
+                    y_n,
+                    TensorDescriptor.from_tensor(w_n, [1, bn, k.BLOCK_K]),
+                    y_n,
+                    y_n,
+                    0,
+                    256,
+                    n_out + 7,
+                    2304,
+                    y_n.stride(0),
+                ),
+                gate=True,
+                DENSE=True,
+                HAS_ROW_IDX=False,
+                B_NK=True,
+                SPLIT_A=False,
+                WARP_SPEC=SM100,
+                BLOCK_N=bn,
+                **{**common, "num_stages": stages},
+            )
+        )
     # router: forward (dense nk, FP32 out) and dX (dense kn, FP32 hi/mid/lo split)
     gate_w = torch.empty(1, 128, 2304, device=DEV, dtype=bf16)
     logits = torch.empty(256, 128, device=DEV, dtype=torch.float32)
@@ -135,7 +175,7 @@ def main() -> int:
             "router_fwd",
             k._grouped_gemm_kernel,
             (
-                TensorDescriptor.from_tensor(x, [k.BLOCK_M, k.BLOCK_K]),
+                *[TensorDescriptor.from_tensor(x, [k.BLOCK_M, k.BLOCK_K])] * 3,
                 logits,
                 TensorDescriptor.from_tensor(gate_w, [1, k.SPLIT_BLOCK_N, k.BLOCK_K]),
                 logits,
@@ -153,7 +193,7 @@ def main() -> int:
             SPLIT_A=False,
             WARP_SPEC=SM100,
             BLOCK_N=k.SPLIT_BLOCK_N,
-            **common,
+            **{**common, "num_stages": k._gemm_stages(k.SPLIT_BLOCK_N, SM100, True)},
         )
     )
     rows.append(
@@ -161,7 +201,7 @@ def main() -> int:
             "router_dx_split",
             k._grouped_gemm_kernel,
             (
-                TensorDescriptor.from_tensor(logits, [k.BLOCK_M, k.BLOCK_K]),
+                *[TensorDescriptor.from_tensor(y[:, :128], [k.BLOCK_M, k.BLOCK_K])] * 3,
                 y,
                 TensorDescriptor.from_tensor(gate_w, [1, k.BLOCK_K, k.SPLIT_BLOCK_N]),
                 y,
@@ -177,46 +217,54 @@ def main() -> int:
             HAS_ROW_IDX=False,
             B_NK=False,
             SPLIT_A=True,
-            WARP_SPEC=False,
+            WARP_SPEC=SM100,
             BLOCK_N=k.SPLIT_BLOCK_N,
-            **common,
+            **{**common, "num_stages": k.SPLIT_NUM_STAGES},
         )
     )
     # weight gradients: experts (BF16) and router (FP32 split)
     dw = torch.empty(4, 2304, 2304, device=DEV, dtype=bf16)
     offsets = torch.zeros(5, device=DEV, dtype=torch.int32)
     wg_warps = k._num_warps(DEV, k.WGRAD_NUM_WARPS)
-    for split in (False, True):
-        dy = logits if split else y
-        block_k = k.WGRAD_SPLIT_BLOCK_K if split else k.WGRAD_BLOCK_K
-        rows.append(
-            compile_one(
-                f"grouped_wgrad split={split} warps={wg_warps}",
-                k._grouped_wgrad_kernel,
-                (
-                    TensorDescriptor.from_tensor(dy, [k.WGRAD_BLOCK_R, k.WGRAD_BLOCK_N]),
-                    TensorDescriptor.from_tensor(x, [k.WGRAD_BLOCK_R, block_k]),
-                    dw,
-                    dw,
-                    offsets,
-                    256,
-                    128,
-                    dy.shape[1],
-                    2304,
-                    dw.stride(0),
-                    dw.stride(1),
-                ),
-                gate=True,
-                DENSE=split,
-                HAS_ROW_IDX=False,
-                SPLIT_DY=split,
-                BLOCK_N=k.WGRAD_BLOCK_N,
-                BLOCK_K=block_k,
-                BLOCK_R=k.WGRAD_BLOCK_R,
-                num_warps=wg_warps,
-                num_stages=k.WGRAD_NUM_STAGES,
-            )
+    rows.append(
+        compile_one(
+            f"grouped_wgrad warps={wg_warps} (experts and hi/mid/lo row blocks)",
+            k._grouped_wgrad_kernel,
+            (
+                TensorDescriptor.from_tensor(y, [k.WGRAD_BLOCK_R, k.WGRAD_BLOCK_N]),
+                TensorDescriptor.from_tensor(x, [k.WGRAD_BLOCK_R, k.WGRAD_BLOCK_K]),
+                dw,
+                dw,
+                offsets,
+                256,
+                128,
+                2304,
+                2304,
+                dw.stride(0),
+                dw.stride(1),
+            ),
+            gate=True,
+            DENSE=False,
+            HAS_ROW_IDX=False,
+            BLOCK_N=k.WGRAD_BLOCK_N,
+            BLOCK_K=k.WGRAD_BLOCK_K,
+            BLOCK_R=k.WGRAD_BLOCK_R,
+            num_warps=wg_warps,
+            num_stages=k.WGRAD_NUM_STAGES,
         )
+    )
+    rows.append(
+        compile_one(
+            "split3 / split3_rowblocks",
+            k._split3_rowblock_kernel,
+            (logits, y, x, y, 256, 128, 2304, 128, 2304, 2304, 2304),
+            gate=True,
+            BLOCK_R=k.WGRAD_BLOCK_R,
+            BLOCK=1024,
+            K_BLOCK=1024,
+            num_warps=4,
+        )
+    )
     rows.append(
         compile_one(
             "sum_chunks (router dW)",
