@@ -12,7 +12,7 @@ Triton forward and atomic-free backward kernels:
   `cu_seqlens` chunks with a carried state, state gradients, dynamic coefficients on the det-GEMM tile;
 - INK-17 O projection + residual: the det-GEMM FP32 tile with the residual add in the epilogue;
 - INK-32 / INK-40 selected logprob with the logit softcap fused into the kernels (no host `.tolist()`);
-- INK-32 v2 (O3 of the INK-56 perf plan): the whole LM head (BF16 tensor-core GEMM + softcap + logprob) fused
+- INK-32 tensor-core LM head (O3 of the INK-56 perf plan; the ARITH=v3 logprob): the whole LM head (BF16 tensor-core GEMM + softcap + logprob) fused
   over INK-40's 64 global vocabulary tiles, so the FP32 `[T, 200058]` logits are never materialized;
   tile-recompute backward whose two GEMMs run on the moe-kernels dense TMA backend; plus int64 row offsets
   in `det_gemm`'s FP32 kernel;
@@ -34,20 +34,21 @@ Every result so far comes from B200 (SM100). This round proves the same code on 
 Every check compares on the same device. Bits may differ from B200; that is not a failure (W2 records it for
 information only).
 
-Code: commit `e4071369d7385737e45c865da9692f8e08c018bf`, tree `000d2e723a92818cd9ea31e4c6ee49b7c2b86064`
+Code: commit `28741eca8015da49d0173c7731176ddfeb1313ac`, tree `5b349e5edab48e6a94c75cfb777d0ed44b8cb109`
 (signed-off commits on `cab48e08a`: the WS1 kernels `23d87e89a`, this runbook, the fused LM head `33554215f`, a
 merge of the moe-kernels branch at `d6038218e` for its dense TMA GEMM, `e6224d163`, which moves the LM head
 backward GEMMs onto it, and a second merge of the moe-kernels branch at `796876ffd` so both runbooks use the
-same dense GEMM tiles on SM90; its B200 bits are unchanged), and `e4071369d` (INK-17 reads a contiguous
-`weight.T`: faster under Triton 3.8.0, same bits). The merge also brings the moe-kernels code, tests and runbook folder; this round does
+same dense GEMM tiles on SM90; its B200 bits are unchanged), `e4071369d` (INK-17 reads a contiguous
+`weight.T`: faster under Triton 3.8.0, same bits), and `28741eca8` (a fused no-grad entropy output for the
+tensor-core LM head, the ARITH=v3 logprob; logp/LSE bits unchanged). The merge also brings the moe-kernels code, tests and runbook folder; this round does
 not run them (the moe-kernels runbook covers them). The kernels are pure Triton: **no `setup.py` build is needed and
 `rl_engine._C` is not required** (without it, the `_C` timing columns and a few `_C` reference tests are
 skipped). This folder only holds the runbook and its scripts; it changes no code.
 
 | Stage | What | Hardware | Time on B200 | Ask |
 |---|---|---|---|---|
-| **W0** | environment, SM90 check, kernels import | 1 H100 | 2 s | 5 min |
-| **W1** | 35 new tests three times + existing tests of the touched modules | 1 H100 | 49 s (first run compiles) | 15 min |
+| **W0** | environment, SM90 check, kernels import | 1 H100 | 4 s | 5 min |
+| **W1** | 36 new tests three times + existing tests of the touched modules | 1 H100 | 55 s (first run compiles) | 15 min |
 | **W2** | output/gradient sha256 in two processes, same-device checks | 1 H100 | 45 s | 15 min |
 | **W3** | timings at 1 / 64 / 4096 / 16384 tokens (logprob 1 / 64 / 1024 / 4096) | 1 H100 | 35 s | 30 min |
 
@@ -88,7 +89,7 @@ stays `exp`), `<TAG>` a fresh name per attempt (`r1`, `r2`, ...).
 ```bash
 cd <REPO>
 git fetch https://github.com/fusheng-ji/RL-Kernel.git <handoff branch>
-git worktree add --detach <W> e4071369d7385737e45c865da9692f8e08c018bf
+git worktree add --detach <W> 28741eca8015da49d0173c7731176ddfeb1313ac
 git -C <W> log -1 --format='%H %s'
 nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv
 ```
@@ -135,8 +136,8 @@ the pinned card itself is idle; work on the other cards is fine.
   `CUDA_VISIBLE_DEVICES`),
   `kernels_import_ok`, and the code commit and tree above. `rl_engine_C_available` may be `False` (expected without a build). `gpu.txt` has the
   pinned card's name, memory (total and used), utilization, driver and compute capability only.
-- **W1** PASS: all three runs of the new file end with `35 passed` and the existing tests exit 0
-  (`runs.txt`). The 35 tests cover, per row:
+- **W1** PASS: all three runs of the new file end with `36 passed` and the existing tests exit 0
+  (`runs.txt`). The 36 tests cover, per row:
   - INK-06: forward equal to `F.embedding`; gradient equal to the ordered FP32 fold, two runs identical;
     int32 / int64 ids; forward and backward captured in a CUDA graph;
   - INK-10 / INK-16: forward equal to Miles `ShortConv` bit for bit (static, and dynamic with det-GEMM
@@ -151,15 +152,16 @@ the pinned card itself is idle; work on the other cards is fine.
     `strict=True` raises;
   - INK-32 / INK-40: fused forward and gradients equal the unfused path bit for bit; rows invariant; graph
     capture with `validate=False`; INK-40 never builds a host `MaskSpec`;
-  - INK-32 v2 tensor-core LM head: LSE and logprob within `1e-5` of an FP64 reference on the same MMA
+  - INK-32 tensor-core LM head (ARITH=v3): LSE and logprob within `1e-5` of an FP64 reference on the same MMA
     logits, within `1e-4` of the FFMA path; 1 / 5 / 129 rows (and a repeated batch) give the same logprob,
     LSE and `dH` bits as the full call; backward deterministic, close to FP32 autograd (relative `5e-3`),
-    padded rows zero; forward and backward captured in a CUDA graph;
+    padded rows zero; forward and backward captured in a CUDA graph; the fused entropy within `1e-4` of FP64,
+    batch invariant, graph capturable, and leaving logp, LSE and `dH` bit-identical;
   - `det_gemm` FP32 kernel: a 10800 x 200058 output (past 2**31 elements) has the same last rows as a
     5-row call.
   A failure of any bitwise test on SM90 is a real finding: keep the log, do not rerun it away.
-  B200 in the image: `35 passed` three times; existing tests `18 passed, 4 skipped` (no `_C` in the image).
-- **W2** PASS: `compare.txt` reads `two_processes_identical True`, `same_device_checks 26 failed []` and
+  B200 in the image: `36 passed` three times; existing tests `18 passed, 4 skipped` (no `_C` in the image).
+- **W2** PASS: `compare.txt` reads `two_processes_identical True`, `same_device_checks 28 failed []` and
   `VERDICT PASS`. The `informational_same_bits_as_b200` lines count, per row, the hashes equal to
   `reference/b200-digest.json` (B200, same image); any value is acceptable, just report it. B200: all as above; four processes (two attempts, with and without an Inkling `_C`) gave identical
   digests.
@@ -171,9 +173,10 @@ the pinned card itself is idle; work on the other cards is fine.
   - dynamic K/V conv at 16384 tokens: forward 0.20 ms vs Miles 1.03 ms; forward+backward 1.30 vs 2.32 ms;
   - softcapped logprob, fused vs unfused at 4096 tokens: INK-32 1.45 vs 3.68 ms forward, 2.79 vs 8.19 ms
     forward+backward; INK-40 2.45 vs 6.35 ms and 3.85 vs 13.4 ms;
-  - LM head, hidden -> selected logprob at 4096 tokens: tensor-core v2 forward 8.09 ms, forward+backward
+  - LM head, hidden -> selected logprob at 4096 tokens: tensor-core (ARITH=v3) forward 8.11 ms, forward+backward
     23.8 ms, vs cuBLAS FP32 logits + eager softcap/`log_softmax` 18.8 / 50.4 ms; at 1 token 0.66 ms vs
-    0.31 ms. The v2 path needs about 1 GiB beyond the inputs for forward+backward;
+    0.31 ms; with the fused entropy the forward takes 8.31 ms. The tensor-core path needs about 1 GiB beyond the
+    inputs for forward+backward;
   - the FP32 det_gemm tile is slower under Triton 3.8.0 than under 3.7.1: on B200, 3.7.1 lowered its FP32
     dot to `tcgen05.mma kind::tf32` (exact products for the BF16-promoted operands), 3.8.0 to a true FFMA
     chain (about 44 TFLOPS; no tile shape is faster, and every tile shape gives the same bits). The INK-17
@@ -235,7 +238,7 @@ for f in $(find <results checkout>/results -name '*.json'); do python3 -c "impor
   set `EXPECTED_TORCH` / `EXPECTED_TRITON`).
   Same-device checks are all true there too; the hashes are in `reference/b200-digest-triton371.json`.
   Between the two toolchains the embedding and short-conv hashes are identical; the dynamic conv (its
-  coefficient GEMM), the O projection, the FFMA LM head, INK-40 and the v2 LM head differ, because the
+  coefficient GEMM), the O projection, the FFMA LM head, INK-40 and the tensor-core LM head differ, because the
   shared `det_gemm` FP32 tile and the shared logprob reductions compile differently under Triton 3.8.0. The
   bitwise contracts (equal to the reference on the same toolchain) hold under both.
 - The same sbatch on a two-card B200 allocation with `GPU=1`: W0-W3 PASS, the same W2 hashes, `gpu.txt`

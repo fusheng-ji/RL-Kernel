@@ -261,10 +261,21 @@ def ink32_tc() -> dict:
     part = run(picked)
     capped = 30.0 * torch.tanh(materialized_logits(hidden, weight[:200058]).double() / 30.0)
     ref_lse = torch.logsumexp(capped, dim=-1)
+    logq = capped - ref_lse[:, None]
+    ref_entropy = -(logq.exp() * logq).sum(-1)
+    del capped, logq
+    e_logp, e_lse, entropy = lm_head_logprob_tc(
+        hidden, weight, targets, return_lse=True, return_entropy=True, validate=False
+    )
     return {
         "fwd_sha256": sha(logp, lse),
         "grad_sha256": sha(dh, dw),
+        "entropy_sha256": sha(entropy),
         "lse_within_1e-5_of_fp64": bool((lse.double() - ref_lse).abs().max().item() < 1e-5),
+        "entropy_within_1e-4_of_fp64": bool(
+            (entropy.double() - ref_entropy).abs().max().item() < 1e-4
+        ),
+        "logp_lse_same_with_entropy": torch.equal(e_logp, logp) and torch.equal(e_lse, lse),
         "padded_rows_zero_grad": not dw[200058:].any().item(),
         "rows_invariant": torch.equal(part[0], logp[picked])
         and torch.equal(part[1], lse[picked])

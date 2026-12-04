@@ -8,8 +8,8 @@
 # Exactly one GPU must be visible to torch: set CUDA_VISIBLE_DEVICES=<k> (other cards of the
 # step may be busy with other stages; only the pinned card is recorded).
 set -uo pipefail
-EXPECTED_HEAD=e4071369d7385737e45c865da9692f8e08c018bf
-EXPECTED_TREE=000d2e723a92818cd9ea31e4c6ee49b7c2b86064
+EXPECTED_HEAD=28741eca8015da49d0173c7731176ddfeb1313ac
+EXPECTED_TREE=5b349e5edab48e6a94c75cfb777d0ed44b8cb109
 EXPECTED_CAP=${EXPECTED_CAP:-9.0}
 EXPECTED_TORCH=${EXPECTED_TORCH:-2.14.1+cu130}
 EXPECTED_TRITON=${EXPECTED_TRITON:-3.8.0}
@@ -67,7 +67,7 @@ stage_W1() {  # new tests three times, existing tests of the touched modules onc
   for i in 1 2 3; do
     "$PY" -m pytest -q -p no:cacheprovider -rfEs $NEW_TESTS > "$D/pytest-new-$i.txt" 2>&1
     echo "new run $i rc=$? $(tail -1 "$D/pytest-new-$i.txt")" >> "$D/runs.txt"
-    tail -1 "$D/pytest-new-$i.txt" | grep -qE '^35 passed in' || ok=0
+    tail -1 "$D/pytest-new-$i.txt" | grep -qE '^36 passed in' || ok=0
   done
   # shellcheck disable=SC2086
   "$PY" -m pytest -q -p no:cacheprovider -rfEs $OLD_TESTS > "$D/pytest-existing.txt" 2>&1
