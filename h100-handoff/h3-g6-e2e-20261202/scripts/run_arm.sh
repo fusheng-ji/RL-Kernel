@@ -7,6 +7,9 @@ L=examples/flowgrpo_trainer/minimax_h3
 export TOTAL_TRAINING_STEPS=${STEPS:-8} OUTPUT_DIR=$RUN/out
 EXTRA=()
 [[ -n ${ROLLOUT_GPU_MEM:-} ]] && EXTRA+=("actor_rollout_ref.rollout.gpu_memory_utilization=$ROLLOUT_GPU_MEM")
+# G6_EXTRA: further Hydra overrides ("key=value ..."), after the launcher's own (a later override wins), e.g.
+# "trainer.total_epochs=25" for 100 steps (16 prompts / 4 per step = 4 steps per epoch; the launcher pins 15 epochs).
+[[ -n ${G6_EXTRA:-} ]] && read -r -a _g6x <<< "$G6_EXTRA" && EXTRA+=("${_g6x[@]}")
 X=actor_rollout_ref.actor.rl_kernel_h3
 case $ARM in
   rr-fast|rr-ieee)

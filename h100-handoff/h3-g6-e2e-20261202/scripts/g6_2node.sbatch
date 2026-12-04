@@ -6,7 +6,8 @@
 # usage: sbatch [--partition/--account/--time/--output] --gres=gpu:4 --exclusive --mem=0 \
 #          --export=ALL,THIS_DIR=<this scripts dir>,SITE=<site env file>,ARM=<rr-fast|rr-ieee|pp-sdpa|pp-fa3>,TAG=<tag> g6_2node.sbatch
 # Optional: STEPS (training steps, default 8), ROLLOUT_GPU_MEM (rollout gpu_memory_utilization, default the
-# recipe's 0.5), NCCL_EXTRA ("VAR=value ..." exported on both nodes before Ray starts), BALLAST_FREE_MIB.
+# recipe's 0.5), NCCL_EXTRA ("VAR=value ..." exported on both nodes before Ray starts), BALLAST_FREE_MIB,
+# G6_EXTRA (further Hydra overrides, see run_arm.sh), TRAIN_TIMEOUT (the trainer's time limit in s, default 20000).
 set -u
 : "${SITE:?}" "${ARM:?}" "${TAG:?}"
 THIS=${THIS_DIR:?set THIS_DIR to this scripts directory (sbatch runs a copy of this file)}
