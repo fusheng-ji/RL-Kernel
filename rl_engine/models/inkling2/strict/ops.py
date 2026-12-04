@@ -23,7 +23,7 @@ from .weights import ControllerWeights
 GEMM_KERNEL_ID = "rl_engine.triton.det_gemm_fp32[64x64x32,no-split-k,ieee]"
 
 
-def _gemm_fp32(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+def gemm_fp32(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     """``a @ b`` with FP32 accumulation; arbitrary strides, no operand copies."""
     import triton
 
@@ -65,22 +65,44 @@ def _gemm_fp32(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return c
 
 
+class _DetMatmul(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, a, b):
+        ctx.save_for_backward(a, b)
+        return gemm_fp32(a, b)
+
+    @staticmethod
+    def backward(ctx, grad):
+        a, b = ctx.saved_tensors
+        da = db = None
+        if ctx.needs_input_grad[0]:
+            da = gemm_fp32(grad, b.t()).to(a.dtype)
+        if ctx.needs_input_grad[1]:
+            db = gemm_fp32(a.t(), grad).to(b.dtype)
+        return da, db
+
+
+def det_matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Differentiable ``a @ b`` with an FP32 result through the pinned GEMM tile."""
+    return _DetMatmul.apply(a, b)
+
+
 class _DetLinear(torch.autograd.Function):
     """``x @ w.T`` accumulated in FP32, one cast to ``out_dtype``."""
 
     @staticmethod
     def forward(ctx, x, weight, out_dtype):
         ctx.save_for_backward(x, weight)
-        return _gemm_fp32(x, weight.t()).to(out_dtype)
+        return gemm_fp32(x, weight.t()).to(out_dtype)
 
     @staticmethod
     def backward(ctx, grad):
         x, weight = ctx.saved_tensors
         dx = dw = None
         if ctx.needs_input_grad[0]:
-            dx = _gemm_fp32(grad, weight).to(x.dtype)
+            dx = gemm_fp32(grad, weight).to(x.dtype)
         if ctx.needs_input_grad[1]:
-            dw = _gemm_fp32(grad.t(), x).to(weight.dtype)
+            dw = gemm_fp32(grad.t(), x).to(weight.dtype)
         return dx, dw, None
 
 
@@ -226,6 +248,8 @@ def selected_logprob(capped_logits: torch.Tensor, targets: torch.Tensor) -> torc
 __all__ = [
     "GEMM_KERNEL_ID",
     "det_linear",
+    "det_matmul",
+    "gemm_fp32",
     "fixed_sum_last",
     "fold_last",
     "l2_clip",
