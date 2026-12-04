@@ -85,6 +85,11 @@ no compute process and less than 1 GiB (`pinned_gpu.txt`). Otherwise it exits 96
 and rerun with a new `TAG`. The other GPUs of the step may be busy. Outputs, gates and everything else are the same
 as with `run_1gpu.sbatch`. M2 still needs its own exclusive 2 x 4 allocation (`run_stage.sbatch`).
 
+B200 dry run of this path (2026-12-04, Miles image, fresh clone of this branch at `d588d12ee`): one 2-GPU step, M0
+then M1 pinned to GPU 1 with `in_step.sh`. torch saw one device, the same card as `nvidia-smi -i 1` (PCI bus
+`D1:00.0`), idle before each stage; M0 all lines as expected, `pytest rc=0`; M1 tiny 0 / 192 tokens, real 0 / 8,616
+tokens under v1 and v2, peaks 58.4 GiB (Miles phase) and 51.3 / 50.5 GiB (strict phase, v1 / v2).
+
 ## M0. Preflight (1 GPU, ~10 min, ask 30 min)
 
 ```bash
