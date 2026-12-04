@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import os
 import weakref
-from typing import Callable
+from typing import Any, Callable
 
 import torch
 
@@ -82,30 +82,62 @@ def gemm_fp32(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
 _GEMM_BACKENDS: dict[str, tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor], str]] = {
     "det": (gemm_fp32, GEMM_KERNEL_ID),
 }
+# Optional per-backend linear ops that return ``det_linear``'s three products
+# already in the requested dtype (the cast done in the kernel epilogue):
+# ``forward(x, w, out_dtype)``, ``input_grad(grad, w, dtype)`` and
+# ``weight_grad(grad, x, dtype)``. They must give exactly the values of the
+# backend's ``fn(...).to(dtype)``: the same FP32 accumulation, rounded once.
+_LINEAR_OPS: dict[str, Any] = {}
 
 
 def register_gemm_backend(
-    name: str, fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor], kernel_id: str
+    name: str,
+    fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+    kernel_id: str,
+    *,
+    linear: Any = None,
 ) -> None:
-    """Make ``fn`` selectable with ``RL_KERNEL_INKLING2_GEMM_BACKEND=<name>``."""
+    """Make ``fn`` selectable with ``RL_KERNEL_INKLING2_GEMM_BACKEND=<name>``.
+
+    ``linear`` optionally gives ``det_linear`` fused-cast ops for this backend;
+    its ``kernel_id`` (when present) replaces ``kernel_id`` in the evidence.
+    """
     if not kernel_id:
         raise ValueError("GEMM backend needs a kernel_id")
+    if linear is not None:
+        kernel_id = getattr(linear, "kernel_id", kernel_id)
+        _LINEAR_OPS[name] = linear
+    else:
+        _LINEAR_OPS.pop(name, None)
     _GEMM_BACKENDS[name] = (fn, kernel_id)
 
 
 def _register_tc() -> None:
-    """ink56-moe-kernels' tensor-core backend under its env-contract name ``tc``."""
-    from rl_engine.models.inkling2.dense_linear import FAST_GEMM_KERNEL_ID, fast_gemm_fp32
+    """ink56-moe-kernels' tensor-core backend under its env-contract name ``tc``.
 
-    register_gemm_backend("tc", fast_gemm_fp32, FAST_GEMM_KERNEL_ID)
+    ``det_linear`` uses its fused-cast ops (BF16 straight from the epilogue);
+    the values equal ``fast_gemm_fp32(...).to(dtype)``.
+    """
+    from rl_engine.models.inkling2.dense_linear import (
+        FAST_GEMM_KERNEL_ID,
+        FAST_LINEAR_OPS,
+        fast_gemm_fp32,
+    )
+
+    register_gemm_backend("tc", fast_gemm_fp32, FAST_GEMM_KERNEL_ID, linear=FAST_LINEAR_OPS)
 
 
-def _linear_gemm() -> tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor], str]:
+def _backend_name() -> str:
     from .arith import backend_names
 
     name = backend_names()["gemm"]
     if name == "tc" and name not in _GEMM_BACKENDS:
         _register_tc()
+    return name
+
+
+def _linear_gemm() -> tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor], str]:
+    name = _backend_name()
     try:
         return _GEMM_BACKENDS[name]
     except KeyError:
@@ -113,6 +145,13 @@ def _linear_gemm() -> tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
         raise KeyError(
             f"{GEMM_BACKEND_ENV}={name!r} is not registered: {sorted(_GEMM_BACKENDS)}"
         ) from None
+
+
+def _linear_ops() -> Any:
+    """The selected backend's fused-cast linear ops, or None."""
+    name = _backend_name()
+    _linear_gemm()  # same error for an unknown backend
+    return _LINEAR_OPS.get(name)
 
 
 def gemm_kernel_id() -> str:
@@ -153,16 +192,27 @@ class _DetLinear(torch.autograd.Function):
     @staticmethod
     def forward(ctx, x, weight, out_dtype):
         ctx.save_for_backward(x, weight)
+        ops = _linear_ops()
+        ctx.ops = ops
+        if ops is not None:
+            return ops.forward(x, weight, out_dtype)
         return linear_gemm_fp32(x, weight.t()).to(out_dtype)
 
     @staticmethod
     def backward(ctx, grad):
         x, weight = ctx.saved_tensors
+        ops = ctx.ops
         dx = dw = None
         if ctx.needs_input_grad[0]:
-            dx = linear_gemm_fp32(grad, weight).to(x.dtype)
+            if ops is not None:
+                dx = ops.input_grad(grad, weight, x.dtype)
+            else:
+                dx = linear_gemm_fp32(grad, weight).to(x.dtype)
         if ctx.needs_input_grad[1]:
-            dw = linear_gemm_fp32(grad.t(), x).to(weight.dtype)
+            if ops is not None:
+                dw = ops.weight_grad(grad, x, weight.dtype)
+            else:
+                dw = linear_gemm_fp32(grad.t(), x).to(weight.dtype)
         return dx, dw, None
 
 
