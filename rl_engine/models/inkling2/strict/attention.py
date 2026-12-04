@@ -178,6 +178,8 @@ def triton_attention(
     scale: float,
     layout=None,
     fresh_kv: bool = False,
+    gate: torch.Tensor | None = None,
+    sinks: torch.Tensor | None = None,
     **_: object,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """ink56-attention-kernel's batch-invariant Triton relative attention (ARITH v2).
@@ -188,48 +190,69 @@ def triton_attention(
     (inference) entry points. ``fresh_kv``: K/V are this call's rows, one
     document per segment (training, differentiable); otherwise K/V live in a
     paged buffer addressed by ``block_table`` (no autograd).
+
+    With ``gate`` [N, H*D] and ``sinks`` [N, H] the kernel's fused epilogue
+    returns ``bf16((ctx * sigmoid(gate)) * sigmoid(lse - sinks))`` instead of
+    the context (bitwise equal to ``apply_attention_sink_gate`` + BF16 cast).
+    Launch metadata is built once per forward and table (no host sync).
     """
-    from rl_engine.backends.shared.triton.attention.inkling2_attention import (
-        inkling2_attention_paged,
-        inkling2_attention_varlen,
-    )
+    from rl_engine.backends.shared.triton.attention import inkling2_attention as kernel
 
     if layout is None:
         raise ValueError("the Triton attention backend needs the call's layout")
+    group = q.shape[1] // k_store.shape[1]
+    fused = {"gate": gate, "sinks": sinks}
     if fresh_kv:
-        return inkling2_attention_varlen(
+        meta = layout.memo.get("attn_varlen")
+        if meta is None:
+            meta = kernel.varlen_attention_meta(layout.cu_seqlens, q.shape[0], group)
+            layout.memo["attn_varlen"] = meta
+        return kernel.inkling2_attention_varlen(
             q,
             k_store,
             v_store,
             rel,
-            layout.cu_seqlens,
+            None,
             window=window,
             scale=scale,
             out_dtype=q.dtype,
+            meta=meta,
+            **fused,
         )
     if block_size % 64 == 0:
-        return inkling2_attention_paged(
+        key = ("attn_paged", id(block_table), block_size)
+        hit = layout.memo.get(key)
+        if hit is None or hit[0] is not block_table:
+            meta = kernel.paged_attention_meta(
+                layout.cu_seqlens,
+                layout.seg_start,
+                block_table.to(torch.int32),
+                block_size,
+                q.shape[0],
+                group,
+            )
+            hit = (block_table, meta)  # keeps the table alive: id() cannot be reused
+            layout.memo[key] = hit
+        return kernel.inkling2_attention_paged(
             q,
             k_store,
             v_store,
             rel,
-            layout.cu_seqlens,
-            layout.seg_start,
-            block_table.to(torch.int32),
+            None,
+            None,
+            None,
             page_size=block_size,
             window=window,
             scale=scale,
             out_dtype=q.dtype,
+            meta=hit[1],
+            **fused,
         )
     # The paged kernel needs pages of 64k slots. Other page sizes (for example
     # SGLang's per-token req_to_token, page size 1) gather each sequence's K/V
     # rows into one contiguous buffer and use the chunk entry point: the same
     # arithmetic over the same keys, slower (one gather of every prefix row and
     # one host sync for the buffer size). Prefer page sizes of 64 or 128.
-    from rl_engine.backends.shared.triton.attention.inkling2_attention import (
-        inkling2_attention_chunk,
-    )
-
     counts = (layout.cu_seqlens[1:] - layout.cu_seqlens[:-1]).long()
     ends = layout.seg_start.long() + counts  # keys per sequence: positions 0 .. end - 1
     kv_starts = torch.cumsum(ends, 0) - ends
@@ -239,7 +262,7 @@ def triton_attention(
     )
     row_pos = torch.arange(total, device=q.device) - kv_starts[row_seg]
     slots = block_table[row_seg, row_pos // block_size].long() * block_size + row_pos % block_size
-    return inkling2_attention_chunk(
+    return kernel.inkling2_attention_chunk(
         q,
         k_store[slots],
         v_store[slots],
@@ -250,11 +273,13 @@ def triton_attention(
         window=window,
         scale=scale,
         out_dtype=q.dtype,
+        **fused,
     )
 
 
+triton_attention.fused_sink_gate = True  # type: ignore[attr-defined]
 triton_attention.kernel_id = (  # type: ignore[attr-defined]
-    "rl_engine.triton.inkling2_attention[56ed971b7,varlen+paged,bf16-out]"
+    "rl_engine.triton.inkling2_attention[466948762,varlen+paged,bf16-out,fused-sink-gate]"
 )
 
 _BACKENDS: dict[str, Callable[..., tuple[torch.Tensor, torch.Tensor]]] = {
