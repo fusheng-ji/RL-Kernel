@@ -7,8 +7,8 @@
 # TAG  : new value for every rerun
 # Exactly one GPU must be visible (CUDA_VISIBLE_DEVICES=<one H100>).
 set -uo pipefail
-EXPECTED_HEAD=e6224d1635bea28fd1d8402966c1cff935af10ac
-EXPECTED_TREE=abbfe1d004ffb47cbf563e9c64b5b421080642c5
+EXPECTED_HEAD=8bb4cb533eb0301571b1b9ebb57819952af981de
+EXPECTED_TREE=a603775f8886e96379649ed66da6225105fce2e9
 EXPECTED_CAP=${EXPECTED_CAP:-9.0}
 THIS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 : "${W:?set W}" "${PY:?set PY}" "${WORK:?set WORK}" "${TAG:?set TAG}"

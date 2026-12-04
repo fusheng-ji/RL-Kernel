@@ -34,10 +34,11 @@ Every result so far comes from B200 (SM100). This round proves the same code on 
 Every check compares on the same device. Bits may differ from B200; that is not a failure (W2 records it for
 information only).
 
-Code: commit `e6224d1635bea28fd1d8402966c1cff935af10ac`, tree `abbfe1d004ffb47cbf563e9c64b5b421080642c5`
+Code: commit `8bb4cb533eb0301571b1b9ebb57819952af981de`, tree `a603775f8886e96379649ed66da6225105fce2e9`
 (signed-off commits on `cab48e08a`: the WS1 kernels `23d87e89a`, this runbook, the fused LM head `33554215f`, a
-merge of the moe-kernels branch at `d6038218e` for its dense TMA GEMM, and `e6224d163`, which moves the LM head
-backward GEMMs onto it). The merge also brings the moe-kernels code, tests and runbook folder; this round does
+merge of the moe-kernels branch at `d6038218e` for its dense TMA GEMM, `e6224d163`, which moves the LM head
+backward GEMMs onto it, and a second merge of the moe-kernels branch at `796876ffd` so both runbooks use the
+same dense GEMM tiles on SM90; its B200 bits are unchanged). The merge also brings the moe-kernels code, tests and runbook folder; this round does
 not run them (the moe-kernels runbook covers them). The kernels are pure Triton: **no `setup.py` build is needed and
 `rl_engine._C` is not required** (without it, the `_C` timing columns and a few `_C` reference tests are
 skipped). This folder only holds the runbook and its scripts; it changes no code.
@@ -46,8 +47,8 @@ skipped). This folder only holds the runbook and its scripts; it changes no code
 |---|---|---|---|---|
 | **W0** | environment, SM90 check, kernels import | 1 H100 | 5 s | 5 min |
 | **W1** | 35 new tests three times + existing tests of the touched modules | 1 H100 | 65 s (first run compiles) | 15 min |
-| **W2** | output/gradient sha256 in two processes, same-device checks | 1 H100 | 55 s | 15 min |
-| **W3** | timings at 1 / 64 / 4096 / 16384 tokens (logprob 1 / 64 / 1024 / 4096) | 1 H100 | 42 s | 30 min |
+| **W2** | output/gradient sha256 in two processes, same-device checks | 1 H100 | 56 s | 15 min |
+| **W3** | timings at 1 / 64 / 4096 / 16384 tokens (logprob 1 / 64 / 1024 / 4096) | 1 H100 | 43 s | 30 min |
 
 All four stages fit one single-GPU slot of **1 h**. They need nothing from the 2 x 4 queue. Peak GPU memory
 is 15.3 GiB (W3, INK-32/40 logprob at 4096 x 201024 FP32 logits; every other row stays under 3.5 GiB at
@@ -80,7 +81,7 @@ name per attempt (`r1`, `r2`, ...).
 ```bash
 cd <REPO>
 git fetch https://github.com/fusheng-ji/RL-Kernel.git <handoff branch>
-git worktree add --detach <W> e6224d1635bea28fd1d8402966c1cff935af10ac
+git worktree add --detach <W> 8bb4cb533eb0301571b1b9ebb57819952af981de
 git -C <W> log -1 --format='%H %s'
 nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv
 ```
@@ -142,9 +143,9 @@ a time (same command with one stage name, same `TAG` only for stages not yet run
     scalar `_C`'s square contract 1.03 ms vs 321 ms;
   - softcapped logprob, fused vs unfused at 4096 tokens: INK-32 1.54 vs 3.84 ms forward, 2.89 vs 8.35 ms
     forward+backward; INK-40 2.36 vs 6.45 ms and 3.75 vs 13.4 ms;
-  - LM head, hidden -> selected logprob at 4096 tokens: tensor-core v2 forward 8.50 ms vs 39.4 ms for the
-    FFMA path and 18.8 ms for cuBLAS FP32 logits + eager softcap/`log_softmax`; forward+backward 24.5 vs
-    149.9 / 50.4 ms (6.7 vs 39.8 / 13.5 ms at 1024 tokens). With the previous pointer-load backward GEMMs
+  - LM head, hidden -> selected logprob at 4096 tokens: tensor-core v2 forward 8.57 ms vs 39.4 ms for the
+    FFMA path and 18.8 ms for cuBLAS FP32 logits + eager softcap/`log_softmax`; forward+backward 23.8 vs
+    149.4 / 50.4 ms (6.7 vs 39.7 / 13.5 ms at 1024 tokens). With the previous pointer-load backward GEMMs
     (`33554215f`) forward+backward was 69.3 ms. At 1 token the v2 forward takes 0.71 ms (64 programs) vs
     2.9 ms (FFMA) and 0.31 ms (cuBLAS). The v2 path needs about 1 GiB beyond the inputs for
     forward+backward (the weight gradient plus one chunk), against 13 GiB peak for the FFMA path at 4096
@@ -201,7 +202,7 @@ for f in $(find <results checkout>/results -name '*.json'); do <PY> -c "import j
   output.
 - Peak memory measured separately: 15.3 GiB (logprob, 4096 tokens), 13.1 GiB (LM head rows, 4096 tokens),
   3.5 GiB (other rows, 16384 tokens).
-- W2 on this commit: every row has the same hashes as on `33554215f`. Moving the LM head backward GEMMs to
+- W2 on this commit: every row has the same hashes as on `33554215f` and `e6224d163`. Moving the LM head backward GEMMs to
   the moe-kernels backend keeps `dH` bit-identical at every size checked (256 to 4096 tokens) and keeps `dW`
   identical up to 1024 tokens (one row chunk); from 2048 tokens `grouped_wgrad` sums row chunks, so `dW`
   bits differ from `33554215f` there (the W2 row uses 256 tokens).
