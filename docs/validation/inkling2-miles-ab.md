@@ -13,7 +13,7 @@ step that turns a recorded run into their inputs, and one summary over both arms
 | Trainer | TorchTitan FSDP2, EP8 | same, with the strict WS1/WS2 binding |
 | Rollout | SGLang TP1, one engine per GPU | same, with the strict binding |
 | Weights | Miles BF16 converter output | same files (same `checkpoint_sha256`) |
-| Recipe | `scripts/run_inkling2_mini.py` | same arguments, plus the strict entry |
+| Recipe | `scripts/run_inkling2_mini.py` | same file and arguments; strict only by environment |
 | Hardware | 8×B200, one node | same |
 | Status | recorded (below) | waiting for the strict worker (INK-56) |
 
@@ -37,7 +37,8 @@ python -m rl_engine.validation.models.inkling2.miles_run_report <run_dir> \
   --dataset <dapo-math-17k.jsonl> --recipe <run_inkling2_mini.py> --dump <run_dir>/dump
 ```
 
-Run it once per run (`--mode strict` for arm B; no `--dump` for the 10-step runs). Then:
+Run it once per run (`--mode strict --readback <run_dir>/readback` for arm B; no `--dump`
+for the 10-step runs). Then:
 
 ```bash
 python -m rl_engine.validation.models.inkling2.miles_ab_summary \
@@ -72,12 +73,31 @@ Miles `1e1d3fe8` (image `radixark/miles:inkling-2-mini`), SGLang `99f0be56`, tor
 Arm A alone fails the strict criterion, as expected for native kernels; it is the
 baseline B is measured against.
 
+## Turning arm B on
+
+Arm B launches the same `scripts/run_inkling2_mini.py` with the same arguments, so both
+arms share `recipe_sha256`. Only the environment differs
+(`rl_engine/integrations/common/inkling2_strict_env.py`):
+
+| Variable | Meaning |
+| --- | --- |
+| `RL_KERNEL_INKLING2_STRICT=1` | strict worker on (trainer and rollout) |
+| `PYTHONPATH` | RL-Kernel root and `rl_engine/integrations/orchestrators/miles/titan_bootstrap` |
+| `RL_KERNEL_INKLING2_READBACK_DIR` | per-forward visit/fallback readback for `--readback` |
+| `RL_KERNEL_INKLING2_ATTENTION_BACKEND`, `..._MOE_BACKEND` | strict backend names |
+
+The bootstrap `sitecustomize` makes Miles' `--titan-model-name inkling2` resolve to
+`rl_engine.integrations.orchestrators.miles.titan_models.inkling2`, which keeps the Miles
+module tree, parameter names and FSDP2/EP layout and routes the forwards through the
+strict operators. `inkling2_recipe.py --mode strict` sets these variables and records
+them, with the recipe's SHA-256, in `run.json`.
+
 ## Known gaps
 
-- `inkling2_recipe.MILES_REVISION` pins `43ee2489`; the image runs `1e1d3fe8`, six
-  commits later, with no change to the Inkling 2 model files or
-  `scripts/run_inkling2_mini.py`. The paired gate needs both arms on one revision, so
-  arm A is re-run on whatever revision the strict worker uses.
+- `inkling2_recipe.MILES_REVISION` (and `fingerprint.MILES_REVISION`) pin the Miles
+  commit of the published image, `1e1d3fe8` (2026-12-04; previously `43ee2489`, six
+  commits earlier, with no change to the Inkling 2 model files or
+  `scripts/run_inkling2_mini.py`). Both arms run on this revision.
 - Miles routing replay (R3) does not run for this model: rollout reports
   `routed_experts payload is all zeros` and retries. Arm A runs without it.
 - Native Miles exposes no 48-visit routes, so arm A carries no per-visit route hashes.
