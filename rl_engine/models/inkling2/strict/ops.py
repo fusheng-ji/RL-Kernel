@@ -262,9 +262,18 @@ def relative_logits(r: torch.Tensor, proj: torch.Tensor) -> torch.Tensor:
     """``einsum('thd,de->the', r, proj.bf16)``: FP32 channel-order fold, one BF16 cast.
 
     Triton kernel of ink56-ops-kernels with ``exact=True`` (bit-identical to the
-    eager fold of ``project_relative_logits``); needs d_rel 16 and extent 1024.
+    eager fold of ``project_relative_logits``) for the released geometry
+    (d_rel 16, extent 1024); other geometries run that eager fold directly.
     """
-    return project_relative_logits_strict(r, proj, exact=True)
+    if r.shape[-1] == 16 and proj.shape == (16, 1024):
+        return project_relative_logits_strict(r, proj, exact=True)
+    # Other geometries (small test models): the same channel-order fold, eager.
+    w = proj.to(r.dtype).float()
+    rf = r.float()
+    out = rf[..., 0:1] * w[0]
+    for channel in range(1, w.shape[0]):
+        out = out + rf[..., channel : channel + 1] * w[channel]
+    return out.to(r.dtype)
 
 
 def message_controller(
