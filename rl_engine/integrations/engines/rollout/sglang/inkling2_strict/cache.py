@@ -60,7 +60,16 @@ class Request:
 
 
 class SGLangStrictCache:
-    def __init__(self, forward_batch, text_config):
+    """One forward's view of SGLang's storage.
+
+    ``decode_positions`` (GPU, one per request) selects the graph-safe decode form used
+    under decode CUDA graphs: nothing is derived from host values (SGLang captures the
+    forward once and replays it with new batch contents), the page tables have a fixed
+    width (``req_to_token``'s, unused entries point at the request's current page) and
+    the strict model reads ``positions`` instead of ``segments``.
+    """
+
+    def __init__(self, forward_batch, text_config, *, decode_positions=None):
         from sglang.srt.model_executor.forward_context import (
             get_attn_backend,
             get_req_to_token_pool,
@@ -68,22 +77,9 @@ class SGLangStrictCache:
         )
 
         name = getattr(forward_batch.forward_mode, "name", "")
-        if name == "DECODE":
-            counts = [1] * forward_batch.batch_size
-            prefixes = [int(n) - 1 for n in forward_batch.seq_lens_cpu.tolist()]
-        elif name == "EXTEND":  # not MIXED, TARGET_VERIFY, DRAFT_EXTEND_V2, ...
-            counts = list(forward_batch.extend_seq_lens_cpu)
-            prefixes = list(forward_batch.extend_prefix_lens_cpu)
-        else:
-            raise NotImplementedError(f"strict Inkling2 serves EXTEND and DECODE, not {name}")
-        requests, row = [], 0
-        for n, p in zip(counts, prefixes, strict=True):
-            requests.append(Request(row, row + int(n), int(p)))
-            row += int(n)
-        self.requests: tuple[Request, ...] = tuple(requests)
-        self.segments = [(r.row_start, r.row_end, r.prefix_len) for r in requests]
-        self.num_rows = row
-        self.is_decode = name == "DECODE"
+        self.graph_safe = decode_positions is not None
+        if self.graph_safe and name != "DECODE":
+            raise RuntimeError(f"the graph-safe strict cache serves DECODE only, not {name}")
         self.local_layers = frozenset(text_config.local_layer_ids)
         self.text_config = text_config
         self.pool = get_token_to_kv_pool()
@@ -91,18 +87,46 @@ class SGLangStrictCache:
         if self.page_size <= 0:
             raise RuntimeError("strict Inkling2 needs a paged KV pool")
         self.req_to_token = get_req_to_token_pool().req_to_token
-        device = self.req_to_token.device
-        self.req_index = forward_batch.req_pool_indices[: len(requests)].to(torch.int64)
         self.backend = get_attn_backend()
-        meta = self.backend.conv_state_metadata(0, forward_batch)
-        self.conv_rows = meta.cache_indices[: len(requests)].to(torch.int64)
-        host = torch.tensor([(r.prefix_len, r.seq_len) for r in requests], dtype=torch.int64)
-        prefix, seq = host.to(device, non_blocking=True).unbind(1)
-        self.seq_lens = seq
-        self.keep_state = (prefix > 0).view(-1, 1, 1)  # False: first forward of the request
-        self.width = max(-(-r.seq_len // self.page_size) for r in requests)
-        self.check_slots = os.environ.get(CHECK_SLOTS) == "1"
+        self.is_decode = name == "DECODE"
         self._tables: dict[bool, torch.Tensor] = {}
+        if self.graph_safe:
+            batch = forward_batch.batch_size
+            # segments are not read by forward_cached(..., decode=True)
+            self.requests = tuple(Request(i, i + 1, 0) for i in range(batch))
+            self.segments = [(r.row_start, r.row_end, r.prefix_len) for r in self.requests]
+            self.num_rows = batch
+            self.seq_lens = decode_positions.to(torch.int64) + 1
+            self.keep_state = None  # a decode row always continues its request's state
+            self.width = -(-self.req_to_token.shape[1] // self.page_size)
+            self.check_slots = False
+        else:
+            if name == "DECODE":
+                counts = [1] * forward_batch.batch_size
+                prefixes = [int(n) - 1 for n in forward_batch.seq_lens_cpu.tolist()]
+            elif name == "EXTEND":  # not MIXED, TARGET_VERIFY, DRAFT_EXTEND_V2, ...
+                counts = list(forward_batch.extend_seq_lens_cpu)
+                prefixes = list(forward_batch.extend_prefix_lens_cpu)
+            else:
+                raise NotImplementedError(f"strict Inkling2 serves EXTEND and DECODE, not {name}")
+            requests, row = [], 0
+            for n, p in zip(counts, prefixes, strict=True):
+                requests.append(Request(row, row + int(n), int(p)))
+                row += int(n)
+            self.requests = tuple(requests)
+            self.segments = [(r.row_start, r.row_end, r.prefix_len) for r in requests]
+            self.num_rows = row
+            device = self.req_to_token.device
+            host = torch.tensor([(r.prefix_len, r.seq_len) for r in requests], dtype=torch.int64)
+            prefix, seq = host.to(device, non_blocking=True).unbind(1)
+            self.seq_lens = seq
+            self.keep_state = (prefix > 0).view(-1, 1, 1)  # False: the request's first forward
+            self.width = max(-(-r.seq_len // self.page_size) for r in requests)
+            self.check_slots = os.environ.get(CHECK_SLOTS) == "1"
+        n = self.num_rows if self.graph_safe else len(self.requests)
+        self.req_index = forward_batch.req_pool_indices[:n].to(torch.int64)
+        meta = self.backend.conv_state_metadata(0, forward_batch)
+        self.conv_rows = meta.cache_indices[:n].to(torch.int64)
 
     # ---- visits -------------------------------------------------------------------
     def physical_layer(self, visit: int) -> int:
@@ -168,6 +192,8 @@ class SGLangStrictCache:
 
     def conv_state(self, visit: int, name: str) -> torch.Tensor:
         rows = self.conv_buffer(visit, name).index_select(0, self.conv_rows)
+        if self.keep_state is None:
+            return rows
         return torch.where(
             self.keep_state, rows, torch.zeros((), dtype=rows.dtype, device=rows.device)
         )

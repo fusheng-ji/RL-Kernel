@@ -25,17 +25,22 @@ from sglang.srt.models.inkling2 import Inkling2LoopForConditionalGeneration as _
 logger = logging.getLogger(__name__)
 
 
-def _disable_decode_cuda_graph() -> None:
+def _restrict_cuda_graphs(keep_decode: bool) -> None:
+    """Prefill graphs off always; decode graphs off unless the graph-safe decode is on."""
     from sglang.srt.model_executor.cuda_graph_config import Backend
     from sglang.srt.runtime_context import get_exec
 
     cfg = get_exec().graph.cuda_graph_config
     if cfg is None:
         return
-    for phase in (cfg.decode, cfg.prefill):
+    phases = (cfg.prefill,) if keep_decode else (cfg.decode, cfg.prefill)
+    for phase in phases:
         if phase.backend != Backend.DISABLED:
             phase.backend = Backend.DISABLED
-    logger.info("strict Inkling2: decode and prefill CUDA graphs disabled")
+    logger.info(
+        "strict Inkling2: prefill CUDA graphs disabled, decode CUDA graphs %s",
+        "kept (graph-safe decode)" if keep_decode else "disabled",
+    )
 
 
 def _checkpoint_config(config):
@@ -62,6 +67,8 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
         if self.rlk_mode == "strict":
             from rl_engine.models.inkling2.strict import StrictInkling2Config
 
+            from . import env
+            from .cache import CHECK_SLOTS
             from .logprob import install_sampler_hook
 
             if self.visual is not None:
@@ -71,8 +78,10 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
             self.rlk_config = StrictInkling2Config.from_hf(_checkpoint_config(config))
             if self.rlk_config.num_visits != config.text_config.num_layer_visits:
                 raise RuntimeError("strict and SGLang visit schedules disagree")
+            if env.decode_graph() and os.environ.get(CHECK_SLOTS) == "1":
+                raise RuntimeError(f"{CHECK_SLOTS}=1 syncs the host: not with decode graphs")
             install_sampler_hook()
-            _disable_decode_cuda_graph()
+            _restrict_cuda_graphs(keep_decode=env.decode_graph())
 
     # ------------------------------------------------------------------ weights
     def load_weights(self, weights):
@@ -153,20 +162,35 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
 
     @torch.no_grad()
     def _rlk_forward(self, input_ids, positions, forward_batch, input_embeds):
+        from . import env
         from .cache import SGLangStrictCache
-        from .recorder import record_forward
+        from .recorder import record_forward, replay_emitter
 
-        if torch.cuda.is_current_stream_capturing():
-            raise RuntimeError("strict Inkling2 cannot run under CUDA graph capture")
         if input_embeds is not None or forward_batch.contains_mm_inputs():
             raise RuntimeError("strict Inkling2 serves token ids only")
         if self.rlk_strict is None:
             raise RuntimeError("strict Inkling2 has no weights bound")
-        cache = SGLangStrictCache(forward_batch, self.text_config)
-        # forward_cached checks that positions are prefix_len + 0, 1, ... per request
-        out = self.rlk_strict.forward_cached(input_ids, positions, cache)
-        record_forward(forward_batch, cache, out)
-        return self.llm.logits_processor(input_ids, out.hidden, self.llm.lm_head, forward_batch)
+        capturing = torch.cuda.is_current_stream_capturing()
+        graph_decode = env.decode_graph() and forward_batch.forward_mode.is_decode()
+        if capturing and not graph_decode:
+            raise RuntimeError("strict Inkling2 is captured only in graph-safe decode")
+        if graph_decode:
+            # no host values: the same code serves eager decode and graph capture/replay
+            cache = SGLangStrictCache(forward_batch, self.text_config, decode_positions=positions)
+            out = self.rlk_strict.forward_cached(input_ids, positions, cache, decode=True)
+        else:
+            cache = SGLangStrictCache(forward_batch, self.text_config)
+            # forward_cached checks that positions are prefix_len + 0, 1, ... per request
+            out = self.rlk_strict.forward_cached(input_ids, positions, cache)
+        # evidence is checked when the forward runs in Python (eager, or at capture); a
+        # replay emits its readback line from the sampler hook, outside the graph
+        record_forward(forward_batch, cache, out, emit=not capturing)
+        processor = self.llm.logits_processor
+        processor.rlk_emit = replay_emitter(out) if capturing else None
+        try:
+            return processor(input_ids, out.hidden, self.llm.lm_head, forward_batch)
+        finally:
+            processor.rlk_emit = None
 
 
 EntryClass = [Inkling2LoopForConditionalGeneration]

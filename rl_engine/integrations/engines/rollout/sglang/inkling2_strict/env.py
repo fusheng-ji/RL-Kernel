@@ -26,7 +26,9 @@ SGLang only (diagnostics):
 ``RL_KERNEL_INKLING2_SGLANG_VERIFY_WEIGHTS``
     checkpoint dir: after the first load every weight view is compared bitwise.
 ``RL_KERNEL_INKLING2_SGLANG_ROUTES_DIR``
-    one file per forward with each request's ``[rows, 48, 8]`` routes.
+    one file per eager forward with each request's ``[rows, 48, 8]`` routes.
+``RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH``
+    ``1``: keep SGLang's decode CUDA graphs (ARITH v2 only; prefill stays eager).
 
 SGLang loads this package through its own ``SGLANG_EXTERNAL_MODEL_PACKAGE``
 (value :data:`PACKAGE`).
@@ -44,6 +46,7 @@ MOE_BACKEND = PREFIX + "MOE_BACKEND"
 SGLANG_MODE = PREFIX + "SGLANG_MODE"
 VERIFY_WEIGHTS = PREFIX + "SGLANG_VERIFY_WEIGHTS"
 ROUTES_DIR = PREFIX + "SGLANG_ROUTES_DIR"
+DECODE_GRAPH = PREFIX + "SGLANG_DECODE_GRAPH"
 PACKAGE = "rl_engine.integrations.engines.rollout.sglang.inkling2_strict"
 MODES = ("passthrough", "strict")
 DEFAULT_ARITH = "v1"
@@ -90,3 +93,15 @@ def backend_names(env=None) -> dict:
             names[op] = value
             overrides.append(f"{op}={value}")
     return {"arith": version, **names, "overrides": overrides}
+
+
+def decode_graph(env=None) -> bool:
+    env = os.environ if env is None else env
+    value = env.get(DECODE_GRAPH, "0")
+    if value not in ("0", "1"):
+        raise ValueError(f"{DECODE_GRAPH}={value!r}; expected 0 or 1")
+    if value == "1":
+        names = backend_names(env)
+        if names["arith"] != "v2" or names["overrides"]:
+            raise ValueError(f"{DECODE_GRAPH}=1 needs {ARITH}=v2 without per-op overrides")
+    return value == "1"

@@ -96,7 +96,8 @@ class Server:
             env["RL_KERNEL_INKLING2_STRICT"] = "1" if mode == "strict" else "0"
             env["RL_KERNEL_INKLING2_SGLANG_MODE"] = mode
             # validation: check every strict KV slot against SGLang's own (costs host syncs)
-            env.setdefault("RL_KERNEL_INKLING2_SGLANG_CHECK_SLOTS", "1")
+            if env.get("RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH") != "1":  # the check syncs
+                env.setdefault("RL_KERNEL_INKLING2_SGLANG_CHECK_SLOTS", "1")
             env["PYTHONPATH"] = REPO + os.pathsep + env.get("PYTHONPATH", "")
         cmd = [
             sys.executable,

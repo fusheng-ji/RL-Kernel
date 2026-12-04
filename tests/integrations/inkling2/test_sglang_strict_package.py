@@ -189,6 +189,25 @@ def test_cache_segments_tables_and_conv(monkeypatch):
     assert dec.segments == [(0, 1, 5), (1, 2, 2)] and dec.is_decode
 
 
+def test_graph_safe_decode_cache(monkeypatch):
+    conv = {(v, s): torch.full((8, 3, 6), 9.0) for v in range(3) for s in range(6)}
+    _stub_sglang(monkeypatch, _Backend(conv))
+    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import cache as C
+
+    pool = _Pool()
+    fb = _batch(True, pool)
+    fb.seq_lens_cpu = None  # never read in the graph-safe form
+    dec = C.SGLangStrictCache(fb, _config(), decode_positions=torch.tensor([5, 2]))
+    assert dec.num_rows == 2 and dec.is_decode and dec.width == 4  # req_to_token width 16 / 4
+    full = dec.block_table(2)[0]
+    # seq 6 -> pages 4, 5 then the current page; seq 3 -> page 0 then the current page
+    assert full.tolist() == [[4, 5, 5, 5], [0, 0, 0, 0]]
+    assert dec.block_table(0)[0].tolist() == [[12, 13, 13, 13], [8, 8, 8, 8]]
+    assert bool((dec.conv_state(0, "attn") == 9).all())  # decode rows keep their state
+    with pytest.raises(RuntimeError, match="DECODE only"):
+        C.SGLangStrictCache(_batch(False, pool), _config(), decode_positions=torch.tensor([0]))
+
+
 def test_recorder_routes_readback_and_evidence(monkeypatch, tmp_path):
     from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import env, recorder
 
@@ -250,5 +269,11 @@ def test_mode_follows_the_shared_switch():
     assert diag["attention"] == "triton" and diag["overrides"] == ["attention=triton"]
     with pytest.raises(ValueError):
         env.arith({env.ARITH: "v3"})
+    assert not env.decode_graph({})
+    assert env.decode_graph({env.DECODE_GRAPH: "1", env.ARITH: "v2"})
+    with pytest.raises(ValueError, match="v2"):
+        env.decode_graph({env.DECODE_GRAPH: "1"})
+    with pytest.raises(ValueError, match="v2"):
+        env.decode_graph({env.DECODE_GRAPH: "1", env.ARITH: "v2", env.MOE_BACKEND: "reference"})
     with pytest.raises(ValueError):
         env.selected_mode({env.STRICT: "yes"})

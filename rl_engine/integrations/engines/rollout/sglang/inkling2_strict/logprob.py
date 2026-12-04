@@ -146,11 +146,14 @@ class StrictLogitsProcessor(Inkling2LogitsProcessor):
                 raise RuntimeError("strict input logprobs disagree with SGLang's layout")
             output.input_token_logprobs = strict
 
+        emit = getattr(self, "rlk_emit", None)
+
         def output_logprob(next_token_ids: torch.Tensor) -> torch.Tensor:
             ids = next_token_ids.to(torch.int64)
             # a replayed graph serves the first rows of the captured batch
             return head.selected(valid[: ids.shape[0]], ids)
 
+        output_logprob.emit = emit  # type: ignore[attr-defined]  # replay readback line
         setattr(output, HOOK, output_logprob)
         _register(output.next_token_logits, output_logprob)
         return output
@@ -210,6 +213,9 @@ def install_sampler_hook() -> None:
         )
         if hook is not None and return_logprob:
             logits_output.next_token_logprobs = hook(ids)
+        emit = getattr(hook, "emit", None)
+        if emit is not None:
+            emit(ids.shape[0])
         return ids
 
     Sampler.forward = forward
