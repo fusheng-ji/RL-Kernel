@@ -45,13 +45,19 @@ def _request_keys(forward_batch, n: int) -> list:
 
 def _readback_line(directory: str, evidence: dict) -> None:
     records = evidence.get("records", [])
+    names = env.backend_names()
+    # a per-op override is a diagnostic run, never a gate run
+    fallbacks = sorted({r["fallback"] for r in records if r.get("fallback")})
+    fallbacks += [f"override:{o}" for o in names["overrides"]]
     line = {
         "t": time.time(),
         "side": "sglang",
+        "arith": names["arith"],
+        "backends": {k: names[k] for k in ("gemm", "attention", "moe")},
         "logical_visits": evidence.get("logical_visits"),
         "complete": evidence.get("complete"),
-        "fallback_free": evidence.get("fallback_free"),
-        "fallbacks": sorted({r["fallback"] for r in records if r.get("fallback")}),
+        "fallback_free": bool(evidence.get("fallback_free")) and not fallbacks,
+        "fallbacks": fallbacks,
     }
     device = torch.cuda.current_device() if torch.cuda.is_available() else "cpu"
     os.makedirs(directory, exist_ok=True)

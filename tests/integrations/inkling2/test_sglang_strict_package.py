@@ -214,7 +214,11 @@ def test_recorder_routes_readback_and_evidence(monkeypatch, tmp_path):
     (line,) = next((tmp_path / "readback").iterdir()).read_text().splitlines()
     row = json.loads(line)
     assert row["side"] == "sglang" and row["logical_visits"] == 48 and row["fallback_free"]
-    assert row["fallbacks"] == []
+    assert row["fallbacks"] == [] and row["arith"] == "v1" and row["backends"]["gemm"] == "det"
+    monkeypatch.setenv(env.MOE_BACKEND, "triton")  # diagnostic override: not a gate run
+    recorder.record_forward(fb, cache, good)
+    row = json.loads(next((tmp_path / "readback").iterdir()).read_text().splitlines()[-1])
+    assert not row["fallback_free"] and row["fallbacks"] == ["override:moe=triton"]
     bad = SimpleNamespace(
         evidence={"fallback_free": False, "logical_visits": 47, "records": []}, routes=good.routes
     )
@@ -228,6 +232,27 @@ def test_mode_follows_the_shared_switch():
     assert env.selected_mode({}) == "passthrough"
     assert env.selected_mode({env.STRICT: "1"}) == "strict"
     assert env.selected_mode({env.STRICT: "1", env.SGLANG_MODE: "passthrough"}) == "passthrough"
-    assert env.backends({env.ATTENTION_BACKEND: "triton"})["attention_backend"] == "triton"
+    assert env.backend_names({}) == {
+        "arith": "v1",
+        "gemm": "det",
+        "attention": "reference",
+        "moe": "reference",
+        "overrides": [],
+    }
+    v2 = env.backend_names({env.ARITH: "v2"})
+    assert (v2["gemm"], v2["attention"], v2["moe"], v2["overrides"]) == (
+        "tc",
+        "triton",
+        "triton",
+        [],
+    )
+    diag = env.backend_names({env.ATTENTION_BACKEND: "triton"})
+    assert diag["attention"] == "triton" and diag["overrides"] == ["attention=triton"]
+    assert env.backends({env.ARITH: "v2"}) == {
+        "attention_backend": "triton",
+        "moe_backend": "triton",
+    }
+    with pytest.raises(ValueError):
+        env.arith({env.ARITH: "v3"})
     with pytest.raises(ValueError):
         env.selected_mode({env.STRICT: "yes"})
