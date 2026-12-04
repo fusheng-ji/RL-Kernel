@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copy a finished round into the results tree with paths and identities replaced, then scan it.
 # usage: A=.. B=.. SGL=.. FIX=.. CKPT=.. OUT=.. [WORK=..] redact.sh <job log> <RESULTS_DIR>
+#   round 3: C=.. H=.. SGL=.. FIX=.. OUT=.. WORK=.. redact.sh <job log> <RESULTS_DIR>
 # Writes <RESULTS_DIR>/{S0,S1,S2,S3,job.log}; tmpwork/ (run dirs, caches, build tree) is not copied.
 set -euo pipefail
 LOG=$1; DEST=$2
@@ -11,7 +12,8 @@ cp "$LOG" "$DEST/job.log"
 # The build log is long and full of paths: keep its last 40 lines only.
 [ -f "$DEST/S2/build.log" ] && tail -40 "$DEST/S2/build.log" > "$DEST/S2/build.tail.log" && rm "$DEST/S2/build.log"
 SUBS=()
-for v in OUT A B SGL FIX CKPT; do SUBS+=(-e "s#${!v}#<$v>#g"); done
+# Round 3 sets C (not A, B, CKPT); unset or empty variables are skipped.
+for v in OUT H A B C SGL FIX CKPT; do if [ -n "${!v:-}" ]; then SUBS+=(-e "s#${!v}#<$v>#g"); fi; done
 [ -n "${WORK:-}" ] && SUBS+=(-e "s#$WORK#<WORK>#g")
 SUBS+=(-e "s#$HOME#<HOME>#g" -e "s#$(hostname -s)#<NODE>#g" -e "s#$(hostname -f 2>/dev/null || hostname)#<NODE>#g"
        -e "s#\b$USER\b#<USER>#g" -e "s#\buid=$(id -u)\b#uid=<UID>#g" -e "s#\bgid=$(id -g)\b#gid=<GID>#g")

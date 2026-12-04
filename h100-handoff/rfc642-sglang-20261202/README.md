@@ -1,5 +1,93 @@
 # H100 handoff: RFC #642 Task 46, SGLang rollout adapter for Qwen3.6, TP1 + TP2 (2026-12-02)
 
+## Round 3 (2026-12-04): the four adapter commits made after round 2
+
+Round 2 (results `36c6ee7af`) passed. Its one open item, 48 forwards where this README said 49, is
+B200-only: on SM100 SGLang's default MoE runner is FlashInfer TRT-LLM, whose autotune runs one extra
+forward at startup; on H100 the default is Triton fused MoE, with no autotune. **48 is the H100
+value.** Round 3 checks four commits on top of tree `A`, as tree `C` = `d94c10077`:
+
+| Commit | What | Checked by |
+| --- | --- | --- |
+| `7fe53d3af` | the fixture entry point: `run` checks the checkpoint against `fixture.json` before the engine starts and records it in `run.json` | S1 + both runs |
+| `f8de475a0` | `_C` host C++ is `-std=c++20` for torch 2.14 and later (rounds 1 and 2 patched the flag by hand) | S2: **unpatched** build |
+| `01019a6aa` | the SGLang pin (`configs/integrations/engines/rollout/sglang-qwen3_6.json`) and `check-sglang` | S3a |
+| `d94c10077` | `check-sglang` writes only its JSON result to stdout | S3a |
+
+**Resources.** 2 H100 on one node (any two: NV6 between every pair), 16 CPU cores, 64 GB, **1 h**
+(B200 dry run: about 5 min of work). It fits in any 1 x 4 or 2 x 4 holder; the other GPUs stay free.
+Not exclusive; the two GPUs must be idle (S0 stops with rc 96, or rc 95 with fewer than 2 GPUs).
+
+**Prepare.** Keep round 1's `<SGL>` (full checkout at `297e54fd`) and `<FIX>` (the slice; it is
+read, not rebuilt). `<A>`, `<B>` and `<CKPT>` are not used. In `<REPO>`:
+
+```bash
+git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-rfc642-sglang-20261202
+git -C <H> checkout --detach FETCH_HEAD                         # this README + scripts
+git worktree add --detach <C> d94c10077 && git -C <C> log -1 --format='%H %s'   # d94c10077…
+mkdir -p <OUT>                                                  # a NEW <OUT>
+```
+
+**Run.** As round 2, with `run_r3.sh` and its variables:
+
+```bash
+sbatch --job-name=exp --nodes=1 --ntasks=1 --gres=gpu:h100:2 --cpus-per-task=16 --mem=64G --time=01:00:00 \
+  --output=<OUT>/job.log --wrap "srun --container-image=<MILES_IMAGE_SQSH> --container-mounts=<WORK>:<WORK> \
+  --no-container-mount-home --container-writable --container-workdir=/root \
+  bash -c 'export HOME=/root C=<C> SGL=<SGL> FIX=<FIX> OUT=<OUT> TMPDIR=<OUT>/tmpwork/tmp; mkdir -p \$TMPDIR; \
+  bash <H>/h100-handoff/rfc642-sglang-20261202/scripts/run_r3.sh'"
+```
+
+Stages:
+
+- **S0:** environment, heads, `git status` of `C`, idle check.
+- **S1:** `qwen3_5_moe_fixture.load(<FIX>, verify_weights=True)` → `S1/fixture-load.json`.
+- **S2:** `rl_engine._C` built from an unpatched export of `C` (`S2/build.log`, `S2/std-flags.txt`),
+  copied into `C` as an untracked, git-ignored file; `_C` import check; unit tests of `C`
+  (`tests/integrations/engines/rollout/sglang`, `tests/validation/models/test_qwen3_5_moe_fixture.py`,
+  `tests/build`). **No `pip install`.**
+- **S3a:** `check-sglang` on the `<SGL>` overlay and on the image's own SGLang
+  (`/sgl-workspace/sglang/python/sglang`), stdout and stderr in separate files. If the overlay
+  check fails the round stops with rc 97 before any engine starts.
+- **S3b:** `tp1-partial` (with `--verify-fixture-weights`) and `tp2-partial`, exactly round 2's
+  runs, then `S3/summary.json`.
+- **Verdict:** `scripts/compare_r3.py` checks every must-hold item below against
+  `reference/h100-r2-summary.json` (round 2's H100 `S3/summary.json`, copied unchanged) and writes
+  `S3/verdict.json`; `"all_must_hold": true` is a pass.
+
+**Must hold** (each is one entry in `S3/verdict.json`):
+
+- S1: weights verified, `model_safetensors_sha256` `c407f1df…`, 3 GDN + 1 full-attention layers.
+- S2: `build rc=0` with host `-std=c++20` and **no** `-std=c++17`; `_C available True`; tests with
+  no failure or error (B200: 72 passed, 4 skipped).
+- S3a: both `check-sglang` stdout files parse as JSON on their own; the overlay gives rc 0,
+  `matches_pin` true, digest `8a300d05…`; the image's SGLang gives rc 1, `matches_pin` false,
+  digest `17e5b35b…`.
+- Both runs: `pass`; readback clean on every rank; **48 forwards** per rank; the same
+  `implementations` and site counts as round 2; `batch_repeat` 64/64; `TritonAttnBackend` on every
+  rank; `run.json` records the fixture (`c407f1df…`, diagnostic topology); `tp1-partial` verified
+  the weights; `tp2-partial` captures identical across ranks.
+
+**Reported, not pass/fail:** `S3/verdict.json` `reported` lists every summary value that differs
+from round 2 (timing excluded). The code paths of these two runs did not change, so we expect none
+or almost none; report whatever is there.
+
+**Redaction and return.** As round 2, with `C` in place of `A`/`B`:
+
+```bash
+C=<C> H=<H> SGL=<SGL> FIX=<FIX> OUT=<OUT> WORK=<WORK> \
+  bash <H>/h100-handoff/rfc642-sglang-20261202/scripts/redact.sh <OUT>/job.log <RES>/results/T46r3
+bash <H>/h100-handoff/rfc642-sglang-20261202/scripts/check_binaries.sh <RES> HEAD results/T46r3
+```
+
+Fix every hit in `redaction-leftovers.txt` by hand and do not commit that file. Binary files must
+come back byte for byte (`check_binaries.sh` before and after the push; this round normally writes
+none). Return `results/T46r3/` (S0, S1, S2 without the full build log, S3 with `verdict.json`,
+`job.log`, `binaries.sha256`) as a new commit on top of `36c6ee7af` on
+`handoff/h100-rfc642-sglang-results-20261202`. Rules unchanged: detached worktrees, change and
+install nothing, failures reported as they are, push only the results branch, `git commit -s`, no
+AI lines.
+
 ## Round 2 (2026-12-03): rerun S3 with the Triton attention backend pinned
 
 Round 1 (results `bfa34de51`) passed S0, S1 and S2, but no engine started in any S3 run.

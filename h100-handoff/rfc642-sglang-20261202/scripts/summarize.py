@@ -28,6 +28,7 @@ def summarize(run):
             k: v for k, v in (run.get("engine_args") or {}).items() if k != "model_path"
         },
         "seconds": run.get("seconds"),
+        "fixture": run.get("fixture"),  # round 3 (tree C) on; absent before
         "checks": run.get("checks"),
         "ranks": {},
     }
