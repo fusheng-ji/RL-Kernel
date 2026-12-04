@@ -99,9 +99,10 @@ H100 difference: B200 ran the real check in one process, with backward. Both 50 
 fit 80 GB, so M1 runs the Miles model and the strict model in two processes (`m1_two_phase.py`), one sample per
 call, without autograd; the gradient path is checked on the tiny model and under training in M2.
 
-B200 dry run of exactly these scripts (`m0_preflight.sh`, `m1_binding.sh`, 2026-12-04, one B200, stand-in `<WORK>`):
-M0 all lines as expected, `pytest rc=0` (27 passed); M1 tiny 0 / 192 tokens, real 0 / 8,616 tokens; peak GPU memory
-58.4 GiB (Miles phase) and 52.0 GiB (strict phase), 34 s and 26 s. On H100 report the same two peaks
+B200 dry run of exactly these scripts, from a fresh clone of this branch at `2e2e7414b` (2026-12-04, one B200,
+stand-in `<WORK>`): M0 all lines as expected, including both tree pins, `pytest rc=0` (41 passed); M1 tiny 0 / 192
+tokens, real 0 / 8,616 tokens, no `native:` group; peak GPU memory 58.4 GiB (Miles phase) and 52.0 GiB (strict
+phase). On H100 report the same two peaks
 (`real.json`: `miles_peak_gib`, `strict_peak_gib`).
 
 ## M2. EP8 / FSDP2 on two nodes (2 x 4 H100, ~2 h, ask 5 h)
