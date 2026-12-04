@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Strict attention contract and the PyTorch reference backend (INK-56 P1).
+
+Contract (what every backend, including the batch-invariant Triton kernel of
+the attention session, must implement)::
+
+    out, lse = backend(q, k_store, v_store, rel, query_pos, query_seg,
+                       block_table, block_size, window=..., scale=...)
+
+* ``q`` [N, H, D] BF16: post-clip (and, for full layers, tau-scaled) queries
+  of the new tokens, packed over segments (documents / requests); the rows of
+  one segment are contiguous.
+* ``k_store`` / ``v_store`` [M, Hkv, D] BF16: key/value rows. The key at
+  document position ``j`` of segment ``s`` is row
+  ``block_table[s, j // block_size] * block_size + j % block_size``.
+  Training passes the fresh K/V with ``block_size = 1``; inference passes a
+  paged pool (``block_size = 128``) after writing the new rows.
+* ``rel`` [N, H, E] BF16 relative logits; ``rel[i, h, d]`` is added to the
+  score of the key at distance ``d = query_pos - key_pos`` when ``d < E``.
+* Keys of query ``i``: same segment, positions ``max(0, p - window) .. p``
+  (``window=None``: all ``0 .. p``). GQA head map ``h -> h // (H / Hkv)``.
+* Returns ``out`` [N, H, D] BF16 (the softmax-weighted values, one cast) and
+  ``lse`` [N, H] FP32 natural-log sum of exp over real keys (no sink).
+
+Batch invariance: a query's result depends only on its own document prefix.
+The reference fixes every reduction by document position. Keys are gathered
+over 64-wide tiles aligned to document position ``64 * t``.
+``score = fp32(q . k) * scale (+ rel)`` where ``q . k`` is one element of the
+pinned FP32 GEMM (``det_gemm`` 64x64x32 tile, sequential K order over D, no
+TF32). The max is exact; ``e = exp(score - max)`` is an exact zero on masked
+slots. The denominator is a pair-tree sum per tile, left-folded over tiles in
+increasing position. The numerator ``e @ v`` is again the pinned GEMM, whose
+K loop walks the keys in increasing position from a 64-aligned start, so
+leading/trailing masked keys only add exact zeros. Hence query chunking,
+packing, batch size and paging do not change any bit.
+"""
+
+from __future__ import annotations
+
+from typing import Callable, Protocol
+
+import torch
+
+from rl_engine.ops.norm.fixed_tree import fixed_sum_last
+
+TILE = 64
+REFERENCE_KERNEL_ID = (
+    "rl_engine.inkling2.strict_attention.reference[tile64,det_gemm_fp32 qk/pv,pair-tree denom]"
+)
+
+
+class AttentionBackend(Protocol):
+    kernel_id: str
+
+    def __call__(
+        self,
+        q: torch.Tensor,
+        k_store: torch.Tensor,
+        v_store: torch.Tensor,
+        rel: torch.Tensor,
+        query_pos: torch.Tensor,
+        query_seg: torch.Tensor,
+        block_table: torch.Tensor,
+        block_size: int,
+        *,
+        window: int | None,
+        scale: float,
+    ) -> tuple[torch.Tensor, torch.Tensor]: ...
+
+
+def _tile_fold(tiles: torch.Tensor) -> torch.Tensor:
+    """Left fold over the tile axis (dim 2 of [C, H, T, ...])."""
+    acc = tiles[:, :, 0]
+    for t in range(1, tiles.shape[2]):
+        acc = acc + tiles[:, :, t]
+    return acc
+
+
+def _segment_runs(query_seg: torch.Tensor) -> list[tuple[int, int, int]]:
+    segs, counts = torch.unique_consecutive(query_seg, return_counts=True)
+    runs, start = [], 0
+    for seg, count in zip(segs.tolist(), counts.tolist(), strict=True):
+        runs.append((seg, start, start + count))
+        start += count
+    return runs
+
+
+def reference_attention(
+    q: torch.Tensor,
+    k_store: torch.Tensor,
+    v_store: torch.Tensor,
+    rel: torch.Tensor,
+    query_pos: torch.Tensor,
+    query_seg: torch.Tensor,
+    block_table: torch.Tensor,
+    block_size: int,
+    *,
+    window: int | None,
+    scale: float,
+    budget_bytes: int = 1 << 29,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Eager implementation of the strict attention contract (reference speed)."""
+    from .ops import det_matmul
+
+    n, heads, dim = q.shape
+    kv_heads = k_store.shape[1]
+    group = heads // kv_heads
+    extent = rel.shape[-1]
+    if heads % kv_heads or k_store.shape[2] != dim or v_store.shape != k_store.shape:
+        raise ValueError("invalid strict attention geometry")
+    device = q.device
+    pos = query_pos.long()
+    outs, lses = [], []
+    for seg, seg_start, seg_stop in _segment_runs(query_seg):
+        start = seg_start
+        while start < seg_stop:
+            # The chunk size only bounds memory; results do not depend on it.
+            span = int(pos[start:seg_stop].max()) + 1 if window is None else window + 1
+            per_query = 4 * heads * (span + 2 * TILE) * 4
+            stop = min(seg_stop, start + max(1, budget_bytes // per_query))
+            qp = pos[start:stop]
+            c = stop - start
+            lo = torch.zeros_like(qp) if window is None else (qp - window).clamp(min=0)
+            t_lo = int((lo // TILE).min())
+            t_hi = int((qp // TILE).max()) + 1
+            ntiles = t_hi - t_lo
+            kpos = torch.arange(t_lo * TILE, t_hi * TILE, device=device)
+            valid = (kpos[None, :] >= lo[:, None]) & (kpos[None, :] <= qp[:, None])
+            safe = torch.where(kpos <= qp.max(), kpos, torch.zeros_like(kpos))
+            rows = block_table[seg, safe // block_size].long() * block_size + safe % block_size
+            keys, values = k_store[rows], v_store[rows]  # [L, Hkv, D]
+            qc = q[start:stop]
+            scores = torch.empty((c, heads, kpos.numel()), device=device, dtype=torch.float32)
+            for h in range(kv_heads):
+                qh = qc[:, h * group : (h + 1) * group].reshape(c * group, dim)
+                sh = det_matmul(qh, keys[:, h].t())
+                scores[:, h * group : (h + 1) * group] = sh.view(c, group, -1)
+            scores = scores * scale
+            distance = qp[:, None] - kpos[None, :]
+            has_bias = (distance >= 0) & (distance < extent)
+            index = distance.clamp(0, extent - 1)[:, None, :].expand(-1, heads, -1)
+            bias = rel[start:stop].float().gather(-1, index)
+            scores = torch.where(has_bias[:, None, :], scores + bias, scores)
+            scores = scores.masked_fill(~valid[:, None, :], float("-inf"))
+            peak = scores.amax(-1, keepdim=True)
+            expo = (scores - peak).exp()  # masked -> exact 0
+            denom = _tile_fold(fixed_sum_last(expo.view(c, heads, ntiles, TILE)))  # [C, H, 1]
+            numer = torch.empty((c, heads, dim), device=device, dtype=torch.float32)
+            for h in range(kv_heads):
+                eh = expo[:, h * group : (h + 1) * group].reshape(c * group, -1)
+                numer[:, h * group : (h + 1) * group] = det_matmul(eh, values[:, h]).view(
+                    c, group, dim
+                )
+            outs.append((numer / denom).to(q.dtype))
+            lses.append((peak + denom.log()).squeeze(-1))
+            start = stop
+    return torch.cat(outs), torch.cat(lses)
+
+
+reference_attention.kernel_id = REFERENCE_KERNEL_ID  # type: ignore[attr-defined]
+
+_BACKENDS: dict[str, Callable[..., tuple[torch.Tensor, torch.Tensor]]] = {
+    "reference": reference_attention,
+}
+
+
+def register_attention_backend(name: str, backend: Callable[..., tuple]) -> None:
+    """Register a backend implementing the contract above (needs a ``kernel_id``)."""
+    if not getattr(backend, "kernel_id", None):
+        raise ValueError("attention backend must expose a kernel_id")
+    _BACKENDS[name] = backend
+
+
+def get_attention_backend(name: str) -> Callable[..., tuple[torch.Tensor, torch.Tensor]]:
+    try:
+        return _BACKENDS[name]
+    except KeyError:
+        raise KeyError(f"unknown strict attention backend {name!r}: {sorted(_BACKENDS)}") from None
