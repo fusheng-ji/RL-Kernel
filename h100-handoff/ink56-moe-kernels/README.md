@@ -53,7 +53,7 @@ The kernels were developed under torch 2.13.0 + Triton 3.7.1. The end-to-end run
 - forward, dX and dW hashes of every strict dense layer shape are identical between the two versions;
 - both compile gates (sm_100, sm_90a) pass.
 
-No inline-PTX hardening was needed. The activation's elementwise chain has no multiply-add pair that could be contracted. The B200 references in `reference/` came from the image run (`b200-image-*`) where present.
+No inline-PTX hardening was needed. The activation's elementwise chain has no multiply-add pair that could be contracted. `reference/b200-image-e99be2ebb/` holds the four stage outputs of the B200 dry run inside the image, on this branch's code. M0 passed (VERSIONS_AS_IMAGE, CODE_OK, compile gate); M1 had 98 passed and 2 skipped (no `_C`); M2 was RUNS_IDENTICAL and every fingerprint equals the 3.7.1 reference; M3 ran on an idle GPU. Compare H100 against those files. The older `reference/b200-*.json*` files are the 3.7.1 runs; the fingerprints are the same.
 
 ## Stages
 
@@ -81,7 +81,7 @@ Run all four stages on one GPU, in order, in any free single-GPU slot. They do n
 ## Setup
 
 Placeholders:
-- `<REPO>`: a clean checkout of this handoff branch head (the code is in it);
+- `<REPO>`: a clean **clone** of this handoff branch head (the code is in it). Don't use a `git worktree`: its `.git` points into another repository that isn't mounted in the container, so the code-id check fails with rc 93;
 - `<WORK>`: working directory with `images/`, `inputs/`, `runs/` and `jobs/`, about 2 GB free;
 - `<PART>`, `<ACCOUNT>`: your Slurm partition and account. Job names stay `exp`.
 
