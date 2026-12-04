@@ -2,14 +2,17 @@
 # INK-56 WS1 Triton kernels on one H100. Usage (from any directory):
 #   W=<W> PY=<PY> WORK=<WORK> TAG=<TAG> bash <THIS_DIR>/scripts/run_ws1.sh W0 W1 W2 W3
 # W    : detached worktree at the code commit below (clean)
-# PY   : python of an existing environment (torch 2.13.0+cu130, Triton 3.7.1 on B200)
+# PY   : python inside the Miles image (torch 2.14.1+cu130, Triton 3.8.0); see run_image_1gpu.sbatch
 # WORK : scratch directory; outputs go to $WORK/ink56-ws1-$TAG/<stage>/
 # TAG  : new value for every rerun
-# Exactly one GPU must be visible (CUDA_VISIBLE_DEVICES=<one H100>).
+# Exactly one GPU must be visible to torch: set CUDA_VISIBLE_DEVICES=<k> (other cards of the
+# step may be busy with other stages; only the pinned card is recorded).
 set -uo pipefail
-EXPECTED_HEAD=23d87e89aa76e1bb6c28abd63b8faf5f53a8250d
-EXPECTED_TREE=dcc0efa0e778400d8e6e33d8be397fcfac1857a6
+EXPECTED_HEAD=e4071369d7385737e45c865da9692f8e08c018bf
+EXPECTED_TREE=000d2e723a92818cd9ea31e4c6ee49b7c2b86064
 EXPECTED_CAP=${EXPECTED_CAP:-9.0}
+EXPECTED_TORCH=${EXPECTED_TORCH:-2.14.1+cu130}
+EXPECTED_TRITON=${EXPECTED_TRITON:-3.8.0}
 THIS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 : "${W:?set W}" "${PY:?set PY}" "${WORK:?set WORK}" "${TAG:?set TAG}"
 ROOT=$WORK/ink56-ws1-$TAG
@@ -31,6 +34,13 @@ OLD_TESTS="tests/models/inkling2/test_token_embedding.py tests/models/inkling2/t
 tests/models/inkling2/test_visit_cache.py tests/models/inkling2/test_lm_head_logprob.py
 tests/models/inkling2/test_vocab_logprob.py"
 
+pinned_gpu() {  # nvidia-smi row of the card torch sees as device 0 (found by UUID, not printed)
+  local uuid
+  uuid=$("$PY" -c 'import torch; print("GPU-" + str(torch.cuda.get_device_properties(0).uuid))' 2>/dev/null)
+  nvidia-smi -i "$uuid" --query-gpu=name,memory.total,memory.used,utilization.gpu,driver_version,compute_cap \
+    --format=csv 2>&1
+}
+
 stage_W0() {  # environment and capability check
   "$PY" - > "$D/env.txt" 2>&1 <<'EOF'
 import sys, torch, triton
@@ -45,9 +55,10 @@ print("rl_engine_C_available", bool(ext._EXT_AVAILABLE))
 import rl_engine.backends.shared.triton.inkling2_ws1 as k
 print("kernels_import_ok", k.__name__)
 EOF
-  nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv > "$D/gpu.txt" 2>&1
+  pinned_gpu > "$D/gpu.txt"
   echo "code_head $head" >> "$D/env.txt"; echo "code_tree $tree" >> "$D/env.txt"
   if grep -q "^capability $EXPECTED_CAP\$" "$D/env.txt" && grep -q '^visible_gpus 1$' "$D/env.txt" \
+     && grep -q "^torch $EXPECTED_TORCH " "$D/env.txt" && grep -q "^triton $EXPECTED_TRITON\$" "$D/env.txt" \
      && grep -q '^kernels_import_ok' "$D/env.txt"; then echo PASS; else echo FAIL; fi
 }
 
@@ -56,7 +67,7 @@ stage_W1() {  # new tests three times, existing tests of the touched modules onc
   for i in 1 2 3; do
     "$PY" -m pytest -q -p no:cacheprovider -rfEs $NEW_TESTS > "$D/pytest-new-$i.txt" 2>&1
     echo "new run $i rc=$? $(tail -1 "$D/pytest-new-$i.txt")" >> "$D/runs.txt"
-    tail -1 "$D/pytest-new-$i.txt" | grep -qE '^28 passed in' || ok=0
+    tail -1 "$D/pytest-new-$i.txt" | grep -qE '^35 passed in' || ok=0
   done
   # shellcheck disable=SC2086
   "$PY" -m pytest -q -p no:cacheprovider -rfEs $OLD_TESTS > "$D/pytest-existing.txt" 2>&1
@@ -75,6 +86,7 @@ stage_W2() {  # hashes in two processes, same-device reference / invariance / de
 }
 
 stage_W3() {  # timings at Inkling 2 Mini shapes (no pass gate)
+  pinned_gpu > "$D/gpu-before.txt"
   "$PY" benchmarks/benchmark_inkling2_ws1_kernels.py --out "$D/bench.json" > "$D/bench.log" 2>&1
   local rc=$?
   echo "rc=$rc" >> "$D/bench.log"

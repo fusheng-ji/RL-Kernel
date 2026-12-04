@@ -25,9 +25,11 @@ that row: not on the row count, the batch, or the launch.
 Backward recomputes the logits chunk by chunk (fixed chunks of
 ``CHUNK_TILES`` global tiles), writes the BF16 logit gradient of the chunk
 (the FP32-output linear's gradient is rounded to BF16 first, as in Miles),
-and runs two tensor-core GEMMs: ``dH += G @ W_chunk`` (FP32, chunks added in
-order, so each row stays independent) and ``dW_chunk = G^T @ H`` (all rows in
-one fixed K loop, no split-K, no atomics).
+and runs two tensor-core GEMMs on the moe-kernels dense TMA backend
+(``rl_engine.backends.shared.triton.moe.inkling2_moe``): ``dH += G @ W_chunk``
+(``grouped_gemm``, row independent, FP32 chunk results added in order) and
+``dW_chunk = G^T @ H`` (``grouped_wgrad``: fixed row chunks reduced in order,
+then summed in chunk order). No atomics.
 """
 
 from __future__ import annotations
@@ -35,6 +37,8 @@ from __future__ import annotations
 import torch
 import triton
 import triton.language as tl
+
+from rl_engine.backends.shared.triton.moe import inkling2_moe as _moe
 
 from ._common import require_cuda
 from .softcap_logprob import _inv, _softcap, _softcap_grad
@@ -50,7 +54,8 @@ KERNEL_ID = (
     "rl_engine.triton.inkling2_ws1.lm_head_tc"
     f"[bf16-mma,fp32-acc,bm{BLOCK_M}-bn{BLOCK_N}-bk{BLOCK_K},sequential-k,"
     f"{NUM_TILES}-global-tiles,online-lse,tile-order-merge;"
-    f"bwd=chunk{CHUNK_TILES}-tiles,bf16-dlogits,dH-chunks-in-order,dW-no-split-k]"
+    f"bwd=chunk{CHUNK_TILES}-tiles,bf16-dlogits,dH-chunks-in-order;"
+    f"bwd-gemms={_moe.ARITHMETIC_CONTRACT}]"
 )
 
 
@@ -92,6 +97,7 @@ def _lm_head_stats_kernel(
     MAX,
     SUM,
     ZT,
+    PC,
     T,
     K,
     real_vocab,
@@ -105,6 +111,7 @@ def _lm_head_stats_kernel(
     BM: tl.constexpr,
     BN: tl.constexpr,
     BK: tl.constexpr,
+    WITH_ENTROPY: tl.constexpr,
 ):
     pid_m = tl.program_id(0)
     tile = tl.program_id(1)
@@ -116,6 +123,7 @@ def _lm_head_stats_kernel(
     m = tl.full((BM,), float("-inf"), dtype=tl.float32)
     s = tl.zeros((BM,), dtype=tl.float32)
     z = tl.zeros((BM,), dtype=tl.float32)
+    pc = tl.zeros((BM,), dtype=tl.float32)
     for n0 in range(col_begin, col_end, BN):
         cols = n0 + tl.arange(0, BN)
         col_mask = cols < col_end
@@ -126,12 +134,21 @@ def _lm_head_stats_kernel(
         z += tl.sum(tl.where(hit, capped, 0.0), axis=1)
         new_m = tl.maximum(m, tl.max(capped, axis=1))
         safe_m = tl.where(new_m == float("-inf"), 0.0, new_m)
-        s = s * tl.exp(m - safe_m) + tl.sum(tl.exp(capped - safe_m[:, None]), axis=1)
+        if WITH_ENTROPY:
+            # Same (max, sumexp) arithmetic as below, plus sum(exp(c - m) * c) for the entropy.
+            scale = tl.exp(m - safe_m)
+            e = tl.exp(capped - safe_m[:, None])
+            s = s * scale + tl.sum(e, axis=1)
+            pc = pc * scale + tl.sum(tl.where(col_mask[None, :], e * capped, 0.0), axis=1)
+        else:
+            s = s * tl.exp(m - safe_m) + tl.sum(tl.exp(capped - safe_m[:, None]), axis=1)
         m = new_m
     out = rows.to(tl.int64) * NT + tile
     tl.store(MAX + out, m, mask=row_mask)
     tl.store(SUM + out, s, mask=row_mask)
     tl.store(ZT + out, z, mask=row_mask)
+    if WITH_ENTROPY:
+        tl.store(PC + out, pc, mask=row_mask)
 
 
 @triton.jit(do_not_specialize=["T"])
@@ -139,13 +156,16 @@ def _lm_head_merge_kernel(
     MAX,
     SUM,
     ZT,
+    PC,
     TGT,
     OUT,
     LSE,
+    ENT,
     T,
     ignore_index: tl.constexpr,
     NT: tl.constexpr,
     BR: tl.constexpr,
+    WITH_ENTROPY: tl.constexpr,
 ):
     rows = tl.program_id(0) * BR + tl.arange(0, BR)
     row_mask = rows < T
@@ -156,16 +176,25 @@ def _lm_head_merge_kernel(
     safe = tl.where(big == float("-inf"), 0.0, big)
     total = tl.zeros((BR,), dtype=tl.float32)
     z = tl.zeros((BR,), dtype=tl.float32)
+    pc = tl.zeros((BR,), dtype=tl.float32)
     for j in tl.static_range(NT):
         mj = tl.load(MAX + base + j, mask=row_mask, other=float("-inf"))
         sj = tl.load(SUM + base + j, mask=row_mask, other=0.0)
-        total = total + sj * tl.exp(mj - safe)
+        if WITH_ENTROPY:
+            scale = tl.exp(mj - safe)
+            total = total + sj * scale
+            pc = pc + tl.load(PC + base + j, mask=row_mask, other=0.0) * scale
+        else:
+            total = total + sj * tl.exp(mj - safe)
         z = z + tl.load(ZT + base + j, mask=row_mask, other=0.0)
     lse = big + tl.log(total)
     target = tl.load(TGT + rows, mask=row_mask, other=ignore_index)
     out = tl.where(target == ignore_index, 0.0, z - lse)
     tl.store(OUT + rows, out, mask=row_mask)
     tl.store(LSE + rows, lse, mask=row_mask)
+    if WITH_ENTROPY:
+        # H = lse - sum_v p_v c_v, with sum_v p_v c_v = pc / total (both relative to the row max).
+        tl.store(ENT + rows, lse - pc / total, mask=row_mask)
 
 
 @triton.jit(do_not_specialize=["T"])
@@ -293,15 +322,27 @@ def lm_head_forward(
     real_vocab: int,
     cap: float,
     ignore_index: int,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return ``(logp [T], lse [T])`` FP32; ``weight`` is the stored ``[V, H]`` table."""
+    *,
+    with_entropy: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+    """Return ``(logp [T], lse [T], entropy [T] or None)`` FP32.
+
+    ``weight`` is the stored ``[V, H]`` table. The entropy of the capped
+    distribution comes from one more per-tile statistic, ``sum exp(c - m) * c``,
+    merged in the same tile order; ``logp`` and ``lse`` have the same bits
+    with or without it.
+    """
     require_cuda(hidden, weight, targets)
     tokens, k = hidden.shape
     out = torch.empty(tokens, device=hidden.device, dtype=torch.float32)
     lse = torch.empty_like(out)
+    entropy = torch.empty_like(out) if with_entropy else None
     if tokens == 0:
-        return out, lse
-    stats = torch.empty((3, tokens, NUM_TILES), device=hidden.device, dtype=torch.float32)
+        return out, lse, entropy
+    stats = torch.empty(
+        (4 if with_entropy else 3, tokens, NUM_TILES), device=hidden.device, dtype=torch.float32
+    )
+    pc = stats[3] if with_entropy else stats[2]
     _lm_head_stats_kernel[(triton.cdiv(tokens, BLOCK_M), NUM_TILES)](
         hidden,
         weight,
@@ -309,6 +350,7 @@ def lm_head_forward(
         stats[0],
         stats[1],
         stats[2],
+        pc,
         tokens,
         k,
         real_vocab,
@@ -322,6 +364,7 @@ def lm_head_forward(
         BM=BLOCK_M,
         BN=BLOCK_N,
         BK=BLOCK_K,
+        WITH_ENTROPY=with_entropy,
         num_warps=NUM_WARPS,
         num_stages=NUM_STAGES,
     )
@@ -329,16 +372,19 @@ def lm_head_forward(
         stats[0],
         stats[1],
         stats[2],
+        pc,
         targets,
         out,
         lse,
+        entropy if entropy is not None else lse,
         tokens,
         ignore_index=ignore_index,
         NT=NUM_TILES,
         BR=128,
+        WITH_ENTROPY=with_entropy,
         num_warps=4,
     )
-    return out, lse
+    return out, lse, entropy
 
 
 def lm_head_backward(
@@ -394,13 +440,22 @@ def lm_head_backward(
             )
         g_chunk = g[:, :cw]
         w_chunk = weight[begin : begin + cw]
-        if need_hidden:
-            _mm(g_chunk, w_chunk, d_hidden, accumulate=True)
+        if need_hidden and tokens:
+            # dH += G @ W_chunk: moe dense TMA GEMM, row independent; chunks added in order.
+            d_hidden += _moe.grouped_gemm(
+                g_chunk,
+                w_chunk.unsqueeze(0),
+                None,
+                tokens,
+                weight_layout="kn",
+                out_dtype=torch.float32,
+            )
         if need_weight:
             assert d_weight is not None
             d_chunk = d_weight[begin : begin + cw]
             if tokens:
-                _mm(g_chunk.t(), hidden, d_chunk, accumulate=False)
+                # dW_chunk = G^T @ H: moe dense TMA weight gradient (fixed row chunks in order).
+                d_chunk.copy_(_moe.grouped_wgrad(g_chunk, hidden, None, out_dtype=weight.dtype)[0])
             else:
                 d_chunk.zero_()
     return (d_hidden.to(hidden.dtype) if need_hidden else None), d_weight
