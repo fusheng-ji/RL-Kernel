@@ -11,7 +11,7 @@ on the Miles-binding branch; same names, same values):
     (``t``, ``side``, ``arith``, ``backends``, ``logical_visits``, ``complete``, ``fallback_free``,
     ``fallbacks``), read per step by ``miles_run_report --readback``.
 ``RL_KERNEL_INKLING2_ARITH``
-    the strict arithmetic contract, ``v1`` (default) or ``v2``; it selects the
+    the strict arithmetic contract, ``v1`` (default), ``v2`` or ``v3``; it selects the
     GEMM, attention and MoE backends together (:data:`ARITH_BACKENDS`), so the
     trainer and SGLang cannot mix contracts.
 ``RL_KERNEL_INKLING2_GEMM_BACKEND`` / ``..._ATTENTION_BACKEND`` / ``..._MOE_BACKEND``
@@ -28,7 +28,7 @@ SGLang only (diagnostics):
 ``RL_KERNEL_INKLING2_SGLANG_ROUTES_DIR``
     one file per eager forward with each request's ``[rows, 48, 8]`` routes.
 ``RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH``
-    ``1``: keep SGLang's decode CUDA graphs (ARITH v2 only; prefill stays eager).
+    ``1``: keep SGLang's decode CUDA graphs (ARITH v2 or v3; prefill stays eager).
 
 SGLang loads this package through its own ``SGLANG_EXTERNAL_MODEL_PACKAGE``
 (value :data:`PACKAGE`).
@@ -55,6 +55,7 @@ DEFAULT_ARITH = "v1"
 ARITH_BACKENDS: dict[str, dict[str, str]] = {
     "v1": {"gemm": "det", "attention": "reference", "moe": "reference"},
     "v2": {"gemm": "tc", "attention": "triton", "moe": "triton"},
+    "v3": {"gemm": "tc", "attention": "triton", "moe": "triton"},  # + fused norms and LM head
 }
 _OVERRIDES = {"gemm": GEMM_BACKEND, "attention": ATTENTION_BACKEND, "moe": MOE_BACKEND}
 
@@ -102,6 +103,6 @@ def decode_graph(env=None) -> bool:
         raise ValueError(f"{DECODE_GRAPH}={value!r}; expected 0 or 1")
     if value == "1":
         names = backend_names(env)
-        if names["arith"] != "v2" or names["overrides"]:
-            raise ValueError(f"{DECODE_GRAPH}=1 needs {ARITH}=v2 without per-op overrides")
+        if names["arith"] == "v1" or names["overrides"]:
+            raise ValueError(f"{DECODE_GRAPH}=1 needs {ARITH}=v2 or v3 without per-op overrides")
     return value == "1"

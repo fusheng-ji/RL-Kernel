@@ -274,9 +274,11 @@ def test_mode_follows_the_shared_switch():
     diag = env.backend_names({env.ATTENTION_BACKEND: "triton"})
     assert diag["attention"] == "triton" and diag["overrides"] == ["attention=triton"]
     with pytest.raises(ValueError):
-        env.arith({env.ARITH: "v3"})
+        env.arith({env.ARITH: "v4"})
     assert not env.decode_graph({})
     assert env.decode_graph({env.DECODE_GRAPH: "1", env.ARITH: "v2"})
+    assert env.decode_graph({env.DECODE_GRAPH: "1", env.ARITH: "v3"})
+    assert env.backend_names({env.ARITH: "v3"})["gemm"] == "tc"
     with pytest.raises(ValueError, match="v2"):
         env.decode_graph({env.DECODE_GRAPH: "1"})
     with pytest.raises(ValueError, match="v2"):
