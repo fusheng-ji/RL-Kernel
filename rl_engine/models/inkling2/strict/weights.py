@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from typing import Callable
 
 import torch
 
@@ -96,7 +97,16 @@ class StrictInkling2Weights:
         return tensors
 
 
-def _build(config: StrictInkling2Config, get) -> StrictInkling2Weights:
+def build_weights(
+    config: StrictInkling2Config, get: Callable[[str], torch.Tensor]
+) -> StrictInkling2Weights:
+    """Assemble weights from ``get(name)`` (checkpoint names without ``model.llm.``).
+
+    Tensors are kept by reference (no copies, no dtype or layout change), so
+    an engine can pass views of its own parameters and update them in place.
+    Expert ``w13`` must use the checkpoint's interleaved gate/up row layout and
+    residual queries must be the raw FP32 values (no ``hidden ** -0.5``).
+    """
     layers = []
     for i in range(config.num_layers):
         p = f"layers.{i}."
@@ -192,7 +202,7 @@ def load_hf_weights(
         used.add(name)
         return tensors[name]
 
-    weights = _build(config, get)
+    weights = build_weights(config, get)
     unused = sorted(set(tensors) - used)
     if unused:
         raise ValueError(f"unconsumed checkpoint tensors: {unused[:8]}")
@@ -269,4 +279,4 @@ def random_weights(
             value = scale * torch.randn(shape, generator=gen)
         return value.to(dtype=dtype, device=device)
 
-    return _build(config, get)
+    return build_weights(config, get)

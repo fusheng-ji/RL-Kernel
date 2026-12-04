@@ -160,3 +160,19 @@ def test_forward_full_backward_runs(model):
     finally:
         weights.layers[3].wq.requires_grad_(False)
         weights.layers[3].wq.grad = None
+
+
+def test_separate_local_page_table(model):
+    """Local (window) visits may live in other pages, as in SGLang's SWA sub-pool."""
+    from rl_engine.models.inkling2.strict import StrictKVPool
+
+    doc = _doc(7, 90)
+    _, (full,) = _full(model, [doc])
+    pool = StrictKVPool(model.config, num_pages=32, page_size=8)
+    state = model.new_sequence(pool)
+    state.local_pages = pool.allocate(12)[::-1]
+    targets = _targets(doc)
+    rows = [model.prefill_chunk([state], [doc[:50]], targets=[targets[:50]]).logprob]
+    for i in range(50, 90):
+        rows.append(model.decode_step([state], doc[i : i + 1], targets=targets[i]).logprob)
+    assert torch.equal(_bits(torch.cat(rows)), _bits(full))

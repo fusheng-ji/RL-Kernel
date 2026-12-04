@@ -190,7 +190,9 @@ def short_conv(
     acc = xf
     for lag in range(taps):
         shifted = xf if lag == 0 else history[:, lag - 1].float()
-        shifted = shifted * (positions >= lag).unsqueeze(-1)
+        # Miles multiplies by the mask; a select gives the same value for finite
+        # history and keeps stale engine rows (possibly NaN) out of the result.
+        shifted = torch.where((positions >= lag).unsqueeze(-1), shifted, 0.0)
         if dynamic is None:
             tap = static[:, taps - 1 - lag]
         else:

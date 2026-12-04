@@ -31,8 +31,9 @@ from rl_engine.models.inkling2.sink_gate import apply_attention_sink_gate
 from rl_engine.runtime.provenance.inkling2 import VisitEvidence, read_topology
 
 from .attention import get_attention_backend
-from .cache import StrictKVPool, StrictSequenceState
+from .cache import PagedSequenceCache, StrictCache, StrictKVPool, StrictSequenceState
 from .config import StrictInkling2Config, Visit
+from .layout import StrictLayout, cached_layout, conv_history, full_layout
 from .moe import get_moe_backend
 from .ops import (
     GEMM_KERNEL_ID,
@@ -54,21 +55,6 @@ _LOGIT_ROWS = 1024
 
 
 @dataclass
-class _Layout:
-    """Row layout of one call: packed rows grouped into contiguous segments."""
-
-    seg: torch.Tensor  # [N] segment of each row
-    pos: torch.Tensor  # [N] document position
-    tau: torch.Tensor  # [N] FP32 full-attention log scaling
-    hist_index: torch.Tensor  # [N, taps - 1] rows of cat(state, x) for lags 1..taps-1
-    state_index: torch.Tensor  # [S, taps - 1] rows of cat(state, x) for the next state
-    block_table: torch.Tensor  # [S, B] attention key table
-    block_size: int
-    num_segments: int
-    slots: torch.Tensor | None = None  # [N] KV slots (inference)
-
-
-@dataclass
 class StrictForwardOutput:
     hidden: torch.Tensor  # [N, D] BF16 final-norm hidden
     routes: torch.Tensor  # [N, visits, top_k] expert IDs, selection order
@@ -80,12 +66,13 @@ class StrictForwardOutput:
 
 
 class _ForwardContext:
-    def __init__(self, layout, states, trace, capture, evidence) -> None:
-        self.layout: _Layout = layout
+    def __init__(self, layout, cache, trace, capture, recorder, evidence) -> None:
+        self.layout: StrictLayout = layout
+        self.cache: StrictCache | None = cache
         self.evidence: VisitEvidence = evidence
-        self.states: list[StrictSequenceState] | None = states
         self.trace = trace
         self.capture = capture
+        self.recorder = recorder
         self.routes: list[torch.Tensor] = []
         self.captures: dict[int, torch.Tensor] = {}
 
@@ -116,119 +103,28 @@ class StrictInkling2Model:
         )
         self._topology = read_topology(self.device, {}, platform="cuda")
 
-    # ------------------------------------------------------------------ layouts
-    def _tau(self, pos: torch.Tensor) -> torch.Tensor:
-        cfg = self.config
-        ratio = (pos + 1).float() / cfg.log_n_floor
-        return 1.0 + cfg.log_alpha * torch.log(torch.clamp(ratio, min=1.0))
-
-    def _history_index(self, seg, local, starts, lengths, num_segments):
-        taps = self.config.sconv_kernel - 1
-        n = seg.shape[0]
-        lags = torch.arange(1, taps + 1, device=seg.device)
-        back = local[:, None] - lags[None, :]
-        rows = torch.arange(n, device=seg.device)
-        from_x = num_segments * taps + rows[:, None] - lags[None, :]
-        from_state = seg[:, None] * taps + taps + back
-        hist_index = torch.where(back >= 0, from_x, from_state)
-        q = torch.arange(taps, device=seg.device)
-        ext = lengths[:, None] + q[None, :]  # index into [state; x] of each segment
-        state_index = torch.where(
-            ext < taps,
-            torch.arange(num_segments, device=seg.device)[:, None] * taps + ext,
-            num_segments * taps + starts[:, None] + ext - taps,
-        )
-        return hist_index, state_index
-
-    def _full_layout(self, positions: torch.Tensor) -> _Layout:
-        pos = positions.to(device=self.device, dtype=torch.long)
-        n = pos.shape[0]
-        if pos.ndim != 1 or n == 0 or int(pos[0]) != 0:
-            raise ValueError("positions must be a nonempty 1-D packed sequence starting at 0")
-        steps = pos[1:] - pos[:-1]
-        if bool(((steps != 1) & (pos[1:] != 0)).any()):
-            raise ValueError("positions must count 0, 1, 2, ... within each document")
-        starts = torch.nonzero(pos == 0).flatten()
-        lengths = torch.diff(starts, append=torch.tensor([n], device=self.device))
-        seg = torch.cumsum((pos == 0).long(), 0) - 1
-        width = int(lengths.max())
-        table = (starts[:, None] + torch.arange(width, device=self.device)[None, :]).clamp(
-            max=n - 1
-        )
-        hist_index, state_index = self._history_index(seg, pos, starts, lengths, len(starts))
-        return _Layout(
-            seg=seg,
-            pos=pos,
-            tau=self._tau(pos),
-            hist_index=hist_index,
-            state_index=state_index,
-            block_table=table.to(torch.int32),
-            block_size=1,
-            num_segments=len(starts),
-        )
-
-    def _cache_layout(self, states: list[StrictSequenceState], counts: list[int]) -> _Layout:
-        if not states or len(states) != len(counts) or min(counts) <= 0:
-            raise ValueError("need one nonempty token chunk per sequence")
-        pool = states[0].pool
-        if any(state.pool is not pool for state in states):
-            raise ValueError("all sequences of one call must share a KV pool")
-        for state, count in zip(states, counts, strict=True):
-            state.reserve(count)
-        dev = self.device
-        seg = torch.repeat_interleave(
-            torch.arange(len(states), device=dev), torch.tensor(counts, device=dev)
-        )
-        local = torch.cat([torch.arange(c, device=dev) for c in counts])
-        base = torch.tensor([s.length for s in states], device=dev)
-        pos = base[seg] + local
-        lengths = torch.tensor(counts, device=dev)
-        starts = torch.cumsum(lengths, 0) - lengths
-        width = max(len(s.pages) for s in states)
-        table = torch.tensor(
-            [s.pages + [s.pages[0]] * (width - len(s.pages)) for s in states],
-            device=dev,
-            dtype=torch.int32,
-        )
-        ps = pool.page_size
-        slots = table[seg, pos // ps].long() * ps + pos % ps
-        hist_index, state_index = self._history_index(seg, local, starts, lengths, len(states))
-        return _Layout(
-            seg=seg,
-            pos=pos,
-            tau=self._tau(pos),
-            hist_index=hist_index,
-            state_index=state_index,
-            block_table=table,
-            block_size=ps,
-            num_segments=len(states),
-            slots=slots,
-        )
-
     # ------------------------------------------------------------- sub-blocks
     def _conv(self, ctx: _ForwardContext, visit: Visit, stream: str, x, kernel, **dyn):
-        layout = ctx.layout
-        taps = self.config.sconv_kernel - 1
-        if ctx.states is None:
-            state = x.new_zeros((layout.num_segments * taps, x.shape[-1]))
-        else:
-            state = torch.stack([s.conv[stream][visit.logical] for s in ctx.states])
-            state = state.reshape(-1, x.shape[-1])
-        ext = torch.cat((state, x))
-        if ctx.states is not None:
-            new_state = ext[layout.state_index]
-            for i, s in enumerate(ctx.states):
-                s.conv[stream][visit.logical].copy_(new_state[i])
-        return short_conv(x, ext[layout.hist_index], layout.pos, kernel, **dyn)
+        layout, cache = ctx.layout, ctx.cache
+        state = None if cache is None else cache.conv_state(visit.logical, stream)
+        history, new_state = conv_history(x, layout, state)
+        if cache is not None:
+            cache.set_conv_state(
+                visit.logical, stream, new_state.view(layout.num_segments, layout.taps, -1)
+            )
+        return short_conv(x, history, layout.pos, kernel, **dyn)
 
     def _kv(self, ctx: _ForwardContext, visit: Visit, k, v):
-        layout = ctx.layout
-        if ctx.states is None:
-            return k, v
-        k_buf, v_buf = ctx.states[0].pool.kv_buffers(visit.logical)
-        k_buf[layout.slots] = k
-        v_buf[layout.slots] = v
-        return k_buf, v_buf
+        layout, cache = ctx.layout, ctx.cache
+        if cache is None:
+            assert layout.block_table is not None
+            return k, v, layout.block_table, layout.block_size
+        table, block = cache.block_table(visit.logical)
+        slots = table[layout.seg, layout.pos // block].long() * block + layout.pos % block
+        k_buf, v_buf = cache.kv_buffers(visit.logical)
+        k_buf[slots] = k
+        v_buf[slots] = v
+        return k_buf, v_buf, table, block
 
     def _attention(self, ctx, visit: Visit, lw: LayerWeights, q_in, k_in, v_in):
         cfg, layout = self.config, ctx.layout
@@ -257,7 +153,7 @@ class StrictInkling2Model:
             r.view(n, H, cfg.d_rel), threshold=cfg.rel_clip, scale=lw.rel_scale, output_scale=tau
         )
         rel = relative_logits(r, lw.rel_proj)
-        k_store, v_store = self._kv(ctx, visit, k, v)
+        k_store, v_store, table, block = self._kv(ctx, visit, k, v)
         context, lse = self.attention(
             q,
             k_store,
@@ -265,8 +161,8 @@ class StrictInkling2Model:
             rel,
             layout.pos,
             layout.seg,
-            layout.block_table,
-            layout.block_size,
+            table,
+            block,
             window=cfg.window(lw.layer),
             scale=Dh**-0.5,
         )
@@ -280,6 +176,8 @@ class StrictInkling2Model:
             x, lw.router, lw.router_bias, top_k=cfg.top_k, route_scale=cfg.route_scale
         )
         ctx.routes.append(ids)
+        if ctx.recorder is not None:
+            ctx.recorder.route(visit.logical, ids)
         y = self.moe(x, ids, weights, lw.w13, lw.w2, gate_cap=cfg.gate_cap, up_cap=cfg.up_cap)
         return self._conv(ctx, visit, "mlp", y, lw.mlp_sconv)
 
@@ -345,8 +243,7 @@ class StrictInkling2Model:
         return new_blocks, new_partial
 
     def _record(self, ctx, visit: Visit, attention, mlp, partial) -> None:
-        ctx.evidence.record(
-            visit.logical,
+        fields = dict(
             backend=BACKEND_ID,
             kernel=self.kernel_id,
             cache_slot=visit.logical,
@@ -354,6 +251,9 @@ class StrictInkling2Model:
             splits=1,
             fallback=None,
         )
+        ctx.evidence.record(visit.logical, **fields)
+        if ctx.recorder is not None:
+            ctx.recorder.visit(visit.logical, **fields)
         if ctx.capture:
             ctx.captures[visit.logical] = partial.detach().clone()
         if ctx.trace is not None:
@@ -371,16 +271,18 @@ class StrictInkling2Model:
     def _run(
         self,
         tokens: torch.Tensor,
-        layout: _Layout,
-        states: list[StrictSequenceState] | None,
+        layout: StrictLayout,
+        cache: StrictCache | None,
         *,
         targets: torch.Tensor | None,
         return_logits: bool,
         trace: Any,
         capture: bool,
+        recorder: Any,
     ) -> StrictForwardOutput:
         cfg, w = self.config, self.weights
-        ctx = _ForwardContext(layout, states, trace, capture, VisitEvidence(self._topology))
+        evidence = VisitEvidence(self._topology)
+        ctx = _ForwardContext(layout, cache, trace, capture, recorder, evidence)
         tokens = tokens.to(device=self.device, dtype=torch.long)
         if bool(((tokens < 0) | (tokens >= cfg.vocab_size)).any()):
             raise ValueError("token id outside the embedding table")
@@ -404,22 +306,10 @@ class StrictInkling2Model:
         hidden = rmsnorm(mixed, w.norm, cfg.norm_eps)
 
         logprob = logits = None
-        if targets is not None or return_logits:
-            logit_rows, logprob_rows = [], []
-            for start in range(0, hidden.shape[0], _LOGIT_ROWS):
-                chunk = lm_head_logits(
-                    hidden[start : start + _LOGIT_ROWS],
-                    w.unembed,
-                    cfg.valid_vocab,
-                    cfg.logit_softcap,
-                )
-                if targets is not None:
-                    tgt = targets[start : start + _LOGIT_ROWS].to(self.device)
-                    logprob_rows.append(selected_logprob(chunk, tgt))
-                if return_logits:
-                    logit_rows.append(chunk)
-            logprob = torch.cat(logprob_rows) if targets is not None else None
-            logits = torch.cat(logit_rows) if return_logits else None
+        if targets is not None:
+            logprob = self.selected_logprob(hidden, targets)
+        if return_logits:
+            logits = self.logits(hidden)
 
         report = ctx.evidence.report()
         report["logical_visits"] = len(report["records"])
@@ -435,6 +325,38 @@ class StrictInkling2Model:
             captures=ctx.captures,
         )
 
+    def logits(self, hidden: torch.Tensor) -> torch.Tensor:
+        """Softcapped FP32 logits over the valid vocabulary, [N, valid_vocab]."""
+        cfg, w = self.config, self.weights
+        rows = [
+            lm_head_logits(
+                hidden[i : i + _LOGIT_ROWS], w.unembed, cfg.valid_vocab, cfg.logit_softcap
+            )
+            for i in range(0, hidden.shape[0], _LOGIT_ROWS)
+        ]
+        return torch.cat(rows)
+
+    def selected_logprob(self, hidden: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        """FP32 selected-token logprob at temperature 1 (``-100`` rows return 0)."""
+        cfg, w = self.config, self.weights
+        targets = targets.to(self.device)
+        rows = []
+        for i in range(0, hidden.shape[0], _LOGIT_ROWS):
+            chunk = lm_head_logits(
+                hidden[i : i + _LOGIT_ROWS], w.unembed, cfg.valid_vocab, cfg.logit_softcap
+            )
+            rows.append(selected_logprob(chunk, targets[i : i + _LOGIT_ROWS]))
+        return torch.cat(rows)
+
+    def full_layout(self, positions: torch.Tensor) -> StrictLayout:
+        cfg = self.config
+        return full_layout(
+            positions.to(self.device),
+            sconv_kernel=cfg.sconv_kernel,
+            log_n_floor=cfg.log_n_floor,
+            log_alpha=cfg.log_alpha,
+        )
+
     def forward_full(
         self,
         tokens: torch.Tensor,
@@ -444,6 +366,7 @@ class StrictInkling2Model:
         return_logits: bool = False,
         trace: Any = None,
         capture: bool = False,
+        recorder: Any = None,
     ) -> StrictForwardOutput:
         """Packed training forward; ``positions`` restart at 0 at every document.
 
@@ -452,16 +375,57 @@ class StrictInkling2Model:
         """
         if tokens.shape != positions.shape or tokens.ndim != 1:
             raise ValueError("tokens and positions must be matching 1-D tensors")
-        layout = self._full_layout(positions)
         return self._run(
             tokens,
-            layout,
+            self.full_layout(positions),
             None,
             targets=targets,
             return_logits=return_logits,
             trace=trace,
             capture=capture,
+            recorder=recorder,
         )
+
+    def forward_cached(
+        self,
+        tokens: torch.Tensor,
+        positions: torch.Tensor | None,
+        cache: StrictCache,
+        *,
+        targets: torch.Tensor | None = None,
+        return_logits: bool = False,
+        trace: Any = None,
+        capture: bool = False,
+        recorder: Any = None,
+    ) -> StrictForwardOutput:
+        """Inference forward of new rows (prefill chunks and decode) against ``cache``.
+
+        Rows follow ``cache.segments``; ``positions`` (optional) must equal
+        ``prefix_len + 0, 1, ...`` per segment. No autograd.
+        """
+        cfg = self.config
+        layout = cached_layout(
+            cache.segments,
+            device=self.device,
+            sconv_kernel=cfg.sconv_kernel,
+            log_n_floor=cfg.log_n_floor,
+            log_alpha=cfg.log_alpha,
+        )
+        if tokens.numel() != layout.pos.numel():
+            raise ValueError("token count does not match cache segments")
+        if positions is not None and not torch.equal(positions.to(self.device).long(), layout.pos):
+            raise ValueError("positions disagree with cache segments")
+        with torch.no_grad():
+            return self._run(
+                tokens.reshape(-1),
+                layout,
+                cache,
+                targets=None if targets is None else targets.reshape(-1),
+                return_logits=return_logits,
+                trace=trace,
+                capture=capture,
+                recorder=recorder,
+            )
 
     def new_sequence(self, pool: StrictKVPool) -> StrictSequenceState:
         return StrictSequenceState.new(pool)
@@ -472,27 +436,20 @@ class StrictInkling2Model:
         chunks: list[torch.Tensor],
         *,
         targets: list[torch.Tensor] | None = None,
-        return_logits: bool = False,
-        trace: Any = None,
-        capture: bool = False,
+        **kwargs: Any,
     ) -> StrictForwardOutput:
         """Append one chunk of tokens to each sequence; rows follow ``states`` order."""
         if len(states) != len(chunks):
             raise ValueError("one token chunk per sequence")
-        counts = [int(c.numel()) for c in chunks]
-        layout = self._cache_layout(states, counts)
-        with torch.no_grad():
-            out = self._run(
-                torch.cat([c.reshape(-1) for c in chunks]),
-                layout,
-                states,
-                targets=None if targets is None else torch.cat([t.reshape(-1) for t in targets]),
-                return_logits=return_logits,
-                trace=trace,
-                capture=capture,
-            )
-        for state, count in zip(states, counts, strict=True):
-            state.length += count
+        cache = PagedSequenceCache(states, [int(c.numel()) for c in chunks])
+        out = self.forward_cached(
+            torch.cat([c.reshape(-1) for c in chunks]),
+            None,
+            cache,
+            targets=None if targets is None else torch.cat([t.reshape(-1) for t in targets]),
+            **kwargs,
+        )
+        cache.commit()
         return out
 
     def decode_step(
@@ -501,11 +458,9 @@ class StrictInkling2Model:
         tokens: torch.Tensor,
         *,
         targets: torch.Tensor | None = None,
-        return_logits: bool = False,
-        trace: Any = None,
-        capture: bool = False,
+        **kwargs: Any,
     ) -> StrictForwardOutput:
-        """One new token per sequence (same path as a one-token prefill chunk)."""
+        """One new token per sequence (the same path as a one-token prefill chunk)."""
         tokens = tokens.reshape(-1)
         if tokens.numel() != len(states):
             raise ValueError("one decode token per sequence")
@@ -513,7 +468,5 @@ class StrictInkling2Model:
             states,
             list(tokens.split(1)),
             targets=None if targets is None else list(targets.reshape(-1).split(1)),
-            return_logits=return_logits,
-            trace=trace,
-            capture=capture,
+            **kwargs,
         )

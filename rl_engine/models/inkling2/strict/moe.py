@@ -43,6 +43,17 @@ def combine_expert_rows(
     return acc.to(rows.dtype)
 
 
+def expert_rows(
+    rows: torch.Tensor, w13: torch.Tensor, w2: torch.Tensor, *, gate_cap: float, up_cap: float
+) -> torch.Tensor:
+    """One expert on its routed rows [R, D] BF16 -> [R, D] BF16; rows are independent.
+
+    ``w13`` [2F, D] (interleaved gate/up rows) and ``w2`` [D, F] of that expert.
+    Under expert parallelism each rank calls this for its local experts.
+    """
+    return det_linear(softcapped_swiglu(det_linear(rows, w13), gate_cap, up_cap), w2)
+
+
 def reference_moe(
     x: torch.Tensor,
     expert_ids: torch.Tensor,
@@ -64,8 +75,9 @@ def reference_moe(
         if not count:
             continue
         group = routed[offset : offset + count]
-        hidden = softcapped_swiglu(det_linear(group, w13[expert]), gate_cap, up_cap)
-        outputs.append(det_linear(hidden, w2[expert]))
+        outputs.append(
+            expert_rows(group, w13[expert], w2[expert], gate_cap=gate_cap, up_cap=up_cap)
+        )
         offset += count
     sorted_rows = torch.cat(outputs)
     inverse = torch.empty_like(order)
