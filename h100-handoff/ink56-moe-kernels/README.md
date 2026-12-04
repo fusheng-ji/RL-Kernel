@@ -11,11 +11,25 @@ INK-56 (RFC #736) makes Miles training and SGLang rollout of Inkling-2-Mini agre
 
 They replace the scalar `_C` kernels, which compute one output per thread.
 
+The same kernels in dense mode are the strict model's tensor-core GEMM backend (`rl_engine/models/inkling2/dense_linear.py`). It is registered in `strict.ops` as `"tc"` and selected by `ARITH=v2`. It covers every dense linear of the strict model:
+- QKV and the rel, gate and sink projections, and wo;
+- the message controllers and the dynamic-conv projections;
+- the router and the experts;
+- the 2304 → 200058 FP32 LM head.
+
+It replaces the FP32-FFMA `det_gemm` tile and has the same row-independence contract. Its bits differ from det.
+
 The kernels must be **row independent**: a token's output on an expert depends only on that token's input and the weights. It must not depend on how many rows share the expert, where the row sits, or the batch size. Then EP8 training and EP1 inference give the same bits. Two runs of the backward must also give identical bits.
 
 On B200 (SM100) all of this holds. This round proves it on H100 (SM90). It also measures speed against `torch._grouped_mm`, SGLang's `grouped_gemm_triton` and the scalar `_C` path.
 
-Code: commit `391338306`: the kernels (`2ae43a53b`), the SM90 fixes (`875fff8f4`), and the faster router backward plus a CUDA-context fix (`391338306`). `reference/code-ids.txt` lists the blob and tree ids of every file these stages use. Every stage checks them first, so the round can run from any branch that contains those files unchanged.
+Code: commit `87f51de3a`, made of:
+- the kernels (`2ae43a53b`);
+- the SM90 fixes (`875fff8f4`);
+- the faster router backward and the CUDA-context fix (`391338306`);
+- the dense GEMM backend (`0bcb26dc0`);
+- a per-thread context bind (`d6038218e`);
+- the benchmark (`87f51de3a`). `reference/code-ids.txt` lists the blob and tree ids of every file these stages use. Every stage checks them first, so the round can run from any branch that contains those files unchanged.
 
 ## SM90 differences (checked on B200 by cross-compiling for sm_90a; never run on an H100)
 
@@ -33,9 +47,9 @@ The tile shapes and the K order are otherwise unchanged. The test `test_sm90_cod
 | --- | --- | --- | --- | --- |
 | **P** | fetch the pinned SGLang file (login node, internet) | none | 1 min | 5 min |
 | **M0** | environment, code ids, optional in-place `_C` build, SM90 compile probe | 1 H100 | 2 min (+1–15 min build) | 30 min |
-| **M1** | tests | 1 H100 | 1 min | 15 min |
+| **M1** | tests | 1 H100 | 2 min | 20 min |
 | **M2** | fixed-input fingerprints in two processes, tile probe | 1 H100 | 3 min | 15 min |
-| **M3** | timings | 1 H100, **idle** (nothing else on that GPU) | about 5 min | 60 min |
+| **M3** | timings (MoE + dense) | 1 H100, **idle** (nothing else on that GPU) | about 10 min | 60 min |
 
 Run all four stages on one GPU, in order, in any free single-GPU slot. They do not need a whole node or the 2×4 queue. M3 needs the GPU to itself; the other GPUs of the node may be busy.
 
@@ -89,8 +103,9 @@ Expected values, from cross-compiling on B200:
 | --- | --- | --- | --- |
 | grouped GEMM, nk and kn, 8 warps | 229408 | 185 / 202 | 0 |
 | router forward, BN=128 | 196640 | 122 | 0 |
-| router dX, hi/mid/lo split | 196664 | 168 | 0 |
-| wgrad experts / router split, 8 warps | 98336 / 81976 | 162 / 126 | 0 |
+| router / LM-head dX, hi/mid/lo pieces (3 TMA loads, 2 stages) | 163872 | 104 | 0 |
+| wgrad (experts and hi/mid/lo row blocks), 8 warps | 98336 | 162 | 0 |
+| split3 / row-block split | 0 | 32 | 0 |
 | router dW chunk sum | 0 | 32 | 0 |
 | activation forward / backward | 0 | 48 | 0 |
 
@@ -106,9 +121,10 @@ TAG=r1 bash $H/m1_tests.sh
 
 **Gate:** `tests.txt` has **0 failed**.
 
-On B200 all 36 passed (`_C` built):
+On B200 all passed. Without `_C` the cluster run had 77 passed and 1 skipped in `test_moe_triton.py` + `test_dense_linear.py`; with `_C` that skip passes too. The files:
 
 - 26 in `test_moe_triton.py`;
+- `test_dense_linear.py`, about 51 tests. It checks every strict dense layer shape (N 24 … 200058, K 64 … 4608) for row invariance, a deterministic backward, accuracy against FP64, and the three call patterns of the strict model's GEMM registry. It also covers the concat API and CUDA-graph capture;
 - 10 in `test_router.py` and `test_expert_merge.py`.
 
 On SM90, expect:
@@ -173,6 +189,22 @@ For each case it times:
 - the router, against TorchTitan's `HiMidLoLinear` backward (`hi_mid` and `hi_mid_lo` pieces) and the FP32 fallback;
 - the scalar `_C` path, up to T = 4096 (on B200 the scalar forward plus backward at T = 4096 takes 18 s per call).
 
+M3 also times the dense backend (`benchmark_inkling2_fast_linear.py`) against det-GEMM and cuBLAS on the strict model's layer shapes:
+- training sizes T = 4096 / 16384 (LM head 1024 rows), and decode sizes T = 1 / 16 / 256;
+- forward, and forward plus dX plus dW, as direct calls;
+- `*_gpu_ms` is the same work replayed from a CUDA graph, so it is GPU time only.
+
+`dense_*_table.md` puts H100 next to the idle-B200 reference (`reference/b200-dense-*.jsonl`, job of `87f51de3a`). B200 GPU-only ms, fast / det / cuBLAS:
+
+| layer, T | forward | forward + dX + dW |
+| --- | --- | --- |
+| wq or wo, 16384 | 0.15 / 1.40 / 0.137 | 0.525 / 7.13 / 0.428 |
+| router, 16384 | 0.020 / 0.078 / 0.015 | 0.199 / 0.766 / 0.322 (cuBLAS = HiMidLoLinear hi_mid) |
+| LM head, 1024 | 1.04 / 5.45 / 3.03 | 10.2 / 36.2 / 22.0 |
+| wq, decode T=1 | 0.019 / 0.030 / 0.009 | - |
+
+Wall time adds about 50 µs of launch overhead per fast call on B200 (`torch.mm` about 12 µs).
+
 `bench_table.md` puts the H100 numbers next to `reference/b200-bench.json`, measured on an idle B200 with the kernels of `2ae43a53b`. Since then `875fff8f4` changed the router forward tile and the SM90 path, and `391338306` made the router backward faster, so the router rows of that reference are slower than the current code. Selected B200 values (ms):
 
 | case | Triton fwd | torch fwd | Triton fwd+bwd | torch fwd+bwd | scalar `_C` fwd+bwd |
@@ -196,7 +228,7 @@ Contents:
 - **M0:** `env.txt`, `code_check.txt`, `version_check.txt`, `build_c.log`, `c_extension.txt`, `compile_probe.jsonl`, `stage.log`.
 - **M1:** `tests.txt`, `stage.log`.
 - **M2:** `hashes_run1.json`, `hashes_run2.json`, both `.log` files, `runs_compare.txt`, `tile_probe.jsonl`, `stage.log`.
-- **M3:** `bench.json`, `bench.txt`, `bench_table.md`, `gpu_idle.txt`, `gpu_before.txt`, `gpu_after.txt`, `compute_procs_after.txt`, `sglang_sha.txt`, `stage.log`.
+- **M3:** `bench.json`, `bench.txt`, `bench_table.md`, `dense_{train,decode}.jsonl` / `.txt` / `_table.md`, `gpu_idle.txt`, `gpu_before.txt`, `gpu_after.txt`, `compute_procs_after.txt`, `sglang_sha.txt`, `stage.log`.
 - **Summary:** a `SUMMARY.md` with one line per stage (gate pass/fail), the M3 table, and the timing comparison with B200.
 
 Redaction before pushing:
