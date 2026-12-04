@@ -35,7 +35,8 @@ gated. The faster `ARITH=v2` contract is validated separately and will come as a
 
 ## Tree
 
-Code under test: the parent of this README's commit (branch `feat/ink56-sglang-binding`). It is linear on top of
+Code under test: `feat/ink56-sglang-binding` (`6fd194038`); the commits after it change only this folder. It is
+linear on top of
 the strict model of session ink56-strict-model at `ac9d8e39d` (strict model `42b804117` + the selectable GEMM
 backend `13d46f599` + the bit-identical Triton ops of ink56-ops-kernels `3e65c4ccc`, merged), followed by this
 binding's commits. Arithmetic: `RL_KERNEL_INKLING2_ARITH` unset = `v1` (det GEMM, reference attention and
@@ -63,10 +64,10 @@ one H100 uses too. `env.txt` (S0) must show Triton 3.8.0; if not, report it as a
   `amd64 sha256:0a106222fae2ac646cbd8ca69b2d883dcd1da866b29d0b322e1bcbbbd8f789fa`, checked in that handoff's H0).
   `PYTHONPATH` points at the worktree; no `pip install`, no `setup.py` build (`rl_engine._C` is not used; the
   strict kernels are Triton and compile for SM90 on first use, into the run directory).
-- One stage at a time on its own GPU. `stage.sh` refuses to start if the GPU holds more than 1 GiB (exit 96: not
-  a result; rerun on an idle GPU with a new `TAG`).
+- Each stage on its own GPU (one job per stage, or several pinned stages in one step, see Setup). `stage.sh`
+  refuses to start if its GPU holds more than 1 GiB (exit 96: not a result; rerun on an idle GPU with a new `TAG`).
 - **Report failures as they are.** Change no script, bound or size. Move a failed run's directory unchanged to
-  `not-green-attempts/<stage>-<TAG>/` in the results, then rerun only with a new `TAG`.
+  `results/ink56-sglang/not-green-attempts/<stage>-<TAG>/`, then rerun only with a new `TAG`.
 - Push only the results branch. No PR, no comment.
 
 ## H100 differences from B200
@@ -98,11 +99,22 @@ cd <W> && git log -3 --format='%H %s'
 SB="sbatch <site partition/account/time options>"
 ```
 
-Each stage: `$SB --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_stage_1gpu.sbatch <stage>`.
-The wrapper starts the Miles image on one GPU and runs `scripts/stage.sh <stage>`; outputs go to
-`<WORK>/runs/ink56-sglang-<stage>-<TAG>/` (`stage.log` holds everything printed). The probe prompts are
-`reference/prompts.json`: the first 32 distinct prompts of a native Miles GRPO rollout (B200 baseline step 0),
-tokens and response lengths only.
+Each stage needs one GPU. Two ways to run them (both use the same `scripts/stage.sh`; outputs go to
+`<WORK>/runs/ink56-sglang-<stage>-<TAG>/`, `stage.log` holds everything printed):
+
+- **One GPU per job**: `$SB --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_stage_1gpu.sbatch <stage>`.
+- **Several stages in one multi-GPU step** (a 1×4 or 2×4 allocation; no `--overlap`):
+  `$SB --gres=gpu:4 --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_parallel.sbatch S0+S1:0 S2:1 S3:2`.
+  `<stages>:<slot>` runs those stages one after another on the slot-th GPU of the step (`+` chains them); the
+  slots run in parallel. `run_parallel.sh` pins each stage with `CUDA_VISIBLE_DEVICES=<physical index>`
+  (`CUDA_DEVICE_ORDER=PCI_BUS_ID`), so SGLang, the probe and the recompute use only that GPU, and gives each GPU
+  its own SGLang port (`31000 + 211 × index`). Inside an existing step the same works by hand:
+  `CUDA_VISIBLE_DEVICES=<index> W=... WORK=... THIS=... TAG=... bash <THIS_DIR>/scripts/stage.sh <stage>`.
+
+`stage.sh` refuses to start (exit 96, not a result: rerun on an idle GPU with a new `TAG`) if its GPU already
+holds more than 1 GiB; with a pinned GPU only that GPU is checked (`nvidia-smi -i <index>`), and torch must see
+exactly one device. The probe prompts are `reference/prompts.json`: the first 32 distinct prompts of a native
+Miles GRPO rollout (B200 baseline step 0), tokens and response lengths only.
 
 ## S0: environment, checkpoint, imports
 
@@ -160,21 +172,25 @@ extends whose later chunks continue a cached prefix (KV pages and conv state car
 
 ## What to send back
 
-Results branch `handoff/h100-ink56-strict-results-<date>`, directory `results/ink56-sglang/<stage>/`. Redact
-everything: cluster, job, node, partition, account, user, `/home/...`, `/data/...` and `<WORK>` paths, IPs, PCI
-ids, GPU UUIDs, UID/GID, email; hosts become `node-a`. Copy binary files byte for byte and check that they still
-load (`torch.load`). `git add -f`, `git commit -s`, no AI lines.
+Results branch `handoff/h100-ink56-strict-results-20261204` (shared by every INK-56 handoff), everything under
+`results/ink56-sglang/` and nowhere else. Redact everything: cluster, job, node, partition, account, user,
+`/home/...`, `/data/...` and `<WORK>` paths, IPs, PCI ids, GPU UUIDs, UID/GID, email; hosts become `node-a`. Copy
+binary files byte for byte and check that they still load (`torch.load`). `git add -f`, `git commit -s`, no AI lines.
 
-- `S0/`: `stage.log`, `env.txt`, `gpu.txt`, `sglang-local.diff`, `checkpoint.diff` (empty if identical).
-- `S1/`: `stage.log`, `gate.txt`, `compare.json`, `native.pt`, `passthrough.pt`, `server_native.log`,
-  `server_passthrough.log`.
-- `S2/`: `stage.log`, `gate.txt`, `recompute.json`, `self_compare.json`, `strict.pt`, `server_strict.log`,
-  `readback/`, `routes/` (if over 200 MB, send the first and last 20 files and the count).
-- `S3/`: `stage.log`, `gate.txt`, `recompute.json`, `strict.pt`, `server_strict.log`, `readback/`.
-- Never send `triton-cache/` or `tmp/`.
-- `not-green-attempts/<stage>-<TAG>/`: any failed run, unchanged apart from redaction.
-- `SUMMARY.md`: versions; pass/fail per stage and gate; S1/S2/S3 throughput and seconds; peak memory; every
-  deviation from this README (at least `--mem-fraction-static 0.80`).
+- `results/ink56-sglang/S0/`: `stage.log`, `env.txt`, `gpu.txt`, `sglang-local.diff`, `checkpoint.diff` (empty
+  if identical).
+- `results/ink56-sglang/S1/`: `stage.log`, `gate.txt`, `compare.json`, `native.pt`, `passthrough.pt`,
+  `server_native.log`, `server_passthrough.log`.
+- `results/ink56-sglang/S2/`: `stage.log`, `gate.txt`, `recompute.json`, `self_compare.json`, `strict.pt`,
+  `server_strict.log`, `readback/`, `routes/` (if over 200 MB, send the first and last 20 files and the count).
+- `results/ink56-sglang/S3/`: `stage.log`, `gate.txt`, `recompute.json`, `strict.pt`, `server_strict.log`,
+  `readback/`.
+- Never send `triton-cache/` or `tmp/`. With `run_parallel.sbatch`, also send each stage's
+  `ink56-sglang-<stage>-<TAG>.console` next to its `stage.log`.
+- `results/ink56-sglang/not-green-attempts/<stage>-<TAG>/`: any failed run, unchanged apart from redaction.
+- `results/ink56-sglang/SUMMARY.md`: versions; pass/fail per stage and gate; S1/S2/S3 throughput and seconds;
+  peak memory; how the stages were placed (one job each, or slots of one step); every deviation from this README
+  (at least `--mem-fraction-static 0.80`).
 
 ## Checked before handoff
 
@@ -185,4 +201,7 @@ load (`torch.load`). `git add -f`, `git commit -s`, no AI lines.
   S2 `ALL_PASS`, 2,281 forwards fallback-free, strict 7.5 tok/s (41 min); S3 `ALL_PASS`, 62 chunked prefill
   batches (11 min). A first dry run found the probe's weight update out of memory at 0.80 and S3 not checking the
   weight views; both are fixed in this tree.
+- Pinned run in a 2-GPU allocation (`run_parallel.sbatch S0+S1:1`, i.e. `CUDA_VISIBLE_DEVICES` = the second GPU):
+  both stages ran on that GPU only (`gpu.txt` lists one card, torch saw one device, port 31211), S0
+  `CHECKPOINT_IDENTICAL`, S1 `ALL_PASS`.
 - Not run anywhere yet: anything on SM90.

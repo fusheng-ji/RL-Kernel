@@ -5,6 +5,8 @@
 #   THIS   this folder
 #   TAG    run tag; a rerun always gets a new TAG
 #   MEM    SGLang --mem-fraction-static (default 0.80; the Miles flag 0.55 does not fit 80 GB)
+#   CUDA_VISIBLE_DEVICES  one physical GPU index (nvidia-smi / PCI order) when several GPUs are in
+#          the step (run_parallel.sh sets it); the stage then checks and uses only that GPU
 # Usage: stage.sh S0|S1|S2|S3
 set -u
 STAGE=$1
@@ -25,9 +27,22 @@ python3 -c "import json, torch; torch.save(json.load(open('$THIS/reference/promp
 date -u
 echo "stage=$STAGE tag=$TAG tree=$(git -C "$W" rev-parse HEAD) mem=$MEM"
 git -C "$W" status --porcelain --untracked-files=no | head
-nvidia-smi --query-gpu=name,driver_version,memory.total,memory.used,compute_cap --format=csv | tee "$OUT/gpu.txt"
-busy=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | awk '$1 > 1024')
+# One GPU per stage. With a pinned CUDA_VISIBLE_DEVICES only that GPU is checked and used (SGLang
+# and the recompute inherit it, so cuda:0 is that card); without it the step must show one GPU.
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+SEL=()
+if [ -n "${CUDA_VISIBLE_DEVICES:-}" ]; then
+  case $CUDA_VISIBLE_DEVICES in *,*) echo "CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES: pin one GPU"; exit 2;; esac
+  SEL=(-i "$CUDA_VISIBLE_DEVICES")
+fi
+nvidia-smi "${SEL[@]}" --query-gpu=index,name,driver_version,memory.total,memory.used,compute_cap --format=csv | tee "$OUT/gpu.txt"
+count=$(python3 -c "import torch; print(torch.cuda.device_count())")
+if [ "$count" != 1 ]; then echo "torch sees $count GPUs: pin one with CUDA_VISIBLE_DEVICES=<index>"; exit 2; fi
+busy=$(nvidia-smi "${SEL[@]}" --query-gpu=memory.used --format=csv,noheader,nounits | awk '$1 > 1024')
 if [ -n "$busy" ]; then echo "gpu busy ($busy MiB): not a result, rerun on an idle GPU with a new TAG"; exit 96; fi
+# one SGLang port range per GPU, so parallel stages on one node never collide
+export INK_PORT=${INK_PORT:-$((31000 + 211 * ${CUDA_VISIBLE_DEVICES:-0}))}
+echo "gpu=${CUDA_VISIBLE_DEVICES:-all} port=$INK_PORT"
 case $STAGE in
 S0)
   {
