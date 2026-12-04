@@ -93,8 +93,18 @@ def register_gemm_backend(
     _GEMM_BACKENDS[name] = (fn, kernel_id)
 
 
+def _register_fast() -> None:
+    from rl_engine.models.inkling2.dense_linear import FAST_GEMM_KERNEL_ID, fast_gemm_fp32
+
+    register_gemm_backend("fast", fast_gemm_fp32, FAST_GEMM_KERNEL_ID)
+
+
 def _linear_gemm() -> tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor], str]:
-    name = os.environ.get(GEMM_BACKEND_ENV, "det")
+    from .arith import default_backend
+
+    name = default_backend(GEMM_BACKEND_ENV, "det", "fast")
+    if name == "fast" and name not in _GEMM_BACKENDS:
+        _register_fast()
     try:
         return _GEMM_BACKENDS[name]
     except KeyError:
@@ -162,6 +172,43 @@ def det_linear(
     if x.dtype != torch.bfloat16 or weight.dtype != torch.bfloat16:
         raise TypeError("strict linear expects BF16 input and weight")
     return _DetLinear.apply(x, weight, out_dtype)
+
+
+_CONCAT_WEIGHTS: dict[tuple[int, ...], tuple[list, list[int], torch.Tensor]] = {}
+
+
+def det_linear_multi(
+    x: torch.Tensor, weights: list[torch.Tensor], out_dtype: torch.dtype = torch.bfloat16
+) -> list[torch.Tensor]:
+    """Several linears on one input as one GEMM over the concatenated weights.
+
+    Output columns are independent in every registered backend (fixed tile, K
+    order per element), so each result equals ``det_linear(x, w)`` bit for bit;
+    only ``dX`` is reduced in one GEMM. Frozen weights are concatenated once per
+    weight version; weights that need gradients are concatenated every call.
+    """
+    if any(w.requires_grad for w in weights):
+        cat = torch.cat(weights)
+    else:
+        key = tuple(id(w) for w in weights)
+        try:
+            versions = [w._version for w in weights]
+        except RuntimeError:  # inference tensors have no version counter
+            versions = None
+        hit = _CONCAT_WEIGHTS.get(key)
+        if (
+            versions is not None
+            and hit is not None
+            and all(ref() is w for ref, w in zip(hit[0], weights, strict=True))
+            and hit[1] == versions
+        ):
+            cat = hit[2]
+        else:
+            cat = torch.cat(weights)
+            if versions is not None:
+                _CONCAT_WEIGHTS[key] = ([weakref.ref(w) for w in weights], versions, cat)
+    out = det_linear(x, cat, out_dtype)
+    return [part.contiguous() for part in out.split([w.shape[0] for w in weights], dim=1)]
 
 
 def fold_last(values: torch.Tensor) -> torch.Tensor:
@@ -337,6 +384,7 @@ __all__ = [
     "GEMM_BACKEND_ENV",
     "GEMM_KERNEL_ID",
     "det_linear",
+    "det_linear_multi",
     "det_matmul",
     "gemm_fp32",
     "gemm_kernel_id",

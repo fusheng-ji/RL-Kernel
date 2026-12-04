@@ -33,7 +33,16 @@ REFERENCE_KERNEL_ID = "rl_engine.inkling2.strict_moe.reference[expert_rows via d
 def combine_expert_rows(
     rows: torch.Tensor, expert_ids: torch.Tensor, route_weights: torch.Tensor
 ) -> torch.Tensor:
-    """``rows`` [N, K, D] BF16 in slot order -> weighted ascending-expert fold, BF16."""
+    """``rows`` [N, K, D] BF16 in slot order -> merged [N, D] BF16.
+
+    ARITH v1: ``bf16(y * w)`` per slot, FP32 fold in ascending expert ID (Miles'
+    scatter order). ARITH v2: the INK-28 FP32 slot-order merge
+    (:func:`slot_order_merge`), the merge of :func:`triton_moe`.
+    """
+    from .arith import is_v2
+
+    if is_v2():
+        return slot_order_merge(rows, route_weights)
     weighted = (rows.float() * route_weights.unsqueeze(-1)).to(rows.dtype)
     order = torch.argsort(expert_ids, dim=-1, stable=True)
     acc = torch.zeros(rows.shape[0], rows.shape[2], device=rows.device, dtype=torch.float32)
@@ -88,7 +97,57 @@ def reference_moe(
 
 reference_moe.kernel_id = REFERENCE_KERNEL_ID  # type: ignore[attr-defined]
 
-_BACKENDS: dict[str, Callable[..., torch.Tensor]] = {"reference": reference_moe}
+
+def slot_order_merge(rows: torch.Tensor, route_weights: torch.Tensor) -> torch.Tensor:
+    """INK-28 merge of ``rows`` [N, K, D] in slot order: FP32 ``sum_s rows[s] * w[s]``, BF16.
+
+    Same expression as ``expert_merge.merge_expert_rows`` (and its Triton
+    binding) after the permutation, so an EP path that brings rows back in
+    slot order matches the EP1 ``triton_moe`` bit for bit.
+    """
+    acc = torch.zeros(rows.shape[0], rows.shape[2], device=rows.device, dtype=torch.float32)
+    for slot in range(rows.shape[1]):
+        value = rows[:, slot].float() * route_weights[:, slot : slot + 1].float()
+        acc = acc + value
+    return acc.to(rows.dtype)
+
+
+def triton_moe(
+    x: torch.Tensor,
+    expert_ids: torch.Tensor,
+    route_weights: torch.Tensor,
+    w13: torch.Tensor,
+    w2: torch.Tensor,
+    *,
+    gate_cap: float,
+    up_cap: float,
+) -> torch.Tensor:
+    """ink56-moe-kernels' row-independent Triton experts + INK-28 slot-order merge (ARITH v2).
+
+    Gate/up (token gather fused) and down on BF16 tensor cores with FP32
+    accumulation, softcapped SwiGLU in FP32; the merge applies the FP32 route
+    weight after the down projection and left-folds the slots in slot order.
+    No host synchronization.
+    """
+    from rl_engine.models.inkling2.expert_merge import merge_expert_rows_strict
+    from rl_engine.models.inkling2.moe_triton import routed_expert_mlp
+
+    rows, plan = routed_expert_mlp(
+        x, expert_ids, w13, w2, w13_layout="interleaved", gate_cap=gate_cap, up_cap=up_cap
+    )
+    return merge_expert_rows_strict(
+        rows, plan.source_to_routed, route_weights=route_weights, validate_permutation=False
+    )
+
+
+triton_moe.kernel_id = (  # type: ignore[attr-defined]
+    "rl_engine.triton.inkling2_moe[d6038218e,interleaved-w13]+ink28-slot-order-merge"
+)
+
+_BACKENDS: dict[str, Callable[..., torch.Tensor]] = {
+    "reference": reference_moe,
+    "triton": triton_moe,
+}
 
 
 def register_moe_backend(name: str, backend: Callable[..., torch.Tensor]) -> None:

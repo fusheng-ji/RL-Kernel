@@ -33,6 +33,8 @@ class StrictLayout:
     state_index: torch.Tensor  # [S, taps-1] rows of cat(state, x): next state, oldest first
     num_segments: int
     taps: int  # kernel taps - 1 (history length)
+    cu_seqlens: torch.Tensor  # [S + 1] int32 row boundaries of the segments
+    seg_start: torch.Tensor  # [S] int32 position of each segment's first row
     # Training attention key table over the fresh K/V rows (block_size 1); None for inference.
     block_table: torch.Tensor | None = None
     block_size: int = 1
@@ -98,6 +100,7 @@ def full_layout(
     table = (starts[:, None] + torch.arange(n, device=pos.device)[None, :]).clamp(max=n - 1)
     taps = sconv_kernel - 1
     hist_index, state_index = _history_index(seg, pos, starts, lengths, num_segments, taps)
+    bounds = torch.cat((starts, torch.full((1,), n, device=pos.device, dtype=starts.dtype)))
     return StrictLayout(
         seg=seg,
         pos=pos,
@@ -106,6 +109,8 @@ def full_layout(
         state_index=state_index,
         num_segments=num_segments,
         taps=taps,
+        cu_seqlens=bounds.to(torch.int32),
+        seg_start=torch.zeros(num_segments, device=pos.device, dtype=torch.int32),
         block_table=table.to(torch.int32),
         block_size=1,
     )
@@ -143,6 +148,8 @@ def cached_layout(
         state_index=state_index,
         num_segments=len(segments),
         taps=taps,
+        cu_seqlens=torch.cat((starts, counts.sum().view(1))).to(torch.int32),
+        seg_start=prefix.to(torch.int32),
     )
 
 

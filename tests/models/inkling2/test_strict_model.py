@@ -10,19 +10,21 @@ pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUD
 def _tiny():
     from rl_engine.models.inkling2.strict import StrictInkling2Config
 
+    # Small hidden/expert sizes, real head geometry (head_dim 128, d_rel 16,
+    # extent 1024): the ARITH v2 Triton kernels pin those.
     return StrictInkling2Config(
-        hidden=64,
+        hidden=256,
         vocab_size=512,
         valid_vocab=500,
         n_heads=4,
         n_kv_heads=2,
-        head_dim=16,
+        head_dim=128,
         d_rel=16,
         rel_extent=1024,
         sliding_window=40,
         num_experts=16,
-        moe_hidden=32,
-        gate_rank=8,
+        moe_hidden=128,
+        gate_rank=16,
     )
 
 
@@ -219,6 +221,7 @@ def test_gemm_backend_switch(model, monkeypatch):
         return ops.gemm_fp32(a, b)
 
     ops.register_gemm_backend("test-recording-det", recording_det, "test.recording_det")
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v1")
     monkeypatch.delenv(ops.GEMM_BACKEND_ENV, raising=False)
     with torch.no_grad():
         base = model.forward_full(doc, pos, targets=_targets(doc))
@@ -230,3 +233,31 @@ def test_gemm_backend_switch(model, monkeypatch):
         monkeypatch.setenv(ops.GEMM_BACKEND_ENV, "no-such-backend")
         with pytest.raises(KeyError, match="not registered"):
             model.forward_full(doc, pos, targets=_targets(doc))
+
+
+def test_arith_v2_modes_bitwise(model, monkeypatch):
+    """ARITH=v2 (tensor-core GEMM, Triton attention/MoE/conv/logprob): own bits, same invariance."""
+    from rl_engine.models.inkling2.strict import StrictKVPool
+
+    docs = [_doc(20 + i, n) for i, n in enumerate((130, 41, 77))]
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v1")
+    _, v1 = _full(model, docs[:1])
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    out, (alone,) = _full(model, docs[:1])
+    assert out.evidence["arith"] == "v2" and out.evidence["fallback_free"]
+    assert out.evidence["records"][0]["kernel"].startswith("arith=v2;")
+    assert not torch.equal(_bits(alone), _bits(v1[0]))  # the switch took effect
+    _, packed = _full(model, docs[::-1])
+    assert torch.equal(_bits(packed[-1]), _bits(alone))
+    doc, targets = docs[0], _targets(docs[0])
+    for page_size, chunk in ((128, 1), (16, 9)):  # paged kernel / gathered-chunk path
+        pool = StrictKVPool(model.config, num_pages=16, page_size=page_size)
+        state = model.new_sequence(pool)
+        rows = [model.prefill_chunk([state], [doc[:60]], targets=[targets[:60]]).logprob]
+        start = 60
+        while start < len(doc):
+            stop = min(start + chunk, len(doc))
+            step = model.prefill_chunk([state], [doc[start:stop]], targets=[targets[start:stop]])
+            rows.append(step.logprob)
+            start = stop
+        assert torch.equal(_bits(torch.cat(rows)), _bits(alone)), page_size
