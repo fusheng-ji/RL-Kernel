@@ -12,6 +12,9 @@ Triton forward and atomic-free backward kernels:
   `cu_seqlens` chunks with a carried state, state gradients, dynamic coefficients on the det-GEMM tile;
 - INK-17 O projection + residual: the det-GEMM FP32 tile with the residual add in the epilogue;
 - INK-32 / INK-40 selected logprob with the logit softcap fused into the kernels (no host `.tolist()`);
+- INK-32 v2 (O3 of the INK-56 perf plan): the whole LM head (BF16 tensor-core GEMM + softcap + logprob) fused
+  over INK-40's 64 global vocabulary tiles, so the FP32 `[T, 200058]` logits are never materialized;
+  tile-recompute backward with two tensor-core GEMMs; plus int64 row offsets in `det_gemm`'s FP32 kernel;
 - INK-22 visit cache: a non-native clone is recorded (or refused) instead of silent.
 
 Every result so far comes from B200 (SM100). This round proves the same code on one H100 (SM90):
@@ -30,17 +33,17 @@ Every result so far comes from B200 (SM100). This round proves the same code on 
 Every check compares on the same device. Bits may differ from B200; that is not a failure (W2 records it for
 information only).
 
-Code: commit `23d87e89aa76e1bb6c28abd63b8faf5f53a8250d`, tree `dcc0efa0e778400d8e6e33d8be397fcfac1857a6`
-(one signed-off commit on `cab48e08a`). The kernels are pure Triton: **no `setup.py` build is needed and
+Code: commit `33554215f0d1c960140024f4e98fc2509f75f544`, tree `0a944497c80f61b9786811362ee00b2840238c7f`
+(signed-off commits on `cab48e08a`: the WS1 kernels `23d87e89a`, this runbook, and the fused LM head `33554215f`). The kernels are pure Triton: **no `setup.py` build is needed and
 `rl_engine._C` is not required** (without it, the `_C` timing columns and a few `_C` reference tests are
 skipped). This folder only holds the runbook and its scripts; it changes no code.
 
 | Stage | What | Hardware | Time on B200 | Ask |
 |---|---|---|---|---|
-| **W0** | environment, SM90 check, kernels import | 1 H100 | 6 s | 5 min |
-| **W1** | 28 new tests three times + existing tests of the touched modules | 1 H100 | 66 s (first run compiles) | 15 min |
-| **W2** | output/gradient sha256 in two processes, same-device checks | 1 H100 | 56 s | 15 min |
-| **W3** | timings at 1 / 64 / 4096 / 16384 tokens (logprob 1 / 64 / 1024 / 4096) | 1 H100 | 66 s | 30 min |
+| **W0** | environment, SM90 check, kernels import | 1 H100 | 5 s | 5 min |
+| **W1** | 35 new tests three times + existing tests of the touched modules | 1 H100 | 65 s (first run compiles) | 15 min |
+| **W2** | output/gradient sha256 in two processes, same-device checks | 1 H100 | 58 s | 15 min |
+| **W3** | timings at 1 / 64 / 4096 / 16384 tokens (logprob 1 / 64 / 1024 / 4096) | 1 H100 | 69 s | 30 min |
 
 All four stages fit one single-GPU slot of **1 h**. They need nothing from the 2 x 4 queue. Peak GPU memory
 is 15.3 GiB (W3, INK-32/40 logprob at 4096 x 201024 FP32 logits; every other row stays under 3.5 GiB at
@@ -73,7 +76,7 @@ name per attempt (`r1`, `r2`, ...).
 ```bash
 cd <REPO>
 git fetch https://github.com/fusheng-ji/RL-Kernel.git <handoff branch>
-git worktree add --detach <W> 23d87e89aa76e1bb6c28abd63b8faf5f53a8250d
+git worktree add --detach <W> 33554215f0d1c960140024f4e98fc2509f75f544
 git -C <W> log -1 --format='%H %s'
 nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv
 ```
@@ -94,8 +97,8 @@ a time (same command with one stage name, same `TAG` only for stages not yet run
 - **W0** PASS: `env.txt` shows `capability 9.0`, `visible_gpus 1`, `kernels_import_ok`, and the code commit
   and tree above. `rl_engine_C_available` may be `False` (expected without a build). `gpu.txt` has the card
   name, memory, driver and compute capability only.
-- **W1** PASS: all three runs of the new file end with `28 passed` and the existing tests exit 0
-  (`runs.txt`). The 28 tests cover, per row:
+- **W1** PASS: all three runs of the new file end with `35 passed` and the existing tests exit 0
+  (`runs.txt`). The 35 tests cover, per row:
   - INK-06: forward equal to `F.embedding`; gradient equal to the ordered FP32 fold, two runs identical;
     int32 / int64 ids; forward and backward captured in a CUDA graph;
   - INK-10 / INK-16: forward equal to Miles `ShortConv` bit for bit (static, and dynamic with det-GEMM
@@ -109,11 +112,17 @@ a time (same command with one stage name, same `TAG` only for stages not yet run
   - INK-22: native clone has no fallback; with the extension off the fallback is recorded, and
     `strict=True` raises;
   - INK-32 / INK-40: fused forward and gradients equal the unfused path bit for bit; rows invariant; graph
-    capture with `validate=False`; INK-40 never builds a host `MaskSpec`.
+    capture with `validate=False`; INK-40 never builds a host `MaskSpec`;
+  - INK-32 v2 tensor-core LM head: LSE and logprob within `1e-5` of an FP64 reference on the same MMA
+    logits, within `1e-4` of the FFMA path; 1 / 5 / 129 rows (and a repeated batch) give the same logprob,
+    LSE and `dH` bits as the full call; backward deterministic, close to FP32 autograd (relative `5e-3`),
+    padded rows zero; forward and backward captured in a CUDA graph;
+  - `det_gemm` FP32 kernel: a 10800 x 200058 output (past 2**31 elements) has the same last rows as a
+    5-row call.
   A failure of any bitwise test on SM90 is a real finding: keep the log, do not rerun it away.
-  B200: `28 passed` three times; existing tests `20 passed, 2 skipped` with an Inkling `_C` build,
+  B200: `35 passed` three times; existing tests `20 passed, 2 skipped` with an Inkling `_C` build,
   `18 passed, 4 skipped` without one.
-- **W2** PASS: `compare.txt` reads `two_processes_identical True`, `same_device_checks 23 failed []` and
+- **W2** PASS: `compare.txt` reads `two_processes_identical True`, `same_device_checks 26 failed []` and
   `VERDICT PASS`. The `informational_same_bits_as_b200` lines count, per row, the hashes equal to
   `reference/b200-digest.json`; any value is acceptable, just report it. B200: all as above; four processes (two attempts, with and without an Inkling `_C`) gave identical
   digests.
@@ -128,7 +137,13 @@ a time (same command with one stage name, same `TAG` only for stages not yet run
     square contract 956 ms vs Triton 2.3 ms;
   - logprob with fused softcap: INK-32 0.50 vs 3.79 ms at 1024 tokens, INK-40 0.70 vs 11.9 ms (the unfused
     INK-40 includes the `.tolist()` mask and validation syncs);
-  - embedding forward equal to `F.embedding`; forward+backward 0.47 vs 0.86 ms at 16384 tokens.
+  - embedding forward equal to `F.embedding`; forward+backward 0.47 vs 0.86 ms at 16384 tokens (earlier run);
+  - LM head, hidden -> selected logprob at 4096 tokens (`ink32_lm_head/T4096`): tensor-core v2 forward 18.0 ms
+    vs 73.9 ms for the FFMA path and 37.8 ms for cuBLAS FP32 logits + eager softcap/`log_softmax`;
+    forward+backward 152 vs 319 / 97.7 ms. On a moment with the GPU idle the v2 forward took 8.5 ms and the
+    backward 67.6 ms (per four-tile chunk: logit-gradient recompute 0.79 ms, `dH` 1.76 ms, `dW` 1.75 ms).
+    The v2 path needs about 1 GiB beyond the inputs for forward+backward (the weight gradient plus one
+    chunk), against 13 GiB peak for the FFMA path at 4096 tokens.
 
 If W0 fails because the card is not SM90, stop and report. If any stage hits a Triton compile error on SM90,
 keep the whole log (it is the finding) and continue with the other stages.
@@ -176,6 +191,9 @@ for f in $(find <results checkout>/results -name '*.json'); do <PY> -c "import j
   without (W0-W2 PASS; the environment's own `_C` lacks the Inkling symbols, so 4 existing tests skip).
   All four W2 processes produced the same digest (`reference/b200-digest.json`).
 - `reference/b200-bench.json` / `b200-bench.md` are the W3 output of that run (shared GPU, see above).
-- Peak memory measured separately: 15.3 GiB (logprob, 4096 tokens), 3.5 GiB (other rows, 16384 tokens).
+- Peak memory measured separately: 15.3 GiB (logprob, 4096 tokens), 13.1 GiB (LM head rows, 4096 tokens),
+  3.5 GiB (other rows, 16384 tokens).
+- W2 on this commit: all rows except `ink32_lm_head_tc_v2` have the same hashes as on `23d87e89a` (the code
+  for those rows is unchanged).
 
 Not run anywhere: SM90. Everything in this folder is new to H100.

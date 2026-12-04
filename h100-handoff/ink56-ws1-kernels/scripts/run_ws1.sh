@@ -7,8 +7,8 @@
 # TAG  : new value for every rerun
 # Exactly one GPU must be visible (CUDA_VISIBLE_DEVICES=<one H100>).
 set -uo pipefail
-EXPECTED_HEAD=23d87e89aa76e1bb6c28abd63b8faf5f53a8250d
-EXPECTED_TREE=dcc0efa0e778400d8e6e33d8be397fcfac1857a6
+EXPECTED_HEAD=33554215f0d1c960140024f4e98fc2509f75f544
+EXPECTED_TREE=0a944497c80f61b9786811362ee00b2840238c7f
 EXPECTED_CAP=${EXPECTED_CAP:-9.0}
 THIS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 : "${W:?set W}" "${PY:?set PY}" "${WORK:?set WORK}" "${TAG:?set TAG}"
@@ -56,7 +56,7 @@ stage_W1() {  # new tests three times, existing tests of the touched modules onc
   for i in 1 2 3; do
     "$PY" -m pytest -q -p no:cacheprovider -rfEs $NEW_TESTS > "$D/pytest-new-$i.txt" 2>&1
     echo "new run $i rc=$? $(tail -1 "$D/pytest-new-$i.txt")" >> "$D/runs.txt"
-    tail -1 "$D/pytest-new-$i.txt" | grep -qE '^28 passed in' || ok=0
+    tail -1 "$D/pytest-new-$i.txt" | grep -qE '^35 passed in' || ok=0
   done
   # shellcheck disable=SC2086
   "$PY" -m pytest -q -p no:cacheprovider -rfEs $OLD_TESTS > "$D/pytest-existing.txt" 2>&1

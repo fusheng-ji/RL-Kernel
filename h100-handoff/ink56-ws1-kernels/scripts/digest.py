@@ -238,6 +238,40 @@ def ink32() -> dict:
     }
 
 
+def ink32_tc() -> dict:
+    from rl_engine.backends.shared.triton.inkling2_ws1.lm_head_tc import materialized_logits
+    from rl_engine.models.inkling2.lm_head_logprob import lm_head_logprob_tc
+
+    tokens = 256
+    hidden = cpu_randn(tokens, 2304, seed=60)
+    weight = cpu_randn(201024, 2304, seed=61, scale=0.05)
+    targets = cpu_randint(200058, tokens, seed=62)
+    targets[::13] = -100
+    grad = cpu_randn(tokens, seed=63, dtype=torch.float32)
+
+    def run(rows):
+        h = hidden[rows].clone().requires_grad_()
+        w = weight.clone().requires_grad_()
+        logp, lse = lm_head_logprob_tc(h, w, targets[rows], return_lse=True)
+        logp.backward(grad[rows])
+        return logp.detach(), lse, h.grad, w.grad
+
+    logp, lse, dh, dw = run(torch.arange(tokens, device=DEV))
+    picked = torch.arange(3, tokens, 11, device=DEV)
+    part = run(picked)
+    capped = 30.0 * torch.tanh(materialized_logits(hidden, weight[:200058]).double() / 30.0)
+    ref_lse = torch.logsumexp(capped, dim=-1)
+    return {
+        "fwd_sha256": sha(logp, lse),
+        "grad_sha256": sha(dh, dw),
+        "lse_within_1e-5_of_fp64": bool((lse.double() - ref_lse).abs().max().item() < 1e-5),
+        "padded_rows_zero_grad": not dw[200058:].any().item(),
+        "rows_invariant": torch.equal(part[0], logp[picked])
+        and torch.equal(part[1], lse[picked])
+        and torch.equal(part[2], dh[picked]),
+    }
+
+
 def ink40() -> dict:
     from rl_engine.models.inkling2.vocab_logprob import vocab_logprob, vocab_logprob_fused
 
@@ -274,6 +308,7 @@ ROWS = {
     "ink16_dynamic_kv_conv": ink16,
     "ink17_o_residual": ink17,
     "ink32_lm_head_logprob": ink32,
+    "ink32_lm_head_tc_v2": ink32_tc,
     "ink40_vocab_logprob": ink40,
 }
 
