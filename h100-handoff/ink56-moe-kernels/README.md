@@ -15,7 +15,7 @@ The kernels must be **row independent**: a token's output on an expert depends o
 
 On B200 (SM100) all of this holds. This round proves it on H100 (SM90). It also measures speed against `torch._grouped_mm`, SGLang's `grouped_gemm_triton` and the scalar `_C` path.
 
-Code: commit `875fff8f4` (kernels `2ae43a53b` plus the SM90 fixes). `reference/code-ids.txt` lists the blob and tree ids of every file these stages use. Every stage checks them first, so the round can run from any branch that contains those files unchanged.
+Code: commit `391338306`: the kernels (`2ae43a53b`), the SM90 fixes (`875fff8f4`), and the faster router backward plus a CUDA-context fix (`391338306`). `reference/code-ids.txt` lists the blob and tree ids of every file these stages use. Every stage checks them first, so the round can run from any branch that contains those files unchanged.
 
 ## SM90 differences (checked on B200 by cross-compiling for sm_90a; never run on an H100)
 
@@ -90,7 +90,8 @@ Expected values, from cross-compiling on B200:
 | grouped GEMM, nk and kn, 8 warps | 229408 | 185 / 202 | 0 |
 | router forward, BN=128 | 196640 | 122 | 0 |
 | router dX, hi/mid/lo split | 196664 | 168 | 0 |
-| wgrad experts / router split, 8 warps | 98336 / 81976 | 162 / 127 | 0 |
+| wgrad experts / router split, 8 warps | 98336 / 81976 | 162 / 126 | 0 |
+| router dW chunk sum | 0 | 32 | 0 |
 | activation forward / backward | 0 | 48 | 0 |
 
 The row `grouped_gemm nk=True gather=True` is **expected to fail** on SM90 (`tile::gather4 ... requires sm_100`). It has `"in_gate": false`: it records why the library avoids that path on SM90.
@@ -105,9 +106,9 @@ TAG=r1 bash $H/m1_tests.sh
 
 **Gate:** `tests.txt` has **0 failed**.
 
-On B200, with `_C` built, all 32 passed:
+On B200 all 36 passed (`_C` built):
 
-- 22 in `test_moe_triton.py`;
+- 26 in `test_moe_triton.py`;
 - 10 in `test_router.py` and `test_expert_merge.py`.
 
 On SM90, expect:
@@ -122,8 +123,9 @@ Every invariance test must pass on H100. Each one is bitwise:
 - EP8 shards vs EP1;
 - stacked vs interleaved `w13`;
 - the backward run three times;
-- the router's row invariance and backward determinism;
-- the SM90 path.
+- the router's row invariance and backward determinism, including the chunked router dW (1024 / 5000 / 70001 rows);
+- the SM90 path;
+- a launch from a fresh thread with no CUDA context. This guards a bug seen on B200 (`invalid device context` when encoding a TMA descriptor), fixed in `391338306`.
 
 A failure in any of them is a real finding: keep the log.
 
@@ -168,10 +170,10 @@ For each case it times:
 
 - the full forward, and forward plus backward;
 - the GEMMs alone: Triton vs `torch._grouped_mm` vs SGLang `grouped_gemm_triton`;
-- the router;
+- the router, against TorchTitan's `HiMidLoLinear` backward (`hi_mid` and `hi_mid_lo` pieces) and the FP32 fallback;
 - the scalar `_C` path, up to T = 4096 (on B200 the scalar forward plus backward at T = 4096 takes 18 s per call).
 
-`bench_table.md` puts the H100 numbers next to `reference/b200-bench.json`, measured on an idle B200 with the kernels of `2ae43a53b`. `875fff8f4` changes only the router forward tile and the SM90 path. Selected B200 values (ms):
+`bench_table.md` puts the H100 numbers next to `reference/b200-bench.json`, measured on an idle B200 with the kernels of `2ae43a53b`. Since then `875fff8f4` changed the router forward tile and the SM90 path, and `391338306` made the router backward faster, so the router rows of that reference are slower than the current code. Selected B200 values (ms):
 
 | case | Triton fwd | torch fwd | Triton fwd+bwd | torch fwd+bwd | scalar `_C` fwd+bwd |
 | --- | --- | --- | --- | --- | --- |
