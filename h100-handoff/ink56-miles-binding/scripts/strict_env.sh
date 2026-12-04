@@ -3,6 +3,6 @@
 # change. arg: strict | passthrough   (passthrough = load the RL-Kernel package but build the unchanged Miles model)
 # optional: READBACK=<dir> before sourcing, for the per-forward visit/fallback readback.
 export PYTHONPATH=$RLK/rl_engine/integrations/orchestrators/miles/titan_bootstrap:$RLK${PYTHONPATH:+:$PYTHONPATH}
-export RL_KERNEL_INKLING2_STRICT=1 RL_KERNEL_INKLING2_TRAIN_MODE=$1 RL_KERNEL_INKLING2_ARITH=${ARITH:-v1}
+export RL_KERNEL_INKLING2_STRICT=1 RL_KERNEL_INKLING2_TRAIN_MODE=$1 RL_KERNEL_INKLING2_ARITH=${ARITH:-v2}
 [ -n "${READBACK:-}" ] && export RL_KERNEL_INKLING2_READBACK_DIR=$READBACK
 true
