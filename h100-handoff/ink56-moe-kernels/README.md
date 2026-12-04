@@ -98,7 +98,27 @@ X="--export=ALL,WORK=<WORK>,REPO=<REPO>,TAG=r1"
 R=<REPO>/h100-handoff/ink56-moe-kernels/scripts/run_1gpu.sbatch
 ```
 
-### P: the pinned SGLang kernel file (login node with internet)
+### Alternative: inside a 1×4 or 2×4 step, one GPU per stage
+
+The four stages need only one GPU each and can run at the same time in one container step that holds several GPUs. Each stage is pinned to one GPU with `CUDA_VISIBLE_DEVICES=<k>`; don't use `--overlap`.
+- pyxis sets `NVIDIA_VISIBLE_DEVICES=all`, so the step sees all of its GPUs.
+- A stage only requires that torch sees exactly one device after the pin.
+- M3's idle check queries only the pinned GPU. It finds that GPU by the UUID torch reports, through `nvidia-smi -i <UUID>`, so CUDA and nvidia-smi numbering cannot be mixed up. The UUID is not written to any output.
+- Give M3 a GPU nothing else uses. The other stages may run on the other GPUs meanwhile.
+
+```bash
+srun --jobid=<step job> --container-image=<WORK>/images/miles-inkling2-mini.sqsh --container-remap-root \
+     --no-container-mount-home --container-mounts=<WORK>:<WORK>,<REPO>:<REPO> --container-workdir=/root \
+     bash -c 'S=<REPO>/h100-handoff/ink56-moe-kernels/scripts/run_stage_in_container.sh
+       export WORK=<WORK> REPO=<REPO> TAG=r1 SGL=<WORK>/inputs/sglang_inkling_moe.py
+       (CUDA_VISIBLE_DEVICES=1 bash $S m0_env; CUDA_VISIBLE_DEVICES=1 bash $S m3_bench) > <WORK>/jobs/moe-gpu1-r1.log 2>&1 &
+       (CUDA_VISIBLE_DEVICES=0 bash $S m1_tests; CUDA_VISIBLE_DEVICES=0 bash $S m2_determinism) > <WORK>/jobs/moe-gpu0-r1.log 2>&1 &
+       wait'
+```
+
+Gates, outputs and run directories are the same as with `run_1gpu.sbatch`, which calls the same `run_stage_in_container.sh`. M0's `env.txt` lists every GPU of the step; only the pinned one is used.
+
+ (login node with internet)
 
 This is SGLang `99f0be56` (the commit in the Miles image), a single file. The benchmark imports it with stubs, so no SGLang install is needed.
 

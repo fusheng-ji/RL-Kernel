@@ -14,17 +14,11 @@ set -u
 STAGE=$1
 IMAGE=${IMAGE:-$WORK/images/miles-inkling2-mini.sqsh}
 THIS=$REPO/h100-handoff/ink56-moe-kernels
-EXTRA=""
-[ -n "${SGL:-}" ] && EXTRA="SGL=$SGL"
-[ -n "${BUILD_C:-}" ] && EXTRA="$EXTRA BUILD_C=$BUILD_C"
-mkdir -p "$WORK/runs/container-home-$TAG-$STAGE"
 srun --container-image="$IMAGE" --container-remap-root --no-container-mount-home \
      --container-mounts="$WORK:$WORK,$REPO:$REPO" --container-workdir=/root \
-     bash -c "unset WANDB_API_KEY HF_TOKEN; export W=$REPO WORK=$WORK TAG=$TAG PY=\$(command -v python3) $EXTRA \
-              HOME=$WORK/runs/container-home-$TAG-$STAGE HF_HUB_OFFLINE=1 \
-              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'; \
-              bash $THIS/scripts/$STAGE.sh"
+     bash -c "export WORK=$WORK REPO=$REPO TAG=$TAG SGL=${SGL:-} BUILD_C=${BUILD_C:-0} \
+              CUDA_VISIBLE_DEVICES=\${CUDA_VISIBLE_DEVICES:-0}; \
+              bash $THIS/scripts/run_stage_in_container.sh $STAGE"
 rc=$?
-rm -rf "$WORK/runs/container-home-$TAG-$STAGE"
 echo "stage $STAGE rc=$rc"
 exit $rc

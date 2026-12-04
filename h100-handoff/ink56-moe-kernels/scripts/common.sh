@@ -75,23 +75,24 @@ for path in Path(env["SAN_OUT"]).rglob("*"):
 PY
 }
 
-# The GPU used must be idle for the timing stage: one visible GPU (a single
-# index in CUDA_VISIBLE_DEVICES), under 1 GiB used and no compute process on it.
+# The GPU used must be idle for the timing stage.  The stage may run in a
+# multi-GPU step (pyxis exposes every GPU of the step) with one GPU pinned by
+# CUDA_VISIBLE_DEVICES: torch must see exactly one device, and that device
+# (found by its UUID, never by an index guess) must use under 1 GiB with no
+# compute process.  The UUID is not written to any output.
 gpu_idle() {
-  local sel used procs n smi
+  local n uuid used procs
   n=$("$PY" -c "import torch; print(torch.cuda.device_count())")
-  smi=$(nvidia-smi --query-gpu=index --format=csv,noheader | wc -l)
   if [ "$n" != 1 ]; then
-    echo "need exactly one visible GPU; torch sees $n" | tee "$OUT/gpu_idle.txt"; return 1
+    echo "need exactly one visible GPU (pin it with CUDA_VISIBLE_DEVICES); torch sees $n" | tee "$OUT/gpu_idle.txt"; return 1
   fi
-  # inside a container nvidia-smi may list only the allocated GPU (index 0)
-  if [ "$smi" = 1 ]; then sel=0; else sel="${CUDA_VISIBLE_DEVICES:-}"; fi
-  if ! [[ "$sel" =~ ^[0-9]+$ ]]; then
-    echo "cannot tell which GPU is ours (CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}')" | tee "$OUT/gpu_idle.txt"; return 1
+  uuid=$("$PY" -c "import torch; print('GPU-' + str(torch.cuda.get_device_properties(0).uuid))")
+  used=$(nvidia-smi -i "$uuid" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null)
+  procs=$(nvidia-smi -i "$uuid" --query-compute-apps=pid --format=csv,noheader 2>/dev/null | grep -c .)
+  if ! [[ "$used" =~ ^[0-9]+$ ]]; then
+    echo "nvidia-smi cannot query the pinned GPU" | tee "$OUT/gpu_idle.txt"; return 1
   fi
-  used=$(nvidia-smi -i "$sel" --query-gpu=memory.used --format=csv,noheader,nounits)
-  procs=$(nvidia-smi -i "$sel" --query-compute-apps=pid --format=csv,noheader | grep -c .)
-  echo "used_mib=$used compute_procs=$procs" | tee "$OUT/gpu_idle.txt"
+  echo "visible=$n used_mib=$used compute_procs=$procs" | tee "$OUT/gpu_idle.txt"
   [ "$used" -lt 1024 ] && [ "$procs" = 0 ]
 }
 
