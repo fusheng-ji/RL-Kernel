@@ -153,6 +153,43 @@ def cached_layout(
     )
 
 
+def decode_layout(
+    positions: torch.Tensor,
+    *,
+    sconv_kernel: int = 4,
+    log_n_floor: int = 8192,
+    log_alpha: float = 0.1,
+) -> StrictLayout:
+    """One new row per sequence, positions on the GPU: no host value at all.
+
+    Row ``i`` is sequence ``i`` at document position ``positions[i]`` (its
+    prefix length). Everything is derived on the device from ``positions`` and
+    the batch size, so the layout can be captured once in a CUDA graph and
+    replayed with new positions (SGLang decode).
+    """
+    pos = positions.long()
+    b = pos.shape[0]
+    if pos.ndim != 1 or b == 0:
+        raise ValueError("decode positions must be a nonempty 1-D tensor")
+    device = pos.device
+    seg = torch.arange(b, device=device)
+    taps = sconv_kernel - 1
+    hist_index, state_index = _history_index(
+        seg, torch.zeros_like(seg), seg, torch.ones_like(seg), b, taps
+    )
+    return StrictLayout(
+        seg=seg,
+        pos=pos,
+        tau=log_scaling_tau(pos, log_n_floor, log_alpha),
+        hist_index=hist_index,
+        state_index=state_index,
+        num_segments=b,
+        taps=taps,
+        cu_seqlens=torch.arange(b + 1, device=device, dtype=torch.int32),
+        seg_start=pos.to(torch.int32),
+    )
+
+
 def conv_history(
     x: torch.Tensor, layout: StrictLayout, state: torch.Tensor | None = None
 ) -> tuple[torch.Tensor, torch.Tensor]:

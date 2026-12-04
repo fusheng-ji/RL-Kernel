@@ -58,7 +58,14 @@ from .arith import backend_names, is_v2
 from .attention import get_attention_backend
 from .cache import PagedSequenceCache, StrictCache, StrictKVPool, StrictSequenceState
 from .config import StrictInkling2Config, Visit
-from .layout import StrictLayout, cached_layout, conv_history, debug_checks, full_layout
+from .layout import (
+    StrictLayout,
+    cached_layout,
+    conv_history,
+    debug_checks,
+    decode_layout,
+    full_layout,
+)
 from .moe import get_moe_backend
 from .ops import (
     det_linear,
@@ -685,20 +692,39 @@ class StrictInkling2Model:
         capture: bool = False,
         recorder: Any = None,
         mutation: Any = None,
+        decode: bool = False,
     ) -> StrictForwardOutput:
         """Inference forward of new rows (prefill chunks and decode) against ``cache``.
 
         Rows follow ``cache.segments``; ``positions`` (optional) must equal
         ``prefix_len + 0, 1, ...`` per segment. No autograd.
+
+        ``decode=True``: one row per sequence, ``positions`` [B] on the GPU are
+        the prefix lengths and ``cache.segments`` is not read. Under ARITH=v2
+        with page sizes that are multiples of 64 this path has no host
+        synchronization and no host-derived value, so it can be captured in a
+        CUDA graph (build the cache tables at a fixed width beforehand and warm
+        up once eagerly). Rows are bitwise equal to the segments path.
         """
         cfg = self.config
-        layout = cached_layout(
-            cache.segments,
-            device=self.device,
-            sconv_kernel=cfg.sconv_kernel,
-            log_n_floor=cfg.log_n_floor,
-            log_alpha=cfg.log_alpha,
-        )
+        if decode:
+            if positions is None or positions.shape != tokens.reshape(-1).shape:
+                raise ValueError("decode needs one GPU position per token")
+            layout = decode_layout(
+                positions,
+                sconv_kernel=cfg.sconv_kernel,
+                log_n_floor=cfg.log_n_floor,
+                log_alpha=cfg.log_alpha,
+            )
+            positions = None  # already the layout's positions
+        else:
+            layout = cached_layout(
+                cache.segments,
+                device=self.device,
+                sconv_kernel=cfg.sconv_kernel,
+                log_n_floor=cfg.log_n_floor,
+                log_alpha=cfg.log_alpha,
+            )
         if tokens.numel() != layout.pos.numel():
             raise ValueError("token count does not match cache segments")
         if (

@@ -346,3 +346,96 @@ def test_arith_v2_backward_is_deterministic(model, monkeypatch):
         )
     ]
     assert not differing, f"v2 backward not deterministic for: {differing}"
+
+
+class _StaticCache:
+    """StrictCache with fixed-width GPU tables and per-visit conv rows (graph-friendly)."""
+
+    def __init__(self, cfg, batch: int, pages_per_seq: int, page_size: int = 128):
+        from rl_engine.models.inkling2.strict import StrictKVPool
+
+        self.pool = StrictKVPool(cfg, num_pages=batch * pages_per_seq, page_size=page_size)
+        self.table = torch.arange(batch * pages_per_seq, device="cuda", dtype=torch.int32).view(
+            batch, pages_per_seq
+        )
+        taps = cfg.sconv_kernel - 1
+        self.conv = {
+            n: torch.zeros(
+                (cfg.num_visits, batch, taps, cfg.kv_dim if n in ("k", "v") else cfg.hidden),
+                device="cuda",
+                dtype=torch.bfloat16,
+            )
+            for n in ("k", "v", "attn", "mlp")
+        }
+        self.segments: list = []
+
+    def kv_buffers(self, visit):
+        return self.pool.kv_buffers(visit)
+
+    def block_table(self, visit):
+        return self.table, self.pool.page_size
+
+    def conv_state(self, visit, name):
+        return self.conv[name][visit]
+
+    def set_conv_state(self, visit, name, value):
+        self.conv[name][visit].copy_(value)
+
+
+def test_arith_v2_decode_cuda_graph_replay(model, monkeypatch):
+    """v2 decode=True captures in a CUDA graph; replays equal eager decode bit for bit."""
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    cfg = model.config
+    docs = [_doc(50 + i, n) for i, n in enumerate((70, 45, 90))]
+    prompts = [40, 20, 61]
+    steps = 12
+
+    def prefill(cache):
+        rows, segments = [], []
+        for d, p in zip(docs, prompts, strict=True):
+            segments.append((len(rows), len(rows) + p, 0))
+            rows.extend(d[:p].tolist())
+        cache.segments = segments
+        model.forward_cached(torch.tensor(rows, device="cuda"), None, cache)
+
+    def step_inputs(i):
+        tok = torch.stack([d[p + i] for d, p in zip(docs, prompts, strict=True)])
+        pos = torch.tensor([p + i for p in prompts], device="cuda")
+        tgt = torch.stack([_targets(d)[p + i] for d, p in zip(docs, prompts, strict=True)])
+        return tok, pos, tgt
+
+    eager_cache = _StaticCache(cfg, 3, 2)
+    graph_cache = _StaticCache(cfg, 3, 2)
+    warm_cache = _StaticCache(cfg, 3, 2)
+    with torch.no_grad():
+        prefill(eager_cache)
+        prefill(graph_cache)
+        prefill(warm_cache)
+        eager = []
+        for i in range(steps):
+            tok, pos, tgt = step_inputs(i)
+            out = model.forward_cached(tok, pos, eager_cache, targets=tgt, decode=True)
+            eager.append(out.logprob.clone())
+        tok, pos, tgt = (t.clone() for t in step_inputs(0))
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):  # warm up (compiles, caches) off the captured cache
+            model.forward_cached(tok, pos, warm_cache, targets=tgt, decode=True)
+        torch.cuda.current_stream().wait_stream(side)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            captured = model.forward_cached(tok, pos, graph_cache, targets=tgt, decode=True)
+        replayed = []
+        for i in range(steps):
+            new_tok, new_pos, new_tgt = step_inputs(i)
+            tok.copy_(new_tok)
+            pos.copy_(new_pos)
+            tgt.copy_(new_tgt)
+            graph.replay()
+            replayed.append(captured.logprob.clone())
+    torch.cuda.synchronize()
+    _, full = _full(model, docs)  # decode=True rows equal the training forward too
+    for i in range(steps):
+        assert torch.equal(_bits(replayed[i]), _bits(eager[i])), i
+        expected = torch.stack([f[p + i] for f, p in zip(full, prompts, strict=True)])
+        assert torch.equal(_bits(eager[i]), _bits(expected)), i
