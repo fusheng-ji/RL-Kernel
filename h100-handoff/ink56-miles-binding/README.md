@@ -17,7 +17,9 @@ How strict is turned on (`rl_engine/integrations/common/inkling2_strict_env.py`)
 Miles `scripts/run_inkling2_mini.py` with the same arguments; only the environment differs:
 `RL_KERNEL_INKLING2_STRICT=1`, `PYTHONPATH` = `<RLK>` and `<RLK>/rl_engine/integrations/orchestrators/miles/titan_bootstrap`
 (`scripts/strict_env.sh`). The bootstrap `sitecustomize` makes Miles' `--titan-model-name inkling2` load the
-RL-Kernel package and copies the `RL_KERNEL_INKLING2_*` variables into the Ray job's runtime_env.
+RL-Kernel package and copies the `RL_KERNEL_INKLING2_*` variables into the Ray job's runtime_env. When `<RLK>`
+also holds the strict SGLang package, it sets SGLang's `SGLANG_EXTERNAL_MODEL_PACKAGE` to it; without it the rollout
+stays native SGLang (M2 checks the trainer only).
 
 **What is not proven here**: the rollout side (SGLang strict binding is a separate handoff), the end-to-end
 `validate_pair` gate (that is defined on 8 x B200 only), and speed (the strict attention is the PyTorch
