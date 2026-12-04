@@ -13,9 +13,10 @@ those slots, for one forward:
   SGLang's SWA sub-pool, whose slot numbers differ from the full pool's.
 * ``block_table(visit)``: page ids from ``req_to_token`` (full pool) or their
   ``translate_loc_from_full_to_swa`` image (SWA sub-pool). The strict model
-  derives every slot as ``page * page_size + pos % page_size``; that is checked
-  against SGLang's own slots for every row this forward writes. SWA pages that
-  left the window may be freed: they are replaced by a valid page and never read.
+  derives every slot as ``page * page_size + pos % page_size``; with
+  ``RL_KERNEL_INKLING2_SGLANG_CHECK_SLOTS=1`` that is checked against SGLang's own
+  slots for every row this forward writes. SWA pages that left the window may be
+  freed: they are replaced by the request's current page and never read.
 * ``conv_state(visit, name)`` / ``set_conv_state``: the request rows of the
   backend's ``sconv_state(layer_id=visit, stream)`` buffer (``[slots, taps, C]``
   BF16). A request's first forward reads zeros: its slot may hold stale values.
@@ -24,9 +25,13 @@ The strict model writes the new K/V rows and conv states itself; in strict mode
 nothing else in SGLang reads these buffers.
 """
 
+import os
 from dataclasses import dataclass
 
 import torch
+
+# debug: check every slot the strict model writes against SGLang's (host sync per table)
+CHECK_SLOTS = "RL_KERNEL_INKLING2_SGLANG_CHECK_SLOTS"
 
 # SconvType values (sglang.srt.models.inkling_common.sconv.SconvType)
 _STREAMS = {
@@ -48,7 +53,6 @@ class Request:
     row_start: int
     row_end: int
     prefix_len: int  # tokens of this request already in the cache before this forward
-    req_pool_index: int
 
     @property
     def seq_len(self) -> int:
@@ -72,10 +76,9 @@ class SGLangStrictCache:
             prefixes = list(forward_batch.extend_prefix_lens_cpu)
         else:
             raise NotImplementedError(f"strict Inkling2 serves EXTEND and DECODE, not {name}")
-        reqs = forward_batch.req_pool_indices.tolist()
         requests, row = [], 0
-        for n, p, r in zip(counts, prefixes, reqs, strict=True):
-            requests.append(Request(row, row + int(n), int(p), int(r)))
+        for n, p in zip(counts, prefixes, strict=True):
+            requests.append(Request(row, row + int(n), int(p)))
             row += int(n)
         self.requests: tuple[Request, ...] = tuple(requests)
         self.segments = [(r.row_start, r.row_end, r.prefix_len) for r in requests]
@@ -88,10 +91,17 @@ class SGLangStrictCache:
         if self.page_size <= 0:
             raise RuntimeError("strict Inkling2 needs a paged KV pool")
         self.req_to_token = get_req_to_token_pool().req_to_token
+        device = self.req_to_token.device
+        self.req_index = forward_batch.req_pool_indices[: len(requests)].to(torch.int64)
         self.backend = get_attn_backend()
         meta = self.backend.conv_state_metadata(0, forward_batch)
         self.conv_rows = meta.cache_indices[: len(requests)].to(torch.int64)
-        self._fresh = [i for i, r in enumerate(requests) if r.prefix_len == 0]
+        host = torch.tensor([(r.prefix_len, r.seq_len) for r in requests], dtype=torch.int64)
+        prefix, seq = host.to(device, non_blocking=True).unbind(1)
+        self.seq_lens = seq
+        self.keep_state = (prefix > 0).view(-1, 1, 1)  # False: first forward of the request
+        self.width = max(-(-r.seq_len // self.page_size) for r in requests)
+        self.check_slots = os.environ.get(CHECK_SLOTS) == "1"
         self._tables: dict[bool, torch.Tensor] = {}
 
     # ---- visits -------------------------------------------------------------------
@@ -115,28 +125,41 @@ class SGLangStrictCache:
             self._tables[local] = self._build_table(local)
         return self._tables[local], self.page_size
 
+    def _translate(self, slots: torch.Tensor) -> torch.Tensor:
+        return self.pool.translate_loc_from_full_to_swa(slots).to(torch.int64)
+
     def _build_table(self, local: bool) -> torch.Tensor:
+        """``[S, width]`` page ids, built on the GPU from ``req_to_token``."""
         ps = self.page_size
-        width = max(-(-r.seq_len // ps) for r in self.requests)
-        rows = []
-        for r in self.requests:
-            slots = self.req_to_token[r.req_pool_index].to(torch.int64)
-            starts = torch.arange(0, r.seq_len, ps, device=slots.device)
-            first = slots[starts]
-            pos = torch.arange(r.prefix_len, r.seq_len, device=slots.device)
-            written = slots[pos]
-            if local:
-                first = self.pool.translate_loc_from_full_to_swa(first).to(torch.int64)
-                written = self.pool.translate_loc_from_full_to_swa(written).to(torch.int64)
-                # pages that left the window may be freed: any valid page, never read
-                valid = first >= 0
-                first = torch.where(valid, first, first[valid][-1:])
-            pages = first // ps
-            if not torch.equal(pages[pos // ps] * ps + pos % ps, written):
-                kind = "sliding-window" if local else "full"
-                raise RuntimeError(f"SGLang {kind} KV slots are not page-aligned (page size {ps})")
-            rows.append(torch.cat((pages, pages[:1].expand(width - pages.numel()))))
-        return torch.stack(rows).to(torch.int32)
+        starts = torch.arange(self.width, device=self.req_to_token.device) * ps
+        slots = self.req_to_token[self.req_index[:, None], starts[None, :]].to(torch.int64)
+        # the request's last page is always live: it fills unused and freed entries
+        last = self.req_to_token[self.req_index, (self.seq_lens - 1) // ps * ps].to(torch.int64)
+        valid = starts[None, :] < self.seq_lens[:, None]
+        if local:
+            slots, last = self._translate(slots), self._translate(last)
+            # SWA pages that left the window may be freed (-1): never read
+            valid &= slots >= 0
+        pages = torch.where(valid, slots, last[:, None]) // ps
+        if self.check_slots:
+            self._check_slots(pages, local)
+        return pages.to(torch.int32)
+
+    def _check_slots(self, pages: torch.Tensor, local: bool) -> None:
+        """Debug (``RL_KERNEL_INKLING2_SGLANG_CHECK_SLOTS=1``; syncs the host): the slots the
+        strict model derives for this forward's rows equal SGLang's own."""
+        ps, device = self.page_size, pages.device
+        seg = torch.cat(
+            [torch.full((r.row_end - r.row_start,), i) for i, r in enumerate(self.requests)]
+        )
+        pos = torch.cat([torch.arange(r.prefix_len, r.seq_len) for r in self.requests])
+        seg, pos = seg.to(device), pos.to(device)
+        written = self.req_to_token[self.req_index[seg], pos].to(torch.int64)
+        if local:
+            written = self._translate(written)
+        if not torch.equal(pages[seg, pos // ps] * ps + pos % ps, written):
+            kind = "sliding-window" if local else "full"
+            raise RuntimeError(f"SGLang {kind} KV slots are not page-aligned (page size {ps})")
 
     # ---- conv state ------------------------------------------------------------------
     def conv_buffer(self, visit: int, name: str) -> torch.Tensor:
@@ -144,11 +167,11 @@ class SGLangStrictCache:
         return self.backend.sconv_state(layer_id=visit, stream=stream)
 
     def conv_state(self, visit: int, name: str) -> torch.Tensor:
-        rows = self.conv_buffer(visit, name)[self.conv_rows]
-        if self._fresh:
-            rows[self._fresh] = 0
-        return rows
+        rows = self.conv_buffer(visit, name).index_select(0, self.conv_rows)
+        return torch.where(
+            self.keep_state, rows, torch.zeros((), dtype=rows.dtype, device=rows.device)
+        )
 
     def set_conv_state(self, visit: int, name: str, value: torch.Tensor) -> None:
         buf = self.conv_buffer(visit, name)
-        buf[self.conv_rows] = value.to(buf.dtype).view(-1, *buf.shape[1:])
+        buf.index_copy_(0, self.conv_rows, value.to(buf.dtype).view(-1, *buf.shape[1:]))

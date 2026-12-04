@@ -63,8 +63,11 @@ def test_qkvr_shards_are_row_views():
         assert got.data_ptr() == fused[start].data_ptr() and got.is_contiguous()
     fused.add_(1)  # an in-place update is seen through the view
     assert torch.equal(views.get("model.llm.layers.0.attn.wk_dv.weight"), fused[4:6])
+    assert views.current()
     with pytest.raises(KeyError):
         views.get("model.llm.layers.0.attn.missing.weight")
+    model.llm.layers[0].attn.qkvr.weight.data = fused.clone()  # new storage: views are stale
+    assert not views.current()
 
 
 _CURRENT: dict = {}
@@ -172,6 +175,11 @@ def test_cache_segments_tables_and_conv(monkeypatch):
     assert bool((conv[(2, 0)][5] == 1).all()) and bool((conv[(2, 0)][2] == 1).all())
     assert bool((conv[(2, 0)][0] == 9).all())
 
+    monkeypatch.setenv(C.CHECK_SLOTS, "1")
+    assert C.SGLangStrictCache(_batch(False, pool), _config()).block_table(0)[0].tolist() == [
+        [12, 12],
+        [8, 9],
+    ]
     shuffled = _batch(False, pool)
     shuffled.req_to_token_pool.req_to_token[3, 5] = 63  # a written slot outside its page
     with pytest.raises(RuntimeError, match="page-aligned"):

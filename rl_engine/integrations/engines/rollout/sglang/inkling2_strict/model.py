@@ -82,20 +82,32 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
         return loaded
 
     def _rlk_bind_weights(self) -> None:
+        """Build the strict model over views of SGLang's parameters on the first load.
+
+        Online updates (``update_weights_from_tensor``) copy into the same storages, so
+        the views stay valid and nothing is rebuilt; if a load ever gives a parameter new
+        storage, the views and the strict model are rebuilt.
+        """
         from rl_engine.models.inkling2.strict import StrictInkling2Model
 
         from . import env
         from .logprob import swap_logits_processor
         from .weights import SGLangWeightViews, strict_weights_from, verify_against_checkpoint
 
-        views = SGLangWeightViews(self)
-        strict_weights = strict_weights_from(self.rlk_config, lambda n: views.get("model.llm." + n))
-        self.rlk_strict = StrictInkling2Model(
-            strict_weights,
-            **env.backends(),
-        )
         self.rlk_loads += 1
-        if self.rlk_loads == 1:
+        views = getattr(self, "rlk_views", None)
+        if views is not None and views.current():
+            return
+        views = self.rlk_views = SGLangWeightViews(self)
+        strict_weights = strict_weights_from(self.rlk_config, lambda n: views.get("model.llm." + n))
+        self.rlk_strict = StrictInkling2Model(strict_weights, **env.backends())
+        self.rlk_builds = getattr(self, "rlk_builds", 0) + 1
+        logger.info(
+            "strict Inkling2: weight views built (load %d, build %d)",
+            self.rlk_loads,
+            self.rlk_builds,
+        )
+        if self.rlk_builds == 1:
             swap_logits_processor(self.llm.logits_processor, self._rlk_head())
             if os.environ.get(env.VERIFY_WEIGHTS):
                 report = verify_against_checkpoint(views, os.environ[env.VERIFY_WEIGHTS])
@@ -109,18 +121,23 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
 
     def _rlk_head(self):
         """The strict model's own head (the one forward_full uses), padded for SGLang's sampler."""
+        from rl_engine.models.inkling2.strict.ops import selected_logprob
+
         from .logprob import StrictHead
 
+        rows = 1024  # the strict model's own logit chunk; the head is row-invariant
+
+        def selected(valid: torch.Tensor, ids: torch.Tensor) -> torch.Tensor:
+            ids = ids.to(valid.device)
+            return torch.cat(
+                [
+                    selected_logprob(valid[i : i + rows], ids[i : i + rows])
+                    for i in range(0, valid.shape[0], rows)
+                ]
+            )
+
         strict = self.rlk_strict
-        padded = strict.weights.unembed.shape[0]
-
-        def logits(hidden: torch.Tensor) -> torch.Tensor:
-            valid = strict.logits(hidden)
-            out = valid.new_full((valid.shape[0], padded), float("-inf"))
-            out[:, : valid.shape[1]] = valid
-            return out
-
-        return StrictHead(logits, strict.selected_logprob)
+        return StrictHead(strict.logits, selected, strict.weights.unembed.shape[0])
 
     # ------------------------------------------------------------------ forward
     def forward(self, input_ids, positions, forward_batch, input_embeds=None, **kwargs):

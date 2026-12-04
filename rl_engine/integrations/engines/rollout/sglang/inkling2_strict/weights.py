@@ -40,10 +40,28 @@ def sglang_param_name(checkpoint_name: str) -> tuple[str, int | None]:
 
 
 class SGLangWeightViews:
-    """``get(checkpoint_name)`` over the live SGLang model (re-resolved on every call)."""
+    """``get(checkpoint_name)`` over the SGLang model's parameters as they are now.
+
+    The parameter table is read once; ``storage_signature()`` tells whether any
+    parameter has since been given new storage (then the views must be rebuilt).
+    """
 
     def __init__(self, model: torch.nn.Module):
         self.model = model
+        self.params = dict(model.named_parameters())
+        self.signature = self.storage_signature()
+
+    def storage_signature(self) -> tuple:
+        return tuple(
+            (name, p.data.data_ptr(), tuple(p.data.shape)) for name, p in self.params.items()
+        )
+
+    def current(self) -> bool:
+        """True while every parameter object and storage is the one these views read."""
+        now = dict(self.model.named_parameters())
+        if now.keys() != self.params.keys() or any(now[k] is not v for k, v in self.params.items()):
+            return False
+        return self.storage_signature() == self.signature
 
     def _qkvr_rows(self, param_name: str, shard: int) -> tuple[int, int]:
         attn = self.model.get_submodule(param_name.rsplit(".qkvr.", 1)[0])
@@ -52,19 +70,15 @@ class SGLangWeightViews:
 
     def get(self, checkpoint_name: str) -> torch.Tensor:
         name, shard = sglang_param_name(checkpoint_name)
-        params = dict(self.model.named_parameters())
-        if name not in params:
+        if name not in self.params:
             raise KeyError(f"{checkpoint_name}: no SGLang parameter {name}")
-        data = params[name].data
+        data = self.params[name].data
         if shard is None:
             return data
         if not name.endswith(".weight"):
             raise KeyError(f"{checkpoint_name}: packed bias shards are not in this profile")
         start, size = self._qkvr_rows(name, shard)
         return data.narrow(0, start, size)
-
-    def getter(self) -> Callable[[str], torch.Tensor]:
-        return self.get
 
 
 def strict_weights_from(config, get: Callable[[str], torch.Tensor]):

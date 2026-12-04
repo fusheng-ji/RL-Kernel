@@ -26,15 +26,31 @@ HOOK = "rlk_strict_output_logprob"
 
 
 class StrictHead:
-    """What the processor needs from the strict model's head."""
+    """The strict model's head, as the processor and the sampler hook use it.
+
+    ``valid_logits(hidden)``: softcapped FP32 ``[T, valid vocab]``;
+    ``selected(valid_logits, ids)``: FP32 ``[T]`` selected-token logprob at temperature 1,
+    the function ``forward_full`` applies to the same logits; ``padded`` columns are what
+    SGLang's sampler sees (``-inf`` past the valid vocabulary).
+    """
 
     def __init__(
         self,
-        logits: Callable[[torch.Tensor], torch.Tensor],
-        selected_logprob: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+        valid_logits: Callable[[torch.Tensor], torch.Tensor],
+        selected: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+        padded: int,
     ):
-        self.logits = logits  # hidden [T, H] bf16 -> fp32 [T, padded vocab], softcapped
-        self.selected_logprob = selected_logprob  # (hidden [T, H], ids [T]) -> fp32 [T]
+        self.valid_logits = valid_logits
+        self.selected = selected
+        self.padded = padded
+
+    def pad(self, valid: torch.Tensor) -> torch.Tensor:
+        out = valid.new_full((valid.shape[0], self.padded), float("-inf"))
+        out[:, : valid.shape[1]] = valid
+        return out
+
+    def selected_logprob(self, hidden: torch.Tensor, ids: torch.Tensor) -> torch.Tensor:
+        return self.selected(self.valid_logits(hidden), ids)
 
 
 def _last_rows(forward_batch: ForwardBatch) -> torch.Tensor | None:
@@ -46,12 +62,21 @@ def _last_rows(forward_batch: ForwardBatch) -> torch.Tensor | None:
 
 
 class StrictLogitsProcessor(Inkling2LogitsProcessor):
+    """The step's head runs once for the sampled rows: SGLang samples from these logits,
+    and the sampler hook takes the returned logprob from the same logits. Only prefill
+    requests that ask for input logprobs compute their extra rows separately."""
+
     rlk_head: StrictHead
+    _rlk_sample: tuple[int, torch.Tensor] | None = None
 
     def _compute_lm_head(self, hidden_states, lm_head, embedding_bias=None, *, out=None):
         if embedding_bias is not None:
             raise RuntimeError("strict Inkling2 head has no embedding bias")
-        logits = self.rlk_head.logits(hidden_states)
+        sample = self._rlk_sample
+        if sample is not None and sample[0] == hidden_states.shape[0]:
+            logits = self.rlk_head.pad(sample[1])  # the sampled rows' logits, already computed
+        else:
+            logits = self.rlk_head.pad(self.rlk_head.valid_logits(hidden_states))
         if out is not None and out.shape == logits.shape and out.dtype == logits.dtype:
             out.copy_(logits)
             return out
@@ -69,31 +94,38 @@ class StrictLogitsProcessor(Inkling2LogitsProcessor):
         if not isinstance(logits_metadata, ForwardBatch):
             raise TypeError("strict Inkling2 expects the ForwardBatch")
         forward_batch = logits_metadata
-        output = super().forward(
-            input_ids,
-            hidden_states,
-            lm_head,
-            forward_batch,
-            aux_hidden_states,
-            hidden_states_before_norm,
-        )
         meta = LogitsMetadata.from_forward_batch(forward_batch)
-        if meta.forward_mode.is_extend() and meta.extend_return_logprob:
+        input_logprobs = meta.forward_mode.is_extend() and meta.extend_return_logprob
+        last = _last_rows(forward_batch)
+        sample_hidden = hidden_states if last is None else hidden_states[last]
+        head = self.rlk_head
+        valid = head.valid_logits(sample_hidden)
+        # with input logprobs SGLang computes logits for other rows too: no reuse there
+        self._rlk_sample = None if input_logprobs else (valid.shape[0], valid)
+        try:
+            output = super().forward(
+                input_ids,
+                hidden_states,
+                lm_head,
+                forward_batch,
+                aux_hidden_states,
+                hidden_states_before_norm,
+            )
+        finally:
+            self._rlk_sample = None
+        if input_logprobs:
             pruned, _, _, _, rows, _ = self._get_pruned_states(hidden_states, None, None, meta)
             targets = meta.extend_input_logprob_token_ids_gpu
             if rows is None or targets is None or rows.shape[0] != targets.shape[0]:
                 raise RuntimeError("cannot align strict input logprobs with SGLang's rows")
-            strict = self.rlk_head.selected_logprob(pruned[rows], targets)
+            strict = head.selected_logprob(pruned[rows], targets)
             native = output.input_token_logprobs
             if native is not None and native.shape != strict.shape:
                 raise RuntimeError("strict input logprobs disagree with SGLang's layout")
             output.input_token_logprobs = strict
-        last = _last_rows(forward_batch)
-        sample_hidden = hidden_states if last is None else hidden_states[last]
-        head = self.rlk_head
 
         def output_logprob(next_token_ids: torch.Tensor) -> torch.Tensor:
-            return head.selected_logprob(sample_hidden, next_token_ids.to(torch.int64))
+            return head.selected(valid, next_token_ids.to(torch.int64))
 
         setattr(output, HOOK, output_logprob)
         return output
