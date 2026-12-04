@@ -100,7 +100,7 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
         from rl_engine.models.inkling2.strict import StrictInkling2Model
 
         from . import env
-        from .logprob import swap_logits_processor
+        from .logprob import set_head, swap_logits_processor
         from .weights import SGLangWeightViews, strict_weights_from, verify_against_checkpoint
 
         self.rlk_loads += 1
@@ -130,7 +130,7 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
                         f"weight views differ from the checkpoint: {report['mismatched'][:4]}"
                     )
         else:
-            self.llm.logits_processor.rlk_head = self._rlk_head()
+            set_head(self.llm.logits_processor, self._rlk_head())
 
     def _rlk_head(self):
         """The strict model's own head (the one forward_full uses), padded for SGLang's sampler."""
@@ -150,7 +150,9 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
             )
 
         strict = self.rlk_strict
-        return StrictHead(strict.logits, selected, strict.weights.unembed.shape[0])
+        return StrictHead(
+            strict.logits, selected, strict.weights.unembed.shape[0], self.rlk_config.valid_vocab
+        )
 
     # ------------------------------------------------------------------ forward
     def forward(self, input_ids, positions, forward_batch, input_embeds=None, **kwargs):

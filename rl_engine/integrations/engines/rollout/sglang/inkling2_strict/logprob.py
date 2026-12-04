@@ -8,11 +8,11 @@
   ``extend_input_logprob_token_ids_gpu``).
 * ``install_sampler_hook`` wraps ``Sampler.forward`` once per process: after
   SGLang samples, ``next_token_logprobs`` becomes the strict value of the token
-  actually sampled. The step's strict logits are found from the logits tensor
-  SGLang samples from (an attribute on the output in eager mode; a table keyed by
-  the logits buffer, which also survives a CUDA-graph replay, where SGLang rebuilds
-  the output object). Once the strict head is installed, a sampled step with
-  requested logprobs and no strict logits is an error, never a silent native value.
+  actually sampled. In eager mode the step's strict logits ride on the output
+  object. A replayed decode CUDA graph returns a rebuilt output object, and graphs
+  of different batch sizes share one logits buffer; there the hook copies the valid
+  columns of the logits SGLang is about to sample from (the strict head's values,
+  copied exactly into the padded buffer) before the sampler overwrites them.
 
 Returned logprobs are the temperature-1 values (what the trainer recomputes);
 a request with another temperature is rejected rather than reported differently.
@@ -26,25 +26,7 @@ from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.models.inkling2 import Inkling2LogitsProcessor
 
 HOOK = "rlk_strict_output_logprob"
-_BY_BUFFER: dict[int, Callable[[torch.Tensor], torch.Tensor]] = {}  # logits data_ptr -> hook
-_CAPTURED: dict[int, Callable[[torch.Tensor], torch.Tensor]] = {}  # same, for CUDA-graph buffers
-_STRICT_INSTALLED = False
-
-
-def _register(logits: torch.Tensor | None, hook: Callable[[torch.Tensor], torch.Tensor]) -> None:
-    """Captured graphs keep their entry for good; eager steps only need the latest one."""
-    if logits is None:
-        return
-    if torch.cuda.is_current_stream_capturing():
-        _CAPTURED[logits.data_ptr()] = hook
-        return
-    _BY_BUFFER.clear()
-    _BY_BUFFER[logits.data_ptr()] = hook
-
-
-def _lookup(logits: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor] | None:
-    key = logits.data_ptr()
-    return _BY_BUFFER.get(key) or _CAPTURED.get(key)
+_STRICT: dict = {}  # "head": the installed StrictHead, "replay_emit": readback for replays
 
 
 class StrictHead:
@@ -61,10 +43,12 @@ class StrictHead:
         valid_logits: Callable[[torch.Tensor], torch.Tensor],
         selected: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
         padded: int,
+        valid: int,
     ):
         self.valid_logits = valid_logits
         self.selected = selected
         self.padded = padded
+        self.valid = valid
 
     def pad(self, valid: torch.Tensor) -> torch.Tensor:
         out = valid.new_full((valid.shape[0], self.padded), float("-inf"))
@@ -153,9 +137,9 @@ class StrictLogitsProcessor(Inkling2LogitsProcessor):
             # a replayed graph serves the first rows of the captured batch
             return head.selected(valid[: ids.shape[0]], ids)
 
-        output_logprob.emit = emit  # type: ignore[attr-defined]  # replay readback line
+        if emit is not None:  # captured: replays of this graph write their readback lines
+            _STRICT["replay_emit"] = emit
         setattr(output, HOOK, output_logprob)
-        _register(output.next_token_logits, output_logprob)
         return output
 
 
@@ -164,10 +148,13 @@ def swap_logits_processor(processor: Inkling2LogitsProcessor, head: StrictHead) 
         raise TypeError(f"expected Inkling2LogitsProcessor, got {type(processor)}")
     if processor.do_tensor_parallel_all_gather or processor.do_tensor_parallel_all_gather_dp_attn:
         raise RuntimeError("strict Inkling2 head is TP1 only")
-    global _STRICT_INSTALLED
     processor.__class__ = StrictLogitsProcessor
+    set_head(processor, head)
+
+
+def set_head(processor: "StrictLogitsProcessor", head: StrictHead) -> None:
     processor.rlk_head = head
-    _STRICT_INSTALLED = True
+    _STRICT["head"] = head
 
 
 _INSTALLED = False
@@ -191,16 +178,27 @@ def install_sampler_hook() -> None:
         positions,
         **kwargs,
     ):
+        head = _STRICT.get("head")
+        if head is None:  # no strict model in this process
+            return native_forward(
+                self,
+                logits_output,
+                sampling_info,
+                return_logprob,
+                top_logprobs_nums,
+                token_ids_logprobs,
+                positions,
+                **kwargs,
+            )
+        if not sampling_info.is_all_greedy and bool((sampling_info.temperatures != 1).any()):
+            raise RuntimeError("strict Inkling2 returns temperature-1 logprobs only")
         hook = getattr(logits_output, HOOK, None)
-        logits = logits_output.next_token_logits
-        if hook is None and _STRICT_INSTALLED and logits is not None:
-            hook = _lookup(logits)
-        if hook is None and _STRICT_INSTALLED and return_logprob:
-            raise RuntimeError("strict Inkling2: no strict logits for this sampled step")
-        if hook is not None:
-            temps = sampling_info.temperatures
-            if not sampling_info.is_all_greedy and bool((temps != 1).any()):
-                raise RuntimeError("strict Inkling2 returns temperature-1 logprobs only")
+        replayed = None
+        if hook is None:
+            # a replayed graph: copy the strict logits before the sampler overwrites them
+            if logits_output.next_token_logits is None:
+                raise RuntimeError("strict Inkling2: no logits for this sampled step")
+            replayed = logits_output.next_token_logits[:, : head.valid].clone()
         ids = native_forward(
             self,
             logits_output,
@@ -211,11 +209,13 @@ def install_sampler_hook() -> None:
             positions,
             **kwargs,
         )
-        if hook is not None and return_logprob:
-            logits_output.next_token_logprobs = hook(ids)
-        emit = getattr(hook, "emit", None)
-        if emit is not None:
-            emit(ids.shape[0])
+        if return_logprob:
+            if hook is not None:
+                logits_output.next_token_logprobs = hook(ids)
+            else:
+                logits_output.next_token_logprobs = head.selected(replayed, ids.to(torch.int64))
+        if hook is None and _STRICT.get("replay_emit") is not None:
+            _STRICT["replay_emit"](ids.shape[0])
         return ids
 
     Sampler.forward = forward
