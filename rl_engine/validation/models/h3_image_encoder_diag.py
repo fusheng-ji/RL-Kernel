@@ -12,10 +12,14 @@ records, on every rank, for the encoder's first ``calls`` forwards:
 * for every submodule of the first decoder layer, its input and output; for a row-parallel
   linear also its local partial product (``F.linear`` on the same input and weight shard, before
   the all-reduce), so a difference can be placed at the GEMM or at the all-reduce;
-* the all-reduce path vLLM's TP group would take for each of the first all-reduces;
+* for each of the first all-reduces of the encoder's own tensor-parallel group (the group its
+  row-parallel layers hold as ``.group``), the digest of the input and of the reduced output, so a
+  difference can be placed at the reduce itself; and, if vLLM's TP device communicator is used,
+  which of its paths it takes;
 * the process state at install and at the encoder's first forward: matmul, cuDNN and SDPA
   flags, deterministic algorithms, the preferred BLAS library, free memory, the cuBLAS / cuDNN /
-  NCCL / vLLM / torch environment variables, and vLLM's TP group communicators.
+  NCCL / vLLM / torch environment variables, the NCCL version, vLLM's TP group communicators and
+  the encoder group (class, size, backend).
 
 Nothing changes what the encoder computes: hooks only read tensors.
 """
@@ -88,8 +92,41 @@ def process_state() -> dict[str, Any]:
     if torch.cuda.is_available():
         free, total = torch.cuda.mem_get_info()
         state["cuda_free_bytes"], state["cuda_total_bytes"] = int(free), int(total)
+    try:
+        state["nccl_version"] = list(torch.cuda.nccl.version())
+    except Exception as exc:
+        state["nccl_version"] = f"unknown ({type(exc).__name__})"
     state["tp_group"] = _tp_group_state()
     return state
+
+
+def encoder_groups(encoder: torch.nn.Module) -> list[Any]:
+    """The distinct collective groups the encoder's modules hold as ``.group`` (size > 1)."""
+
+    seen: dict[int, Any] = {}
+    for module in encoder.modules():
+        group = getattr(module, "group", None)
+        if (
+            group is not None
+            and callable(getattr(group, "all_reduce", None))
+            and int(getattr(group, "world_size", 1) or 1) > 1
+        ):
+            seen.setdefault(id(group), group)
+    return list(seen.values())
+
+
+def _group_state(group: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "class": type(group).__name__,
+        "world_size": getattr(group, "world_size", None),
+        "rank_in_group": getattr(group, "rank_in_group", None),
+    }
+    device_group = getattr(group, "device_group", None)
+    try:
+        out["backend"] = str(torch.distributed.get_backend(device_group))
+    except Exception as exc:
+        out["backend"] = f"unknown ({type(exc).__name__})"
+    return out
 
 
 def _tp_group() -> Any:
@@ -151,7 +188,7 @@ class EncoderDiag:
             raise RuntimeError("the pipeline has no text_encoder module")
         self.calls, self.all_reduces = int(calls), int(all_reduces)
         self.encoder = encoder
-        self.state = {"install": process_state(), "first_forward": None}
+        self.state: dict[str, Any] = {"install": process_state(), "first_forward": None}
         self.records: list[dict[str, Any]] = []
         self.ar: list[dict[str, Any]] = []
         self._forward = 0
@@ -174,6 +211,8 @@ class EncoderDiag:
                 self._handles.append(module.register_forward_hook(self._hook(name)))
         self._handles.append(encoder.register_forward_pre_hook(self._root_pre))
         self._wrap_all_reduce()
+        self._wrap_encoder_groups()
+        self.state["install"]["encoder_groups"] = [_group_state(g) for g in self._groups]
 
     def _root_pre(self, module: Any, args: Any) -> None:
         if self._forward == 0:
@@ -219,6 +258,32 @@ class EncoderDiag:
 
         comm.all_reduce = all_reduce
         self._restore_ar = (comm, original)
+
+    def _wrap_encoder_groups(self) -> None:
+        self._groups = encoder_groups(self.encoder)
+        for index, group in enumerate(self._groups):
+            original = group.all_reduce
+
+            def all_reduce(x: Any, *args: Any, _o=original, _i=index, **kwargs: Any) -> Any:
+                record = self._forward and len(self.ar) < self.all_reduces
+                before = digest(x) if record else None
+                out = _o(x, *args, **kwargs)
+                if record:
+                    # the encoder reduces in place and may ignore the return value
+                    self.ar.append(
+                        {
+                            "call": self._forward - 1,
+                            "group": _i,
+                            "numel": int(x.numel()),
+                            "dtype": str(x.dtype),
+                            "in": before,
+                            "out": digest(x),
+                            "returned_is_input": out is x,
+                        }
+                    )
+                return out
+
+            group.all_reduce = all_reduce
 
     def report(self) -> dict[str, Any]:
         return {

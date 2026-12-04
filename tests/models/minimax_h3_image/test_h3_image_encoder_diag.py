@@ -77,3 +77,50 @@ def test_environment_paths_are_not_recorded(monkeypatch):
     monkeypatch.setenv("CUBLAS_WORKSPACE_CONFIG", ":16:8")
     env = ed.process_state()["env"]
     assert env["CUDA_HOME"] == "<path>" and env["CUBLAS_WORKSPACE_CONFIG"] == ":16:8"
+
+
+class FakeGroup:
+    """An in-place 'all-reduce' over two ranks: adds a copy of the input, as two equal ranks do."""
+
+    world_size = 2
+    rank_in_group = 0
+    device_group = None
+
+    def all_reduce(self, x):
+        x.add_(x.clone())
+        return x
+
+
+class ReducingRowParallelLinear(torch.nn.Linear):
+    def __init__(self, group) -> None:
+        super().__init__(16, 8, bias=False)
+        self.group = group
+
+    def forward(self, x):
+        out = torch.nn.functional.linear(x, self.weight)
+        self.group.all_reduce(out)
+        return out
+
+
+class ReducingLayer(Layer):
+    def __init__(self, group) -> None:
+        super().__init__()
+        self.o_proj = ReducingRowParallelLinear(group)
+
+
+def test_encoder_group_all_reduce_records_input_and_reduced_output():
+    group = FakeGroup()
+    pipe = Pipeline()
+    pipe.text_encoder.layers = torch.nn.ModuleList([ReducingLayer(group) for _ in range(2)])
+    ids = torch.tensor([[1, 2, 3]])
+    before = pipe.text_encoder(ids)
+    diag = ed.EncoderDiag(pipe, calls=1, all_reduces=1)
+    after = pipe.text_encoder(ids)
+    assert torch.equal(before, after)
+    rep = diag.report()
+    assert rep["state"]["install"]["encoder_groups"][0]["class"] == "FakeGroup"
+    assert rep["state"]["install"]["encoder_groups"][0]["world_size"] == 2
+    (ar,) = rep["all_reduces"]  # capped at all_reduces=1
+    assert ar["call"] == 0 and ar["group"] == 0 and ar["returned_is_input"] is True
+    o_proj = next(r for r in rep["records"] if r["module"] == "layers.0.o_proj")
+    assert ar["in"] == o_proj["partial"] and ar["out"] == o_proj["out"] != ar["in"]
