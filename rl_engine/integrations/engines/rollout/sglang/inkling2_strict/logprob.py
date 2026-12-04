@@ -7,9 +7,12 @@
   for exactly the rows and targets SGLang chose (``input_logprob_indices`` /
   ``extend_input_logprob_token_ids_gpu``).
 * ``install_sampler_hook`` wraps ``Sampler.forward`` once per process: after
-  SGLang samples, if the step's ``LogitsProcessorOutput`` carries a strict hook,
-  ``next_token_logprobs`` becomes the strict value of the token actually sampled.
-  Other models' outputs carry no hook and are untouched.
+  SGLang samples, ``next_token_logprobs`` becomes the strict value of the token
+  actually sampled. The step's strict logits are found from the logits tensor
+  SGLang samples from (an attribute on the output in eager mode; a table keyed by
+  the logits buffer, which also survives a CUDA-graph replay, where SGLang rebuilds
+  the output object). Once the strict head is installed, a sampled step with
+  requested logprobs and no strict logits is an error, never a silent native value.
 
 Returned logprobs are the temperature-1 values (what the trainer recomputes);
 a request with another temperature is rejected rather than reported differently.
@@ -23,6 +26,25 @@ from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.models.inkling2 import Inkling2LogitsProcessor
 
 HOOK = "rlk_strict_output_logprob"
+_BY_BUFFER: dict[int, Callable[[torch.Tensor], torch.Tensor]] = {}  # logits data_ptr -> hook
+_CAPTURED: dict[int, Callable[[torch.Tensor], torch.Tensor]] = {}  # same, for CUDA-graph buffers
+_STRICT_INSTALLED = False
+
+
+def _register(logits: torch.Tensor | None, hook: Callable[[torch.Tensor], torch.Tensor]) -> None:
+    """Captured graphs keep their entry for good; eager steps only need the latest one."""
+    if logits is None:
+        return
+    if torch.cuda.is_current_stream_capturing():
+        _CAPTURED[logits.data_ptr()] = hook
+        return
+    _BY_BUFFER.clear()
+    _BY_BUFFER[logits.data_ptr()] = hook
+
+
+def _lookup(logits: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor] | None:
+    key = logits.data_ptr()
+    return _BY_BUFFER.get(key) or _CAPTURED.get(key)
 
 
 class StrictHead:
@@ -125,9 +147,12 @@ class StrictLogitsProcessor(Inkling2LogitsProcessor):
             output.input_token_logprobs = strict
 
         def output_logprob(next_token_ids: torch.Tensor) -> torch.Tensor:
-            return head.selected(valid, next_token_ids.to(torch.int64))
+            ids = next_token_ids.to(torch.int64)
+            # a replayed graph serves the first rows of the captured batch
+            return head.selected(valid[: ids.shape[0]], ids)
 
         setattr(output, HOOK, output_logprob)
+        _register(output.next_token_logits, output_logprob)
         return output
 
 
@@ -136,8 +161,10 @@ def swap_logits_processor(processor: Inkling2LogitsProcessor, head: StrictHead) 
         raise TypeError(f"expected Inkling2LogitsProcessor, got {type(processor)}")
     if processor.do_tensor_parallel_all_gather or processor.do_tensor_parallel_all_gather_dp_attn:
         raise RuntimeError("strict Inkling2 head is TP1 only")
+    global _STRICT_INSTALLED
     processor.__class__ = StrictLogitsProcessor
     processor.rlk_head = head
+    _STRICT_INSTALLED = True
 
 
 _INSTALLED = False
@@ -162,6 +189,11 @@ def install_sampler_hook() -> None:
         **kwargs,
     ):
         hook = getattr(logits_output, HOOK, None)
+        logits = logits_output.next_token_logits
+        if hook is None and _STRICT_INSTALLED and logits is not None:
+            hook = _lookup(logits)
+        if hook is None and _STRICT_INSTALLED and return_logprob:
+            raise RuntimeError("strict Inkling2: no strict logits for this sampled step")
         if hook is not None:
             temps = sampling_info.temperatures
             if not sampling_info.is_all_greedy and bool((temps != 1).any()):
