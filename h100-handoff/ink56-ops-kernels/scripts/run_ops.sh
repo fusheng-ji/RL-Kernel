@@ -8,12 +8,12 @@
 # Exactly one GPU must be visible: CUDA_VISIBLE_DEVICES=<one index> (pin it inside a multi-GPU step;
 # a 1-GPU job gets it from Slurm). Indices follow nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
 set -uo pipefail
-EXPECTED_HEAD=a521cb58ae87fd685fb083ec159b84074c5bd1dc
+EXPECTED_HEAD=8b851de73d8e4d4c4636fed1e0731803a4217695
 EXPECTED_CAP=${EXPECTED_CAP:-9.0}
 EXPECTED_TORCH=${EXPECTED_TORCH:-2.14.1+cu130}
 EXPECTED_TRITON=${EXPECTED_TRITON:-3.8.0}
 V1_COMMIT=3e65c4ccc82f2412d3964c9f20857eb531d37ddc  # kernels before INK-56 O3 (K5 baseline)
-EXPECTED_TREE=0c6c57e5cb07bf1234c4cd1a131cb482da681af5
+EXPECTED_TREE=9185a4fb008bf55b2436a64a5065c3e4830d2569
 THIS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 : "${W:?set W}" "${PY:?set PY}" "${WORK:?set WORK}" "${TAG:?set TAG}"
 ROOT=$WORK/ink56-ops-$TAG

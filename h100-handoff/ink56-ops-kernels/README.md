@@ -42,23 +42,23 @@ bit-critical forward product and fold addition now uses inline PTX `mul.rn.f32` 
 compiler pass can re-associate, and the whole suite passes on B200 under both Triton 3.7.1 and 3.8.0.
 Report the Triton version from `env.txt` either way.
 
-Code: commit `a521cb58ae87fd685fb083ec159b84074c5bd1dc`, tree `0c6c57e5cb07bf1234c4cd1a131cb482da681af5`
-(eight signed-off code commits on `cab48e08a`, plus the first version of this runbook in its history; the
+Code: commit `8b851de73d8e4d4c4636fed1e0731803a4217695`, tree `9185a4fb008bf55b2436a64a5065c3e4830d2569`
+(nine signed-off code commits on `cab48e08a`, plus earlier versions of this runbook in its history; the
 commit carrying this README is its only child, so it is `FETCH_HEAD~1`). K5's "before" side is the kernel
 files of `3e65c4ccc82f2412d3964c9f20857eb531d37ddc`, an ancestor; the script reads them from the
 worktree's history. The kernels are pure Triton: **no `setup.py` build is needed and `rl_engine._C` is not
 used**. This folder only holds the runbook and its scripts; it changes no code.
 
-| Stage | What | Hardware | Time on B200 | Ask |
+| Stage | What | Hardware | Time on B200 (image) | Ask |
 |---|---|---|---|---|
-| **K0** | environment, SM90 check, kernels import | 1 H100 | 5 s | 5 min |
-| **K1** | 180 tests (143 strict + 37 reference), three times | 1 H100 | 8.5 min (first run compiles) | 20 min |
+| **K0** | image versions, SM90 check, pinned GPU, kernels import | 1 H100 | 5 s | 5 min |
+| **K1** | 180 tests (143 strict + 37 reference), three times | 1 H100 | 16 to 18 min (first run compiles) | 40 min |
 | **K2** | CUDA graph capture of forward + backward, 12 paths | 1 H100 | 25 s | 5 min |
-| **K3** | output/gradient sha256 in two processes, reference parity, row invariance | 1 H100 | 1.5 to 2.5 min | 10 min |
-| **K4** | timings, reference vs strict, 1 / 64 / 4096 / 16384 tokens | 1 H100 | 45 s | 20 min |
-| **K5** | O3 before/after (v1 kernels vs multi-query + fused norm), same token counts | 1 H100 | 50 s | 15 min |
+| **K3** | output/gradient sha256 in two processes, reference parity, row invariance | 1 H100 | 1.5 min | 10 min |
+| **K4** | timings, reference vs strict, 1 / 64 / 4096 / 16384 tokens | 1 H100 | 30 s | 20 min |
+| **K5** | O3 before/after (v1 kernels vs multi-query + fused norm), same token counts | 1 H100 | 40 s | 15 min |
 
-All six stages fit one single-GPU slot of **1.5 h** (about 10 min on an idle B200). They need nothing from
+All six stages fit one single-GPU slot of **1.5 h** (about 20 min on an idle B200 in the image). They need nothing from
 the 2 x 4 queue. Peak GPU memory is 7.3 GiB (K4, 16384 tokens), so an 80 GB card is enough. Disk: under
 1 GB (Triton cache and outputs).
 
@@ -165,10 +165,17 @@ CUDA_VISIBLE_DEVICES=<k> W=<W> PY=python3 WORK=<WORK> TAG=<TAG> bash <THIS_DIR>/
   whose bits equal B200's (`reference/b200-op-hashes.json`, 42 rows); any value is acceptable, just report
   it. B200: all as above, 42 of 42 against itself across separate processes.
 - **K4** PASS = the benchmark finishes (rc 0). No speed gate; report `bench.md` and `peak_allocated_gib`.
-  B200 reference (idle GPU): `reference/b200-bench.json`.
+  B200 reference (image, idle GPU): `reference/b200-bench.json`. There, every strict forward was faster
+  than the PyTorch reference at every size (INK-20 message gate 2.6x at 16384 tokens, the others 4.6x to
+  114x); INK-11 exact was 0.647 ms at 16384 tokens against 0.138 ms for Miles' cuBLAS einsum
+  (`exact=False`: 0.225 ms).
 - **K5** PASS = the before/after benchmark finishes (rc 0). No speed gate; report `o3.json`. B200 reference
-  (idle GPU): `reference/b200-o3.json`. Forward+backward at 1 and 64 tokens is host bound (about
-  0.6 to 1 ms for both sides): compare at 4096 and 16384 tokens.
+  (image, idle GPU): `reference/b200-o3.json`. At 16384 tokens, after/before: one query forward 1.43x
+  faster, forward+backward 1.75x; three input queries 1.57x / 1.79x; four message queries 1.90x / 1.62x;
+  three queries + RMSNorm forward 2.0x. (The fused-norm forward+backward ratios of 40x to 80x come from
+  the "before" side: without `rl_engine._C`, as in the image, `rmsnorm_triton`'s weight gradient falls back
+  to a per-row Python loop; they are not a kernel comparison.) Forward+backward at 1 and 64 tokens is host
+  bound: compare at 4096 and 16384 tokens.
 
 If K0 fails because the card is not SM90, stop and report. If any stage hits a Triton compile error on
 SM90, keep the whole log (it is the finding) and continue with the other stages.
@@ -211,17 +218,17 @@ for f in $(find <results checkout>/results -name '*.json'); do <PY> -c "import j
 
 ## What was run on B200
 
-- `run_ops.sh` end to end from a clean detached worktree at the code commit: K1, K2, K3, K4, K5 PASS; K0
-  FAIL as designed (B200 is capability 10.0, the gate asks for 9.0). K3 hashes were identical across
-  separate processes. Across code commits the forward bits stayed the same, but the backward bits of
-  the multi-query rows changed when the kernel source changed: backward in-row sums use `tl.sum`, whose
-  order follows the compiled layout. They are fixed for a given build (deterministic, batch invariant),
-  not across builds or architectures.
-- The tests and both benchmarks on an idle B200: 180 passed three times; `reference/b200-bench.json`,
-  `reference/b200-o3.json`.
-- The tests (180 passed), a reproduction of the five-source case and about 630 hard-data fuzz
-  configurations under Triton 3.7.1 and under Triton 3.8.0: all bit-identical to the references.
-- `run_bench.py` at 16384 tokens: peak 7.3 GiB.
+- In the Miles image (torch 2.14.1+cu130, Triton 3.8.0), from a clean detached worktree of a clone at the
+  code commit, with `EXPECTED_CAP=10.0` (the only change from the commands above):
+  - `run_image_1gpu.sbatch K0 K1 K2 K3 K4 K5` in an exclusive 1-GPU job: all six stages PASS;
+  - `run_image_pinned.sbatch` in a 2-GPU allocation with `PIN=1`: all six stages PASS on GPU 1
+    (`cuda_visible_devices 1`, `visible_gpus 1`, the idle check on `nvidia-smi -i 1`).
+  K1: 180 passed three times in each. `reference/b200-op-hashes.json`, `reference/b200-bench.json` and
+  `reference/b200-o3.json` come from the image.
+- Outside the image (torch 2.13.0 + Triton 3.7.1, and torch 2.14.0 + Triton 3.8.0): the 180 tests, a
+  reproduction of the five-source case and about 630 hard-data fuzz configurations, all bit-identical to the
+  references; forward hashes are the same under both Triton versions. Backward bits are fixed for a given
+  build (in-row `tl.sum`), not across Triton versions.
 - `redact.sh` on a copy of dry-run outputs with planted leaks: it replaced the paths, host and user, and
   flagged an IP, a GPU UUID, a PCI bus id, an email and a `/data` path.
 
