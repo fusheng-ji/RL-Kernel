@@ -34,7 +34,10 @@ Code: this branch, implementation commits (files and git blob hashes in
   `478cfee19` d_rel zeroed inside the dq kernel; `40e70f11a` sink / gate epilogue with bf16
   output and a fused backward preprocess kernel; `cf04da1ec` TMA K/V loads for contiguous K/V
   on SM90 / SM100 and heaviest blocks first; `466948762` per-architecture launch configs (SM90
-  starts from the SM100 values; AK4 measures the candidates).
+  starts from the SM100 values; AK4 measures the candidates);
+- `ffc840b29` (code branch; the same files are committed here as `5ca8091b1`) optional fused
+  relative projection: with `rel_r` / `rel_proj` the bias is computed in the kernel, bitwise
+  equal to `project_relative_logits` (opt-in; it saves memory, not time).
 
 Contiguous and paged K/V are two compilations of the same kernel source (the AK1 tests check
 them bitwise); TMA is used only for contiguous K/V on compute capability >= 9, so the H100 run
@@ -46,7 +49,7 @@ checks that `rl_engine._C` is not imported). No dependency on other sessions' co
 | Stage | What | Hardware | Expected | `--time` (upper bound) |
 |---|---|---|---|---|
 | AK0 | versions, GPU, code identity | 1 H100 | 5 min | 00:30:00 |
-| AK1 | the kernel's 40 tests | 1 H100 | 10 min | 00:40:00 |
+| AK1 | the kernel's 48 tests | 1 H100 | 10 min | 00:40:00 |
 | AK2 | benchmark + semantic cross-checks vs flex / FA4 | 1 H100 | 15 min | 01:00:00 |
 | AK3 | three-process digest | 1 H100 | 10 min | 00:40:00 |
 | AK4 | launch-config candidates for SM90 (performance only) | 1 H100 | 15 min | 00:45:00 |
@@ -104,15 +107,18 @@ Also recorded, not gated: GPU name and memory, driver, whether SGLang FA4 import
 $SB $X --time=00:40:00 <THIS_DIR>/scripts/run_1gpu.sbatch <THIS_DIR>/scripts/ak1_tests.sh
 ```
 
-Gate: `pytest.log` ends with **`40 passed`**, nothing failed, skipped or errored (B200, current code:
-40 passed in the miles image and in the RL-Kernel env). The bitwise tests use `torch.equal` (exact); the
+Gate: `pytest.log` ends with **`48 passed`**, nothing failed, skipped or errored (B200, current code:
+48 passed in the miles image and in the RL-Kernel env). The bitwise tests use `torch.equal` (exact); the
 accuracy tests use the B200 tolerances unchanged (forward vs fp32 dense reference: LSE atol 2e-3,
 out atol 1.5e-2; gradients relative L2 < 1e-2). One test also asserts that contiguous calls share one compiled
 kernel and paged calls add at most one more. New since the 24-test version: CUDA-graph capture
 and replay (decode packed / unpacked, chunk, training forward + backward), reused `meta=`,
 d_rel fully written with a NaN-poisoned allocation (5 layouts), the gated epilogue equal to
 the strict formula bitwise (local / full x fp32 / bf16 context, all modes) and the gated
-backward deterministic and close to an fp32 reference (5 layouts).
+backward deterministic and close to an fp32 reference (5 layouts). New since the 40-test
+version: the fused relative projection bitwise equal to the projected `rel` (local, full,
+window 100; ungated and gated; training and paged decode) and its backward (d_q, d_k, d_v,
+d_r, d_proj) deterministic and close to an fp32 reference (5 layouts).
 
 ## AK2. Benchmark and semantic cross-checks
 
@@ -178,11 +184,10 @@ error, not a failure. The SM90 entry of `LAUNCH_CONFIGS` is then set from this t
 
 ## What was checked on B200
 
-Current code (`466948762`), the scripts here launched with the commands above (`EXPECT_CC=10.0`,
+Current code (`5ca8091b1` / `ffc840b29`), the scripts here launched with the commands above (`EXPECT_CC=10.0`,
 one B200 each) in the miles image (Triton 3.8): see `reference/b200-current-miles-image/`
 (filled from the dry run of this handoff head). Before that, during development on the same
-code: 40 passed in the miles image and in the RL-Kernel env (Triton 3.7); AK2, AK3 and AK4
-`PASS` in the miles image.
+code: 48 passed in the miles image and in the RL-Kernel env (Triton 3.7).
 
 Earlier code, same scripts in the miles image, all `PASS`: `fe68deea4` (24 tests, no reference
 copy), `56ed971b7` (`reference/b200-6551eb3f2-miles-image/`), `cc29fe593` (17 tests,

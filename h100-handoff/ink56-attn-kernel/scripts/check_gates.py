@@ -52,8 +52,8 @@ def ak1(run, rows):
         rows,
         "pytest_summary",
         summary.strip(),
-        count.get("passed") == 40 and len(count) == 1,
-        "40 passed, nothing failed / skipped / errored",
+        count.get("passed") == 48 and len(count) == 1,
+        "48 passed, nothing failed / skipped / errored",
     )
 
 
