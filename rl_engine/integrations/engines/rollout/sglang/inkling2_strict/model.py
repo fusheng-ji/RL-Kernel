@@ -133,26 +133,12 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
             set_head(self.llm.logits_processor, self._rlk_head())
 
     def _rlk_head(self):
-        """The strict model's own head (the one forward_full uses), padded for SGLang's sampler."""
-        from rl_engine.models.inkling2.strict.ops import selected_logprob
-
+        """The strict model's own head: ``logits`` for sampling, and ``selected_logprob``,
+        the function ``forward_full`` reports, for every returned logprob."""
         from .logprob import StrictHead
 
-        rows = 1024  # the strict model's own logit chunk; the head is row-invariant
-
-        def selected(valid: torch.Tensor, ids: torch.Tensor) -> torch.Tensor:
-            ids = ids.to(valid.device)
-            return torch.cat(
-                [
-                    selected_logprob(valid[i : i + rows], ids[i : i + rows])
-                    for i in range(0, valid.shape[0], rows)
-                ]
-            )
-
         strict = self.rlk_strict
-        return StrictHead(
-            strict.logits, selected, strict.weights.unembed.shape[0], self.rlk_config.valid_vocab
-        )
+        return StrictHead(strict.logits, strict.selected_logprob, strict.weights.unembed.shape[0])
 
     # ------------------------------------------------------------------ forward
     def forward(self, input_ids, positions, forward_batch, input_embeds=None, **kwargs):
