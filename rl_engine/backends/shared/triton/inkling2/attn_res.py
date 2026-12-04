@@ -25,7 +25,7 @@ import triton
 import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
-from ._common import LAUNCH_OPTS, det_colsum, require_cuda, tree_sum_rows
+from ._common import LAUNCH_OPTS, add_rn, det_colsum, mul_rn, require_cuda, tree_sum_rows
 
 MAX_SOURCES = 16
 _EPS = tl.constexpr(1e-6)
@@ -121,8 +121,8 @@ def _load_source(
 
 @triton.jit
 def _scalar_at(vec, idx, i: tl.constexpr):
-    # Exact: every other lane contributes +0.
-    return tl.sum(tl.where(idx == i, vec, 0.0), axis=0)
+    """Element i of ``vec``, exactly: a masked max (filler -inf) in any order."""
+    return tl.max(tl.where(idx == i, vec, float("-inf")), axis=0)
 
 
 @triton.jit
@@ -186,7 +186,7 @@ def _attn_res_fwd_kernel(
         )
         ss = tree_sum_rows(tl.reshape(v * v, [1, BH]), 1, BH)
         inv = libdevice.rsqrt(ss * INV_H + _EPS)
-        tl.store(OUT + row_off + cols, tl.reshape(v * inv, [BH]), mask=mask)
+        tl.store(OUT + row_off + cols, tl.reshape(mul_rn(v, inv), [BH]), mask=mask)
     else:
         q = tl.load(Q + cols, mask=mask, other=0.0)
         invs = tl.zeros([NP], dtype=tl.float32)
@@ -226,7 +226,7 @@ def _attn_res_fwd_kernel(
         exps = libdevice.exp(logits - peak)
         denom = _scalar_at(exps, idx, 0)
         for i in tl.static_range(1, N):
-            denom = denom + _scalar_at(exps, idx, i)
+            denom = add_rn(denom, _scalar_at(exps, idx, i))
         acc = tl.zeros([BH], dtype=tl.float32)
         for i in tl.static_range(N):
             v = _load_source(
@@ -255,11 +255,11 @@ def _attn_res_fwd_kernel(
                 S15,
             )
             p = tl.math.div_rn(_scalar_at(exps, idx, i), denom)
-            term = p * (v * _scalar_at(invs, idx, i))
+            term = mul_rn(p, mul_rn(v, _scalar_at(invs, idx, i)))
             if i == 0:
                 acc = term
             else:
-                acc = acc + term
+                acc = add_rn(acc, term)
         tl.store(OUT + row_off + cols, acc, mask=mask)
 
 
