@@ -23,14 +23,15 @@ The kernels must be **row independent**: a token's output on an expert depends o
 
 On B200 (SM100) all of this holds. This round proves it on H100 (SM90). It also measures speed against `torch._grouped_mm`, SGLang's `grouped_gemm_triton` and the scalar `_C` path.
 
-Code: commit `796876ffd`, made of:
+Code: commit `fdaac3df7`, made of:
 - the kernels (`2ae43a53b`);
 - the SM90 fixes (`875fff8f4`);
 - the faster router backward and the CUDA-context fix (`391338306`);
 - the dense GEMM backend (`0bcb26dc0`);
 - a per-thread context bind (`d6038218e`);
 - the benchmark (`87f51de3a`);
-- narrow-output tiles, deeper pipelines and leaner launches (`796876ffd`).
+- narrow-output tiles, deeper pipelines and leaner launches (`796876ffd`);
+- `FAST_LINEAR_OPS`, the dense linear with the cast in the epilogue (`fdaac3df7`).
 
 The tile width is chosen from the weight's output width N and the dtype (the next power of two ≥ N, from 32 up). The pipeline depth is chosen from the tile width, the dtype and the architecture. Neither ever depends on the row count. `reference/code-ids.txt` lists the blob and tree ids of every file these stages use. Every stage checks them first, so the round can run from any branch that contains those files unchanged.
 
@@ -43,6 +44,16 @@ Cross-compiling showed three problems, all fixed in `875fff8f4`:
 3. **The router forward did not fit SM90 shared memory.** With FP32 output and BLOCK_N=256 it needed 327712 B. FP32-output GEMMs now use BLOCK_N=128 on every architecture, chosen by dtype and never by row count (196640 B on sm_90a).
 
 The tile shapes and the K order are otherwise unchanged. The test `test_sm90_code_path_gives_the_same_bits` runs the SM90 branch on B200 and gets the same bits as the default branch. Whether the SM90 MMA (wgmma) gives the same bits as SM100 is unknown. Different bits from B200 are therefore **not** a failure; every gate below compares H100 with H100.
+
+## Toolchain: Triton 3.7.1 vs 3.8.0
+
+The kernels were developed under torch 2.13.0 + Triton 3.7.1. The end-to-end runs use the image, with torch 2.14.1 + Triton 3.8.0. Triton 3.8 is known to change the code generation of some floating-point chains elsewhere in INK-56, so this was checked on B200 with torch 2.14.0 + Triton 3.8.0:
+- all MoE/dense/router/merge tests pass (98 passed);
+- the M2 fingerprints are identical to the 3.7.1 reference for every tensor (router, routes, MoE rows, merge, `d_x`, `d_w13`, `d_w2`, router gradients);
+- forward, dX and dW hashes of every strict dense layer shape are identical between the two versions;
+- both compile gates (sm_100, sm_90a) pass.
+
+No inline-PTX hardening was needed. The activation's elementwise chain has no multiply-add pair that could be contracted. The B200 references in `reference/` came from the image run (`b200-image-*`) where present.
 
 ## Stages
 
@@ -59,20 +70,32 @@ Run all four stages on one GPU, in order, in any free single-GPU slot. They do n
 ## Rules
 
 - **Detached worktree, no edits.** `git status --porcelain --untracked-files=no` must be empty (the stages check it). Change no file, test, bound or script.
-- **Install nothing on the H100.** No `pip install`. Use an existing environment `<E>` with the **B200 versions: Python 3.12, torch 2.13.0+cu130, Triton 3.7.1**, and pytest. M0 stops (rc 94) if torch is not 2.13.x or Triton is not 3.7.1; report that and run nothing else.
-- **`_C` (optional, only for the scalar baseline and one comparison test).** Build it in place, on the H100 node, in M0 (`BUILD_C=1`). `setup.py` builds for the visible GPU's architecture. A `ninja` already on `PATH` makes it about 1 minute instead of about 15. Never `pip install -e`.
+- **Run inside the Miles image, unchanged.** It ships **torch 2.14.1+cu130 and Triton 3.8.0**, the toolchain of the end-to-end runs.
+  - Use `<WORK>/images/miles-inkling2-mini.sqsh`. It is the image of the miles handoff `handoff/h100-miles-inkling2-20261126`, H0 digest `amd64 sha256:0a106222fae2ac646cbd8ca69b2d883dcd1da866b29d0b322e1bcbbbd8f789fa`. Reuse the imported file; don't import it again.
+  - No `pip install`, inside or outside the image. The repo is used through `PYTHONPATH` only.
+  - M0 stops (rc 94) if the versions differ. Report that and run nothing else.
+- **`_C` is optional.** It is needed only for the scalar baseline and one comparison test, and is off by default. If wanted, M0 builds it in place in `<REPO>` (`BUILD_C=1`) for the visible GPU's architecture; never `pip install -e`. Without it, M1 skips that one test and M3 has no scalar rows.
 - **Failures as they are.** A failed or interrupted attempt is copied unchanged to `not-green-attempts/moe-<stage>-<TAG>/`. Rerun only with a new `TAG`; the scripts refuse an existing run directory (rc 92). Never change code to make a gate pass.
 - **Push only the results branch.** No PR, no comment. `git commit -s`, no AI attribution lines.
 
 ## Setup
 
-Placeholders: `<REPO>` is a clone of the fork, `<W>` a detached worktree, `<WORK>` a scratch directory for runs and inputs, and `<E>` the environment.
+Placeholders:
+- `<REPO>`: a clean checkout of this handoff branch head (the code is in it);
+- `<WORK>`: working directory with `images/`, `inputs/`, `runs/` and `jobs/`, about 2 GB free;
+- `<PART>`, `<ACCOUNT>`: your Slurm partition and account. Job names stay `exp`.
+
+Every stage is one job on one GPU inside the image: `scripts/run_1gpu.sbatch <stage>`.
+- The container mounts only `<WORK>` and `<REPO>`.
+- HOME and the Triton cache live in the run directory, so every run compiles fresh for SM90.
+- Git's `safe.directory` comes in through environment variables, so the code-id check works on the mounted repo.
+- The launcher asks for `--gres=gpu:1 --cpus-per-task=8 --mem=64G`. If your cluster names GPUs differently, change only the resource lines and report it.
 
 ```bash
-cd <REPO> && git fetch <fork-url> <handoff-branch>
-git worktree add --detach <W> FETCH_HEAD          # any commit whose files match reference/code-ids.txt
-export W=<W> WORK=<WORK> PY=<E>/bin/python CUDA_VISIBLE_DEVICES=<one H100 index>
-H=$W/h100-handoff/ink56-moe-kernels/scripts
+SB="sbatch -p <PART> -A <ACCOUNT> --output=<WORK>/jobs/exp-%j.out"
+mkdir -p <WORK>/jobs
+X="--export=ALL,WORK=<WORK>,REPO=<REPO>,TAG=r1"
+R=<REPO>/h100-handoff/ink56-moe-kernels/scripts/run_1gpu.sbatch
 ```
 
 ### P: the pinned SGLang kernel file (login node with internet)
@@ -89,12 +112,12 @@ sha256sum <WORK>/inputs/sglang_inkling_moe.py   # e958f503548dc57d48cbdcae0cdf02
 ## M0: environment, code, compile probe
 
 ```bash
-TAG=r1 BUILD_C=1 bash $H/m0_env.sh            # BUILD_C=0 skips the _C build
+$SB $X --time=00:30:00 $R m0_env            # add ,BUILD_C=1 to X to build _C
 ```
 
 Outputs go to `<WORK>/runs/moe-M0-<TAG>/`: `env.txt`, `code_check.txt`, `version_check.txt`, `build_c.log`, `c_extension.txt`, `compile_probe.jsonl` and `stage.log`.
 
-**Gate:** `CODE_OK`, `VERSIONS_AS_B200`, and the last line of `compile_probe.jsonl` has `"gate": true` and `"arch": "sm_90"`. The gate requires every kernel config the library launches on SM90 to:
+**Gate:** `CODE_OK`, `VERSIONS_AS_IMAGE`, and the last line of `compile_probe.jsonl` has `"gate": true` and `"arch": "sm_90"`. The gate requires every kernel config the library launches on SM90 to:
 
 - compile (ptxas rc 0);
 - fit shared memory;
@@ -123,7 +146,7 @@ If `build_c rc` is not 0, keep `build_c.log` and continue. M1 then skips one tes
 ## M1: tests
 
 ```bash
-TAG=r1 bash $H/m1_tests.sh
+$SB $X --time=00:30:00 $R m1_tests
 ```
 
 **Gate:** `tests.txt` has **0 failed**.
@@ -155,7 +178,7 @@ A failure in any of them is a real finding: keep the log.
 ## M2: determinism fingerprints and tile probe
 
 ```bash
-TAG=r1 bash $H/m2_determinism.sh
+$SB $X --time=00:20:00 $R m2_determinism
 ```
 
 `determinism_hashes.py` builds fixed inputs from a CPU generator, so the bytes are the same everywhere. It records the sha256 of:
@@ -178,7 +201,7 @@ Informational, not gates:
 ## M3: timings (idle GPU)
 
 ```bash
-TAG=r1 SGL=<WORK>/inputs/sglang_inkling_moe.py bash $H/m3_bench.sh
+$SB --export=ALL,WORK=<WORK>,REPO=<REPO>,TAG=r1,SGL=<WORK>/inputs/sglang_inkling_moe.py --time=01:00:00 $R m3_bench
 ```
 
 - rc 96 means the GPU was not idle (`gpu_idle.txt`). That is not a result: rerun with a new `TAG`.

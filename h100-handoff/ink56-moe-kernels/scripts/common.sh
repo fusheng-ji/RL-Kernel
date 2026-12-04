@@ -24,7 +24,7 @@ export TRITON_CACHE_DIR="$OUT/.triton-cache"
 export TMPDIR="${TMPDIR_RUN:-$OUT/.tmp}"
 mkdir -p "$TMPDIR"
 
-# Expected code: blob / tree ids at 796876ffd (the kernels, their wrapper, the
+# Expected code: blob / tree ids at fdaac3df7 (the kernels, their wrapper, the
 # modules they import, the tests and the benchmark).
 check_code() {
   local bad=0
@@ -41,7 +41,10 @@ check_code() {
 # longest first; also the symlink-resolved forms). Run by finish().
 sanitize() {
   rm -rf "$OUT/.triton-cache" "$OUT/.tmp"
-  SAN_OUT="$OUT" SAN_W="$W" SAN_WORK="$WORK" SAN_E="$(dirname "$(dirname "$PY")")" \
+  local env_root
+  env_root="$(dirname "$(dirname "$PY")")"
+  case "$env_root" in /|/usr|/usr/local|.|"") env_root="" ;; esac  # system python: nothing to hide
+  SAN_OUT="$OUT" SAN_W="$W" SAN_WORK="$WORK" SAN_E="$env_root" \
   SAN_USER="$(id -un)" SAN_HOST="$(hostname)" SAN_HOSTS="$(hostname -s)" "$PY" - <<'PY'
 import os
 from pathlib import Path
@@ -49,6 +52,8 @@ env = os.environ
 pairs = []
 for key, label in (("SAN_OUT", "<WORK>/runs/" + Path(env["SAN_OUT"]).name), ("SAN_W", "<W>"),
                    ("SAN_WORK", "<WORK>"), ("SAN_E", "<E>"), ("HOME", "<HOME>")):
+    if not env[key]:
+        continue
     for value in {env[key], os.path.realpath(env[key])}:
         pairs.append((value, label))
 pairs.sort(key=lambda p: -len(p[0]))
@@ -73,10 +78,16 @@ PY
 # The GPU used must be idle for the timing stage: one visible GPU (a single
 # index in CUDA_VISIBLE_DEVICES), under 1 GiB used and no compute process on it.
 gpu_idle() {
-  local sel="${CUDA_VISIBLE_DEVICES:-}" used procs n
+  local sel used procs n smi
   n=$("$PY" -c "import torch; print(torch.cuda.device_count())")
-  if ! [[ "$sel" =~ ^[0-9]+$ ]] || [ "$n" != 1 ]; then
-    echo "need CUDA_VISIBLE_DEVICES=<one index>; got '$sel', torch sees $n" | tee "$OUT/gpu_idle.txt"; return 1
+  smi=$(nvidia-smi --query-gpu=index --format=csv,noheader | wc -l)
+  if [ "$n" != 1 ]; then
+    echo "need exactly one visible GPU; torch sees $n" | tee "$OUT/gpu_idle.txt"; return 1
+  fi
+  # inside a container nvidia-smi may list only the allocated GPU (index 0)
+  if [ "$smi" = 1 ]; then sel=0; else sel="${CUDA_VISIBLE_DEVICES:-}"; fi
+  if ! [[ "$sel" =~ ^[0-9]+$ ]]; then
+    echo "cannot tell which GPU is ours (CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}')" | tee "$OUT/gpu_idle.txt"; return 1
   fi
   used=$(nvidia-smi -i "$sel" --query-gpu=memory.used --format=csv,noheader,nounits)
   procs=$(nvidia-smi -i "$sel" --query-compute-apps=pid --format=csv,noheader | grep -c .)

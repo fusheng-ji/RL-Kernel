@@ -11,12 +11,14 @@ source "$(dirname "$0")/common.sh"
 cat "$OUT/env.txt"
 check_code | tee "$OUT/code_check.txt"
 grep -q CODE_OK "$OUT/code_check.txt" || { echo "STOP: code does not match"; finish stopped; exit 93; }
+EXPECT_TORCH="${EXPECT_TORCH:-2.14.1+cu130}" EXPECT_TRITON="${EXPECT_TRITON:-3.8.0}" \
 "$PY" - <<'PY' | tee "$OUT/version_check.txt"
-import torch, triton
-ok = torch.__version__.startswith("2.13.") and triton.__version__ == "3.7.1"
-print("VERSIONS_AS_B200" if ok else f"VERSION_MISMATCH torch {torch.__version__} triton {triton.__version__} (B200: 2.13.0+cu130 / 3.7.1)")
+import os, torch, triton
+want_torch, want_triton = os.environ["EXPECT_TORCH"], os.environ["EXPECT_TRITON"]
+ok = torch.__version__ == want_torch and triton.__version__ == want_triton
+print("VERSIONS_AS_IMAGE" if ok else f"VERSION_MISMATCH torch {torch.__version__} triton {triton.__version__} (image: {want_torch} / {want_triton})")
 PY
-grep -q VERSIONS_AS_B200 "$OUT/version_check.txt" || { echo "STOP: report the versions, run nothing else"; finish stopped; exit 94; }
+grep -q VERSIONS_AS_IMAGE "$OUT/version_check.txt" || { echo "STOP: report the versions, run nothing else"; finish stopped; exit 94; }
 if [ "${BUILD_C:-0}" = 1 ]; then
   # In place, on this H100 node: setup.py builds for the visible GPU's arch.
   ( time "$PY" setup.py build_ext --inplace ) > "$OUT/build_c.log" 2>&1; echo "build_c rc=$?" | tee -a "$OUT/build_c.log"
