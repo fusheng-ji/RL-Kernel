@@ -467,3 +467,16 @@ def test_arith_v2_sees_in_place_weight_updates(model, monkeypatch, arith):
         _, (restored,) = _full(model, [doc])
     assert not torch.equal(_bits(updated), _bits(before))
     assert torch.equal(_bits(restored), _bits(before))
+
+
+def test_default_arith_is_v2(model, monkeypatch):
+    """With no RL_KERNEL_INKLING2_ARITH the contract default (v2) applies."""
+    from rl_engine.models.inkling2.strict.arith import arith_version
+
+    monkeypatch.delenv("RL_KERNEL_INKLING2_ARITH", raising=False)
+    assert arith_version() == "v2"
+    doc = _doc(71, 20)
+    with torch.no_grad():
+        out = model.forward_full(doc, torch.arange(20, device="cuda"), targets=_targets(doc))
+    assert out.evidence["arith"] == "v2"
+    assert out.evidence["records"][0]["kernel"].startswith("arith=v2;")
