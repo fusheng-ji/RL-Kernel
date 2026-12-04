@@ -127,6 +127,46 @@ def main() -> int:
                     **common,
                 )
             )
+    # narrow dense layers (sink N=24, controller N=64, FP32 N=128): BLOCK_N and
+    # stages chosen from N
+    for n_out, out_t in (
+        (24, bf16),
+        (64, bf16),
+        (128, bf16),
+        (128, torch.float32),
+        (200058, torch.float32),
+    ):
+        bn = k._block_n(n_out, out_t == torch.float32)
+        w_n = torch.empty(1, min(n_out, 256), 2304, device=DEV, dtype=bf16)
+        # odd row stride: the unaligned-store epilogue is the largest
+        y_n = torch.empty(256, min(n_out, 256) + 1, device=DEV, dtype=out_t)[:, :-1]
+        stages = k._gemm_stages(bn, SM100, out_t == torch.float32)
+        rows.append(
+            compile_one(
+                f"dense nk N={n_out} {str(out_t)[6:]} bn={bn} stages={stages}",
+                k._grouped_gemm_kernel,
+                (
+                    *[TensorDescriptor.from_tensor(x, [k.BLOCK_M, k.BLOCK_K])] * 3,
+                    y_n,
+                    TensorDescriptor.from_tensor(w_n, [1, bn, k.BLOCK_K]),
+                    y_n,
+                    y_n,
+                    0,
+                    256,
+                    n_out + 7,
+                    2304,
+                    y_n.stride(0),
+                ),
+                gate=True,
+                DENSE=True,
+                HAS_ROW_IDX=False,
+                B_NK=True,
+                SPLIT_A=False,
+                WARP_SPEC=SM100,
+                BLOCK_N=bn,
+                **{**common, "num_stages": stages},
+            )
+        )
     # router: forward (dense nk, FP32 out) and dX (dense kn, FP32 hi/mid/lo split)
     gate_w = torch.empty(1, 128, 2304, device=DEV, dtype=bf16)
     logits = torch.empty(256, 128, device=DEV, dtype=torch.float32)
@@ -153,7 +193,7 @@ def main() -> int:
             SPLIT_A=False,
             WARP_SPEC=SM100,
             BLOCK_N=k.SPLIT_BLOCK_N,
-            **common,
+            **{**common, "num_stages": k._gemm_stages(k.SPLIT_BLOCK_N, SM100, True)},
         )
     )
     rows.append(

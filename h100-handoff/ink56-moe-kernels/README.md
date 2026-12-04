@@ -23,13 +23,16 @@ The kernels must be **row independent**: a token's output on an expert depends o
 
 On B200 (SM100) all of this holds. This round proves it on H100 (SM90). It also measures speed against `torch._grouped_mm`, SGLang's `grouped_gemm_triton` and the scalar `_C` path.
 
-Code: commit `87f51de3a`, made of:
+Code: commit `796876ffd`, made of:
 - the kernels (`2ae43a53b`);
 - the SM90 fixes (`875fff8f4`);
 - the faster router backward and the CUDA-context fix (`391338306`);
 - the dense GEMM backend (`0bcb26dc0`);
 - a per-thread context bind (`d6038218e`);
-- the benchmark (`87f51de3a`). `reference/code-ids.txt` lists the blob and tree ids of every file these stages use. Every stage checks them first, so the round can run from any branch that contains those files unchanged.
+- the benchmark (`87f51de3a`);
+- narrow-output tiles, deeper pipelines and leaner launches (`796876ffd`).
+
+The tile width is chosen from the weight's output width N and the dtype (the next power of two ≥ N, from 32 up). The pipeline depth is chosen from the tile width, the dtype and the architecture. Neither ever depends on the row count. `reference/code-ids.txt` lists the blob and tree ids of every file these stages use. Every stage checks them first, so the round can run from any branch that contains those files unchanged.
 
 ## SM90 differences (checked on B200 by cross-compiling for sm_90a; never run on an H100)
 
@@ -106,6 +109,10 @@ Expected values, from cross-compiling on B200:
 | router / LM-head dX, hi/mid/lo pieces (3 TMA loads, 2 stages) | 163872 | 104 | 0 |
 | wgrad (experts and hi/mid/lo row blocks), 8 warps | 98336 | 162 | 0 |
 | split3 / row-block split | 0 | 32 | 0 |
+| dense N=24 (sink), BN=32, 8 stages; odd output stride | 172096 | 96 | 0 |
+| dense N=64 (controller), BN=64, 8 stages | 213056 | 128 | 0 |
+| dense N=128 BF16 / FP32 (router), BN=128, 4 stages | 163872 / 196640 | 192 / 168 | 0 |
+| dense N=200058 FP32 (LM head), BN=128, 4 stages | 196640 | 168 | 0 |
 | router dW chunk sum | 0 | 32 | 0 |
 | activation forward / backward | 0 | 48 | 0 |
 
@@ -194,16 +201,17 @@ M3 also times the dense backend (`benchmark_inkling2_fast_linear.py`) against de
 - forward, and forward plus dX plus dW, as direct calls;
 - `*_gpu_ms` is the same work replayed from a CUDA graph, so it is GPU time only.
 
-`dense_*_table.md` puts H100 next to the idle-B200 reference (`reference/b200-dense-*.jsonl`, job of `87f51de3a`). B200 GPU-only ms, fast / det / cuBLAS:
+`dense_*_table.md` puts H100 next to the idle-B200 reference (`reference/b200-dense-*.jsonl`, measured on an idle B200 at `796876ffd`). B200 GPU-only ms, fast / det / cuBLAS:
 
 | layer, T | forward | forward + dX + dW |
 | --- | --- | --- |
-| wq or wo, 16384 | 0.15 / 1.40 / 0.137 | 0.525 / 7.13 / 0.428 |
-| router, 16384 | 0.020 / 0.078 / 0.015 | 0.199 / 0.766 / 0.322 (cuBLAS = HiMidLoLinear hi_mid) |
-| LM head, 1024 | 1.04 / 5.45 / 3.03 | 10.2 / 36.2 / 22.0 |
+| wq or wo, 16384 | 0.15 / 1.41 / 0.140 | 0.533 / 7.12 / 0.436 |
+| sink (N=24), 16384 | 0.014 / 0.046 / 0.012 | 0.074 / 0.731 / 0.052 |
+| router, 16384 | 0.019 / 0.078 / 0.015 | 0.199 / 0.766 / 0.322 (cuBLAS = HiMidLoLinear hi_mid) |
+| LM head, 1024 | 1.04 / 5.45 / 3.03 | 10.2 / 33.6 / 22.0 |
 | wq, decode T=1 | 0.019 / 0.030 / 0.009 | - |
 
-Wall time adds about 50 µs of launch overhead per fast call on B200 (`torch.mm` about 12 µs).
+Wall time adds about 45 µs of launch overhead per fast call on B200; `torch.mm` adds about 12 µs. The overhead is Triton's launcher, and it disappears under CUDA graphs.
 
 `bench_table.md` puts the H100 numbers next to `reference/b200-bench.json`, measured on an idle B200 with the kernels of `2ae43a53b`. Since then `875fff8f4` changed the router forward tile and the SM90 path, and `391338306` made the router backward faster, so the router rows of that reference are slower than the current code. Selected B200 values (ms):
 
