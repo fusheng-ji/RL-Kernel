@@ -110,23 +110,38 @@ exits with **rc 96** if a check fails:
 
 rc 96 is not a result: wait for an idle GPU and rerun with a new `TAG`. The check writes `gpu_check.txt`.
 
-### One GPU, or several stages in a 1×4 / 2×4 step
+### Two ways to run a stage
 
-- **One-GPU allocation:** run the commands below as they are.
-- **A step with several GPUs** (pyxis sets `NVIDIA_VISIBLE_DEVICES=all`, so the container sees every GPU): pin each
-  stage with `PIN_GPU=<k>`, where `<k>` is the GPU's index in `nvidia-smi`. `run_stage.sh` turns it into
-  `CUDA_VISIBLE_DEVICES` inside the container. Do not set `CUDA_VISIBLE_DEVICES` yourself: srun resets it for each
-  step.
-  - Different stages may run **in parallel on different GPUs**, e.g. P1 on GPU 0, P2 v1 on GPU 1 and P2 v2 on GPU 2.
-  - **Never two stages on one GPU**: P2 needs about 51 GiB, and the idle check rejects a GPU that is already in use.
-  - Do not use `--overlap`, and do not share the GPUs with other work.
-  - From inside a step that already runs in the Miles image, call `run_stage.sh` directly with `PY=python3`:
-    ```bash
-    PY=python3 PIN_GPU=1 ARITH=v2 TAG=r1 bash $THIS/scripts/run_stage.sh P2
-    ```
-  - From the batch shell, call `in_image.sh` with `PIN_GPU=<k>`. Put the step's resource share in
-    `SRUN_ARGS` if a parallel step needs one. Each stage writes its own run directory, so parallel stages do not
-    collide.
+**A. Inside a Miles-image step that already holds the GPUs** (for example one 1×4 step shared with other
+handoffs). Use `scripts/in_step.sh <gpu> <stage>`, with `<gpu>` the GPU's index as `nvidia-smi` numbers it. It
+starts no srun: it pins the GPU (`CUDA_DEVICE_ORDER=PCI_BUS_ID`, `CUDA_VISIBLE_DEVICES=<gpu>`) and runs
+`run_stage.sh` with `PY=python3` in the current container. `W`, `WORK`, `THIS` and `TAG` must be set inside the
+container, and `<W>` / `<WORK>` must be visible there.
+
+- Different stages may run **in parallel on different GPUs**.
+- **Never run two stages on one GPU**: P2 needs about 51 GiB, and the idle check rejects a GPU that is in use.
+- Do not use `--overlap`, and do not share the GPUs with other work.
+
+For example, on GPUs 1–3 of a 1×4 step:
+
+```bash
+export W=<W> WORK=<WORK> THIS=<W>/h100-handoff/ink56-strict-model TAG=r1
+bash $THIS/scripts/in_step.sh 1 P0
+bash $THIS/scripts/in_step.sh 1 P1 &
+ARITH=v1 bash $THIS/scripts/in_step.sh 2 P2 &
+ARITH=v2 bash $THIS/scripts/in_step.sh 3 P2 &
+wait
+ARITH=v1 P2OUT=$WORK/runs/P2-v1-r1 bash $THIS/scripts/in_step.sh 1 P3
+ARITH=v2 P2OUT=$WORK/runs/P2-v2-r1 bash $THIS/scripts/in_step.sh 1 P3
+```
+
+**B. From a batch shell, one srun step per stage.** Use `scripts/in_image.sh <stage>`, as in the stage
+sections below. In a one-GPU allocation, run them as written. In a larger allocation, pin with `PIN_GPU=<k>`; do
+not set `CUDA_VISIBLE_DEVICES` yourself, because srun resets it for each step. Put a parallel step's resource
+share in `SRUN_ARGS` if it needs one. B cannot start inside a step that already holds every GPU: use A there.
+
+Each stage writes its own run directory, so parallel stages do not collide. In A, replace
+`bash $THIS/scripts/in_image.sh <STAGE>` in the stage sections with `bash $THIS/scripts/in_step.sh <gpu> <STAGE>`.
 
 `scripts/in_image.sh` runs `srun --container-image=$IMAGE`, mounting `<W>` and `<WORK>` at the same paths, and
 calls `scripts/run_stage.sh` with `PY=python3`. `run_stage.sh` sets `PYTHONPATH=$W`, `OMP_NUM_THREADS=1` and
