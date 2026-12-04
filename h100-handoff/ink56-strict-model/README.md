@@ -103,7 +103,30 @@ cd <W> && git log -2 --format='%H %s'
 export W=<W> WORK=<WORK> THIS=<W>/h100-handoff/ink56-strict-model IMAGE=<IMAGE>
 ```
 
-Run each command below inside a one-GPU allocation, with nothing else on that GPU.
+Every GPU stage runs on **exactly one pinned, idle GPU**. `run_stage.sh` checks this before P0, P1 and P2 and
+exits with **rc 96** if a check fails:
+- torch must see exactly one GPU (after `PIN_GPU`, see below);
+- that physical GPU, found by its PCI bus id and checked with `nvidia-smi -i`, must hold less than 1 GiB.
+
+rc 96 is not a result: wait for an idle GPU and rerun with a new `TAG`. The check writes `gpu_check.txt`.
+
+### One GPU, or several stages in a 1×4 / 2×4 step
+
+- **One-GPU allocation:** run the commands below as they are.
+- **A step with several GPUs** (pyxis sets `NVIDIA_VISIBLE_DEVICES=all`, so the container sees every GPU): pin each
+  stage with `PIN_GPU=<k>`, where `<k>` is the GPU's index in `nvidia-smi`. `run_stage.sh` turns it into
+  `CUDA_VISIBLE_DEVICES` inside the container. Do not set `CUDA_VISIBLE_DEVICES` yourself: srun resets it for each
+  step.
+  - Different stages may run **in parallel on different GPUs**, e.g. P1 on GPU 0, P2 v1 on GPU 1 and P2 v2 on GPU 2.
+  - **Never two stages on one GPU**: P2 needs about 51 GiB, and the idle check rejects a GPU that is already in use.
+  - Do not use `--overlap`, and do not share the GPUs with other work.
+  - From inside a step that already runs in the Miles image, call `run_stage.sh` directly with `PY=python3`:
+    ```bash
+    PY=python3 PIN_GPU=1 ARITH=v2 TAG=r1 bash $THIS/scripts/run_stage.sh P2
+    ```
+  - From the batch shell, call `in_image.sh` with `PIN_GPU=<k>`. Put the step's resource share in
+    `SRUN_ARGS` if a parallel step needs one. Each stage writes its own run directory, so parallel stages do not
+    collide.
 
 `scripts/in_image.sh` runs `srun --container-image=$IMAGE`, mounting `<W>` and `<WORK>` at the same paths, and
 calls `scripts/run_stage.sh` with `PY=python3`. `run_stage.sh` sets `PYTHONPATH=$W`, `OMP_NUM_THREADS=1` and
@@ -215,9 +238,9 @@ Any value is acceptable.
 Results branch `handoff/h100-ink56-strict-results-20261204`, directory `results/<stage>/`, redacted. Copy binary
 files byte-for-byte and check that they still load.
 
-- `results/P0/`: `stage.log`, `gpu.txt`, `env.txt`, `checkpoint.diff` (empty if identical).
-- `results/P1/`: `stage.log`, `pytest-v1.log`, `pytest-v2.log`, `determinism.log`.
-- `results/P2-v1/` and `results/P2-v2/`: `stage.log`, `run.log`, `report.json`, `gate.txt`, `gpu_before.txt`,
+- `results/P0/`: `stage.log`, `gpu_check.txt`, `gpu.txt`, `env.txt`, `checkpoint.diff` (empty if identical).
+- `results/P1/`: `stage.log`, `gpu_check.txt`, `pytest-v1.log`, `pytest-v2.log`, `determinism.log`.
+- `results/P2-v1/` and `results/P2-v2/`: `stage.log`, `gpu_check.txt`, `run.log`, `report.json`, `gate.txt`, `gpu_before.txt`,
   `export.json`, `trace.json`. Do not send `triton-cache/` or `tmp/`.
 - `results/P3-v1/` and `results/P3-v2/`: `stage.log`, `h100_vs_b200.json`.
 - `not-green-attempts/<stage>-<TAG>/`: any failed run, unchanged apart from redaction.

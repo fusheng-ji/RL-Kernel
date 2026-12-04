@@ -6,9 +6,14 @@
 #   PY    the Python of the existing environment (no installs)
 #   TAG   run tag; a rerun always gets a new TAG
 #   ARITH v1 or v2 (P2 and P3 only): RL_KERNEL_INKLING2_ARITH for the run
+#   PIN_GPU  optional: the nvidia-smi index of the GPU to use; it becomes CUDA_VISIBLE_DEVICES here, inside
+#            the container (srun resets CUDA_VISIBLE_DEVICES for a step, so pin with PIN_GPU, not with it).
 # Usage: run_stage.sh P0|P1|P2|P3
+# P0-P2 first check the GPU (exit 96, not a result, if it fails): exactly one GPU visible to torch,
+# and the pinned physical GPU (nvidia-smi -i, matched by PCI bus id) holds less than 1 GiB.
 set -u
 STAGE=$1
+if [ -n "${PIN_GPU:-}" ]; then export CUDA_VISIBLE_DEVICES=$PIN_GPU; fi
 : "${W:?}" "${WORK:?}" "${THIS:?}" "${PY:?}" "${TAG:?}"
 # Gate runs use the contract's backends: no per-operator override.
 unset RL_KERNEL_INKLING2_GEMM_BACKEND RL_KERNEL_INKLING2_ATTENTION_BACKEND
@@ -22,7 +27,7 @@ P2|P3)
 esac
 if [ -e "$OUT" ]; then echo "refusing to overwrite $OUT: use a new TAG"; exit 2; fi
 mkdir -p "$OUT"
-export PYTHONPATH=$W OMP_NUM_THREADS=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+export PYTHONPATH=$W OMP_NUM_THREADS=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 CUDA_DEVICE_ORDER=PCI_BUS_ID
 export TRITON_CACHE_DIR=$OUT/triton-cache TMPDIR=$OUT/tmp
 mkdir -p "$TMPDIR"
 CKPT=$WORK/models/Inkling-2-Mini-bf16
@@ -31,9 +36,34 @@ exec > >(tee "$OUT/stage.log") 2>&1
 date -u
 echo "stage=$STAGE tag=$TAG tree=$(git -C "$W" rev-parse HEAD)"
 git -C "$W" status --porcelain --untracked-files=no | head
+GPU=""
+gpu_check() {
+  # torch sees one GPU; find its physical index for nvidia-smi through the PCI bus id
+  # (printed only as MATCH / MISMATCH, never written to the outputs).
+  local info count bus phys used
+  info=$("$PY" -c "import torch
+n = torch.cuda.device_count()
+p = torch.cuda.get_device_properties(0) if n else None
+print(n, '%08X:%02X:%02X.0' % (p.pci_domain_id, p.pci_bus_id, p.pci_device_id) if p else '-')") || { echo "GPU_CHECK_FAILED: torch cannot query CUDA"; exit 96; }
+  count=${info%% *}; bus=${info#* }
+  if [ "$count" != 1 ]; then
+    echo "GPU_CHECK_FAILED: torch sees $count GPUs; pin one with PIN_GPU=<k>"; exit 96
+  fi
+  phys=$(nvidia-smi --query-gpu=index,pci.bus_id --format=csv,noheader | awk -F', ' -v b="$bus" 'toupper($2)==b {print $1}')
+  if [ -z "$phys" ]; then echo "GPU_CHECK_FAILED: pinned GPU not found by nvidia-smi (PCI MISMATCH)"; exit 96; fi
+  used=$(nvidia-smi -i "$phys" --query-gpu=memory.used --format=csv,noheader,nounits)
+  nvidia-smi -i "$phys" --query-gpu=index,name,memory.used,memory.total --format=csv > "$OUT/gpu_check.txt"
+  echo "visible=${CUDA_VISIBLE_DEVICES:-unset} nvidia_smi_index=$phys pci=MATCH used_mib=$used" >> "$OUT/gpu_check.txt"
+  cat "$OUT/gpu_check.txt"
+  if [ "$used" -gt 1024 ]; then
+    echo "GPU_CHECK_FAILED: GPU $phys already holds ${used} MiB; it must be idle"; exit 96
+  fi
+  GPU=$phys
+}
+case $STAGE in P0|P1|P2) gpu_check;; esac
 case $STAGE in
 P0)
-  nvidia-smi --query-gpu=name,driver_version,memory.total,memory.used,compute_cap --format=csv > "$OUT/gpu.txt"
+  nvidia-smi -i "$GPU" --query-gpu=name,driver_version,memory.total,memory.used,compute_cap --format=csv > "$OUT/gpu.txt"
   "$PY" -c "import sys,torch,triton,safetensors;print(sys.version.split()[0],torch.__version__,torch.version.cuda,triton.__version__,safetensors.__version__,torch.cuda.get_device_name(),torch.cuda.get_device_capability())" > "$OUT/env.txt"
   cat "$OUT/gpu.txt" "$OUT/env.txt"
   (cd "$CKPT" && find . -type f -not -path './.cache/*' -print0 | sort -z | xargs -0 sha256sum) > "$OUT/checkpoint-bf16.sha256"
@@ -55,7 +85,7 @@ P1)
   if [ $? -eq 0 ]; then echo "V2_BACKWARD_DETERMINISTIC"; else echo "V2_BACKWARD_NOT_DETERMINISTIC (information, not a gate)"; grep -E "not deterministic for" "$OUT/determinism.log" | head -3; fi
   ;;
 P2)
-  nvidia-smi --query-gpu=memory.used,memory.total --format=csv > "$OUT/gpu_before.txt"; cat "$OUT/gpu_before.txt"
+  nvidia-smi -i "$GPU" --query-gpu=memory.used,memory.total --format=csv > "$OUT/gpu_before.txt"; cat "$OUT/gpu_before.txt"
   timeout 14400 "$PY" "$THIS/scripts/p2_check.py" "$W" "$CKPT" "$THIS/reference/b200-native-samples.json" "$OUT" > "$OUT/run.log" 2>&1
   echo "p2 rc=$?"; tail -3 "$OUT/run.log"
   "$PY" "$THIS/scripts/p2_gate.py" "$OUT/report.json" "$ARITH" | tee "$OUT/gate.txt"
