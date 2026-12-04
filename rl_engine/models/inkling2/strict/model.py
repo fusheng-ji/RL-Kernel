@@ -16,12 +16,29 @@ Semantics follow Miles' TorchTitan model (``Inkling2Model`` /
 the prelude state with the previous pass's last core block and final partial
 as the message bank; Block Attention Residual mixing without query
 pre-scaling; rank-64 message controllers; per-token sink and output gate.
+
+``mutation`` (diagnostics only, INK-43..53 ablations): every operator call goes
+through ``ctx.call(site, visit, fn, *args, **kwargs)``. With ``mutation=None``
+that is exactly ``fn(*args, **kwargs)``; otherwise ``mutation(site, visit, fn,
+*args, **kwargs)`` runs instead and may change arguments, the function or the
+result. ``visit`` is the logical visit (``None`` for the output mix and the LM
+head). An optional ``mutation.pass_order`` (distinct pass indices) executes the
+core passes in another order or count. A mutated forward records every visit
+with ``fallback="diagnostic_mutation"`` and ``evidence["mutated"] = True``, so
+it can never pass as ``fallback_free`` strict evidence.
+Sites: ``visit`` (one whole ``_layer``), ``attn_res.input.{i}``,
+``attn_res.mlp``, ``attn_res.message.{attn,k,v,mlp}``, ``attn_res.output``,
+``message_controller.{attn,k,v,mlp}``, ``linear.{wq,wk,wv,wr,gate,sink,
+k_sconv_proj,v_sconv_proj,wo}``, ``conv_history.{k,v,attn,mlp}``,
+``short_conv.{k,v,attn,mlp}``, ``l2_clip.{q,k,r}``, ``rmsnorm.v``,
+``relative_logits``, ``attention``, ``sink_gate``, ``route``, ``moe``,
+``block_residual``, ``lm_head``.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 import torch
 
@@ -51,6 +68,7 @@ from .weights import LayerWeights, StrictInkling2Weights
 
 BACKEND_ID = "rl_engine.inkling2.strict"
 _V_NORM_EPS = 1e-6
+MUTATION_FALLBACK = "diagnostic_mutation"
 _LOGIT_ROWS = 1024
 
 
@@ -66,7 +84,7 @@ class StrictForwardOutput:
 
 
 class _ForwardContext:
-    def __init__(self, layout, cache, trace, capture, recorder, evidence) -> None:
+    def __init__(self, layout, cache, trace, capture, recorder, evidence, mutation=None) -> None:
         self.layout: StrictLayout = layout
         self.cache: StrictCache | None = cache
         self.evidence: VisitEvidence = evidence
@@ -75,6 +93,13 @@ class _ForwardContext:
         self.recorder = recorder
         self.routes: list[torch.Tensor] = []
         self.captures: dict[int, torch.Tensor] = {}
+        self.mutation = mutation
+
+    def call(self, site: str, visit: int | None, fn: Callable[..., Any], *args, **kwargs):
+        """Run ``fn`` at a named site; a mutation may replace the call (diagnostics only)."""
+        if self.mutation is None:
+            return fn(*args, **kwargs)
+        return self.mutation(site, visit, fn, *args, **kwargs)
 
 
 class StrictInkling2Model:
@@ -107,12 +132,16 @@ class StrictInkling2Model:
     def _conv(self, ctx: _ForwardContext, visit: Visit, stream: str, x, kernel, **dyn):
         layout, cache = ctx.layout, ctx.cache
         state = None if cache is None else cache.conv_state(visit.logical, stream)
-        history, new_state = conv_history(x, layout, state)
+        history, new_state = ctx.call(
+            f"conv_history.{stream}", visit.logical, conv_history, x, layout, state
+        )
         if cache is not None:
             cache.set_conv_state(
                 visit.logical, stream, new_state.view(layout.num_segments, layout.taps, -1)
             )
-        return short_conv(x, history, layout.pos, kernel, **dyn)
+        return ctx.call(
+            f"short_conv.{stream}", visit.logical, short_conv, x, history, layout.pos, kernel, **dyn
+        )
 
     def _kv(self, ctx: _ForwardContext, visit: Visit, k, v):
         layout, cache = ctx.layout, ctx.cache
@@ -129,32 +158,54 @@ class StrictInkling2Model:
     def _attention(self, ctx, visit: Visit, lw: LayerWeights, q_in, k_in, v_in):
         cfg, layout = self.config, ctx.layout
         n, H, Hkv, Dh = q_in.shape[0], cfg.n_heads, cfg.n_kv_heads, cfg.head_dim
-        q = det_linear(q_in, lw.wq)
-        k = det_linear(k_in, lw.wk)
-        v = det_linear(v_in, lw.wv)
-        r = det_linear(q_in, lw.wr)
-        gate = det_linear(q_in, lw.gate)
-        sinks = det_linear(q_in, lw.sink)
+        j = visit.logical
+
+        def linear(name, x, weight):
+            return ctx.call(f"linear.{name}", j, det_linear, x, weight)
+
+        q = linear("wq", q_in, lw.wq)
+        k = linear("wk", k_in, lw.wk)
+        v = linear("wv", v_in, lw.wv)
+        r = linear("wr", q_in, lw.wr)
+        gate = linear("gate", q_in, lw.gate)
+        sinks = linear("sink", q_in, lw.sink)
         if lw.is_local:
             k = self._conv(ctx, visit, "k", k, lw.k_sconv)
             v = self._conv(ctx, visit, "v", v, lw.v_sconv)
             tau = None
         else:
             assert lw.k_sconv_proj is not None and lw.v_sconv_proj is not None
-            k_dyn = det_linear(k_in, lw.k_sconv_proj)
-            v_dyn = det_linear(v_in, lw.v_sconv_proj)
+            k_dyn = linear("k_sconv_proj", k_in, lw.k_sconv_proj)
+            v_dyn = linear("v_sconv_proj", v_in, lw.v_sconv_proj)
             k = self._conv(ctx, visit, "k", k, lw.k_sconv, dynamic=k_dyn, heads=Hkv)
             v = self._conv(ctx, visit, "v", v, lw.v_sconv, dynamic=v_dyn, heads=Hkv)
             tau = layout.tau
-        q = l2_clip(q.view(n, H, Dh), threshold=cfg.qk_clip, scale=lw.q_scale, output_scale=tau)
-        k = l2_clip(k.view(n, Hkv, Dh), threshold=cfg.qk_clip)
-        v = rmsnorm(v.view(n, Hkv, Dh), None, _V_NORM_EPS)
-        r = l2_clip(
-            r.view(n, H, cfg.d_rel), threshold=cfg.rel_clip, scale=lw.rel_scale, output_scale=tau
+        q = ctx.call(
+            "l2_clip.q",
+            j,
+            l2_clip,
+            q.view(n, H, Dh),
+            threshold=cfg.qk_clip,
+            scale=lw.q_scale,
+            output_scale=tau,
         )
-        rel = relative_logits(r, lw.rel_proj)
+        k = ctx.call("l2_clip.k", j, l2_clip, k.view(n, Hkv, Dh), threshold=cfg.qk_clip)
+        v = ctx.call("rmsnorm.v", j, rmsnorm, v.view(n, Hkv, Dh), None, _V_NORM_EPS)
+        r = ctx.call(
+            "l2_clip.r",
+            j,
+            l2_clip,
+            r.view(n, H, cfg.d_rel),
+            threshold=cfg.rel_clip,
+            scale=lw.rel_scale,
+            output_scale=tau,
+        )
+        rel = ctx.call("relative_logits", j, relative_logits, r, lw.rel_proj)
         k_store, v_store, table, block = self._kv(ctx, visit, k, v)
-        context, lse = self.attention(
+        context, lse = ctx.call(
+            "attention",
+            j,
+            self.attention,
             q,
             k_store,
             v_store,
@@ -166,41 +217,83 @@ class StrictInkling2Model:
             window=cfg.window(lw.layer),
             scale=Dh**-0.5,
         )
-        gated = apply_attention_sink_gate(context, lse, sinks, gate)
-        out = det_linear(gated.reshape(n, -1).to(q_in.dtype), lw.wo)
+        gated = ctx.call("sink_gate", j, apply_attention_sink_gate, context, lse, sinks, gate)
+        out = linear("wo", gated.reshape(n, -1).to(q_in.dtype), lw.wo)
         return self._conv(ctx, visit, "attn", out, lw.attn_sconv)
 
     def _moe(self, ctx, visit: Visit, lw: LayerWeights, x):
         cfg = self.config
-        ids, weights = route(
-            x, lw.router, lw.router_bias, top_k=cfg.top_k, route_scale=cfg.route_scale
+        j = visit.logical
+        ids, weights = ctx.call(
+            "route",
+            j,
+            route,
+            x,
+            lw.router,
+            lw.router_bias,
+            top_k=cfg.top_k,
+            route_scale=cfg.route_scale,
         )
         ctx.routes.append(ids)
         if ctx.recorder is not None:
             ctx.recorder.route(visit.logical, ids)
-        y = self.moe(x, ids, weights, lw.w13, lw.w2, gate_cap=cfg.gate_cap, up_cap=cfg.up_cap)
+        y = ctx.call(
+            "moe",
+            j,
+            self.moe,
+            x,
+            ids,
+            weights,
+            lw.w13,
+            lw.w2,
+            gate_cap=cfg.gate_cap,
+            up_cap=cfg.up_cap,
+        )
         return self._conv(ctx, visit, "mlp", y, lw.mlp_sconv)
 
-    def _loop_message(self, bank, core_index: int, stream: str):
+    def _loop_message(self, ctx, visit: int, bank, core_index: int, stream: str):
         w = self.weights
         queries = w.loop_queries if stream in ("attn", "mlp") else w.loop_kv_queries
-        return block_attention_residual(
-            bank, None, queries[2 * core_index + int(stream in ("mlp", "v"))]
+        return ctx.call(
+            f"attn_res.message.{stream}",
+            visit,
+            block_attention_residual,
+            bank,
+            None,
+            queries[2 * core_index + int(stream in ("mlp", "v"))],
         )
 
     def _layer(self, ctx, visit: Visit, blocks, partial, messages):
         cfg = self.config
         lw = self.weights.layers[visit.physical]
         eps = cfg.norm_eps
+        j = visit.logical
         count = 1 if lw.is_local else 3
         if not blocks:
             streams = [partial] * count
         elif lw.is_local:
-            streams = [block_attention_residual(blocks, partial, lw.attn_query)]
+            streams = [
+                ctx.call(
+                    "attn_res.input.0",
+                    j,
+                    block_attention_residual,
+                    blocks,
+                    partial,
+                    lw.attn_query,
+                )
+            ]
         else:
             assert lw.attn_query is not None
             streams = [
-                block_attention_residual(blocks, partial, lw.attn_query[i]) for i in range(3)
+                ctx.call(
+                    f"attn_res.input.{i}",
+                    j,
+                    block_attention_residual,
+                    blocks,
+                    partial,
+                    lw.attn_query[i],
+                )
+                for i in range(3)
             ]
         if messages is not None:
             bank, core_index = messages
@@ -208,8 +301,14 @@ class StrictInkling2Model:
             if lw.is_local:
                 streams = streams * 3
             streams = [
-                message_controller(
-                    stream, self._loop_message(bank, core_index, name), lw.controllers[name], eps
+                ctx.call(
+                    f"message_controller.{name}",
+                    j,
+                    message_controller,
+                    stream,
+                    self._loop_message(ctx, j, bank, core_index, name),
+                    lw.controllers[name],
+                    eps,
                 )
                 for name, stream in zip(("attn", "k", "v"), streams, strict=True)
             ]
@@ -225,19 +324,46 @@ class StrictInkling2Model:
 
         boundary = lw.layer % cfg.block_size == 0
         if boundary:
-            mlp_input = block_attention_residual([*blocks, partial], attention, lw.mlp_query)
+            mlp_input = ctx.call(
+                "attn_res.mlp",
+                j,
+                block_attention_residual,
+                [*blocks, partial],
+                attention,
+                lw.mlp_query,
+            )
         else:
-            mlp_input = block_attention_residual(
-                blocks, partial, lw.mlp_query, partial_addend=attention
+            mlp_input = ctx.call(
+                "attn_res.mlp",
+                j,
+                block_attention_residual,
+                blocks,
+                partial,
+                lw.mlp_query,
+                partial_addend=attention,
             )
         if messages is not None:
             bank, core_index = messages
             assert lw.controllers is not None
-            mlp_input = message_controller(
-                mlp_input, self._loop_message(bank, core_index, "mlp"), lw.controllers["mlp"], eps
+            mlp_input = ctx.call(
+                "message_controller.mlp",
+                j,
+                message_controller,
+                mlp_input,
+                self._loop_message(ctx, j, bank, core_index, "mlp"),
+                lw.controllers["mlp"],
+                eps,
             )
         mlp = self._moe(ctx, visit, lw, rmsnorm(mlp_input, lw.mlp_norm, eps))
-        new_partial = update_block_residual(partial, attention, mlp, block_boundary=boundary)
+        new_partial = ctx.call(
+            "block_residual",
+            j,
+            update_block_residual,
+            partial,
+            attention,
+            mlp,
+            block_boundary=boundary,
+        )
         new_blocks = [*blocks, partial] if boundary else blocks
         self._record(ctx, visit, attention, mlp, new_partial)
         return new_blocks, new_partial
@@ -249,7 +375,8 @@ class StrictInkling2Model:
             cache_slot=visit.logical,
             conv_slot=visit.logical,
             splits=1,
-            fallback=None,
+            # A mutated (ablation) forward is never strict evidence.
+            fallback=None if ctx.mutation is None else MUTATION_FALLBACK,
         )
         ctx.evidence.record(visit.logical, **fields)
         if ctx.recorder is not None:
@@ -279,40 +406,61 @@ class StrictInkling2Model:
         trace: Any,
         capture: bool,
         recorder: Any,
+        mutation: Any = None,
     ) -> StrictForwardOutput:
         cfg, w = self.config, self.weights
         evidence = VisitEvidence(self._topology)
-        ctx = _ForwardContext(layout, cache, trace, capture, recorder, evidence)
+        ctx = _ForwardContext(layout, cache, trace, capture, recorder, evidence, mutation)
         tokens = tokens.to(device=self.device, dtype=torch.long)
         if bool(((tokens < 0) | (tokens >= cfg.vocab_size)).any()):
             raise ValueError("token id outside the embedding table")
         partial = rmsnorm(w.embed[tokens], w.embed_norm, cfg.norm_eps)
         blocks: list[torch.Tensor] = []
-        visits = iter(cfg.visits())
-        for _ in range(cfg.core_start):
-            blocks, partial = self._layer(ctx, next(visits), blocks, partial, None)
+        visits = cfg.visits()
+        core = cfg.core_start
+        prelude, coda = visits[:core], visits[core + cfg.num_passes * cfg.num_core :]
+        passes = [
+            visits[core + p * cfg.num_core : core + (p + 1) * cfg.num_core]
+            for p in range(cfg.num_passes)
+        ]
+        # Diagnostics only: an ablation may execute the core passes in another
+        # order or count. Visits keep their logical IDs; the default is 0, 1, 2.
+        order = tuple(getattr(mutation, "pass_order", None) or range(cfg.num_passes))
+        if len(set(order)) != len(order) or not all(0 <= p < cfg.num_passes for p in order):
+            raise ValueError(f"pass_order must be distinct pass indices, got {order}")
+
+        def layer(visit, blocks, partial, messages):
+            return ctx.call(
+                "visit", visit.logical, self._layer, ctx, visit, blocks, partial, messages
+            )
+
+        for visit in prelude:
+            blocks, partial = layer(visit, blocks, partial, None)
         prelude_blocks, prelude_partial = list(blocks), partial
-        for pass_index in range(cfg.num_passes):
+        for slot, pass_index in enumerate(order):
             bank = None
-            if pass_index:
+            if slot:
                 bank = [*blocks[len(prelude_blocks) + 1 :], partial]
                 blocks, partial = list(prelude_blocks), prelude_partial
-            for core_index in range(cfg.num_core):
+            for core_index, visit in enumerate(passes[pass_index]):
                 messages = None if bank is None else (bank, core_index)
-                blocks, partial = self._layer(ctx, next(visits), blocks, partial, messages)
-        for _ in range(cfg.core_end, cfg.num_layers):
-            blocks, partial = self._layer(ctx, next(visits), blocks, partial, None)
-        mixed = block_attention_residual(blocks, partial, w.output_query)
+                blocks, partial = layer(visit, blocks, partial, messages)
+        for visit in coda:
+            blocks, partial = layer(visit, blocks, partial, None)
+        mixed = ctx.call(
+            "attn_res.output", None, block_attention_residual, blocks, partial, w.output_query
+        )
         hidden = rmsnorm(mixed, w.norm, cfg.norm_eps)
 
         logprob = logits = None
         if targets is not None:
-            logprob = self.selected_logprob(hidden, targets)
+            logprob = self.selected_logprob(hidden, targets, mutation=mutation)
         if return_logits:
-            logits = self.logits(hidden)
+            logits = self.logits(hidden, mutation=mutation)
 
         report = ctx.evidence.report()
         report["logical_visits"] = len(report["records"])
+        report["mutated"] = mutation is not None
         if trace is not None and logprob is not None and bool(torch.isfinite(logprob).all()):
             trace.record_logprob(logprob.detach().float())
         return StrictForwardOutput(
@@ -325,26 +473,29 @@ class StrictInkling2Model:
             captures=ctx.captures,
         )
 
-    def logits(self, hidden: torch.Tensor) -> torch.Tensor:
-        """Softcapped FP32 logits over the valid vocabulary, [N, valid_vocab]."""
+    def _lm_head(self, hidden: torch.Tensor, mutation: Any) -> torch.Tensor:
         cfg, w = self.config, self.weights
+        args = (hidden, w.unembed, cfg.valid_vocab, cfg.logit_softcap)
+        if mutation is None:
+            return lm_head_logits(*args)
+        return mutation("lm_head", None, lm_head_logits, *args)
+
+    def logits(self, hidden: torch.Tensor, *, mutation: Any = None) -> torch.Tensor:
+        """Softcapped FP32 logits over the valid vocabulary, [N, valid_vocab]."""
         rows = [
-            lm_head_logits(
-                hidden[i : i + _LOGIT_ROWS], w.unembed, cfg.valid_vocab, cfg.logit_softcap
-            )
+            self._lm_head(hidden[i : i + _LOGIT_ROWS], mutation)
             for i in range(0, hidden.shape[0], _LOGIT_ROWS)
         ]
         return torch.cat(rows)
 
-    def selected_logprob(self, hidden: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+    def selected_logprob(
+        self, hidden: torch.Tensor, targets: torch.Tensor, *, mutation: Any = None
+    ) -> torch.Tensor:
         """FP32 selected-token logprob at temperature 1 (``-100`` rows return 0)."""
-        cfg, w = self.config, self.weights
         targets = targets.to(self.device)
         rows = []
         for i in range(0, hidden.shape[0], _LOGIT_ROWS):
-            chunk = lm_head_logits(
-                hidden[i : i + _LOGIT_ROWS], w.unembed, cfg.valid_vocab, cfg.logit_softcap
-            )
+            chunk = self._lm_head(hidden[i : i + _LOGIT_ROWS], mutation)
             rows.append(selected_logprob(chunk, targets[i : i + _LOGIT_ROWS]))
         return torch.cat(rows)
 
@@ -367,6 +518,7 @@ class StrictInkling2Model:
         trace: Any = None,
         capture: bool = False,
         recorder: Any = None,
+        mutation: Any = None,
     ) -> StrictForwardOutput:
         """Packed training forward; ``positions`` restart at 0 at every document.
 
@@ -384,6 +536,7 @@ class StrictInkling2Model:
             trace=trace,
             capture=capture,
             recorder=recorder,
+            mutation=mutation,
         )
 
     def forward_cached(
@@ -397,6 +550,7 @@ class StrictInkling2Model:
         trace: Any = None,
         capture: bool = False,
         recorder: Any = None,
+        mutation: Any = None,
     ) -> StrictForwardOutput:
         """Inference forward of new rows (prefill chunks and decode) against ``cache``.
 
@@ -425,6 +579,7 @@ class StrictInkling2Model:
                 trace=trace,
                 capture=capture,
                 recorder=recorder,
+                mutation=mutation,
             )
 
     def new_sequence(self, pool: StrictKVPool) -> StrictSequenceState:

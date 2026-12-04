@@ -176,3 +176,31 @@ def test_separate_local_page_table(model):
     for i in range(50, 90):
         rows.append(model.decode_step([state], doc[i : i + 1], targets=targets[i]).logprob)
     assert torch.equal(_bits(torch.cat(rows)), _bits(full))
+
+
+def test_mutation_hook_identity_and_evidence(model):
+    """Diagnostics hook: identity mutation keeps bits, but never counts as strict evidence."""
+    doc = _doc(11, 70)
+    pos = torch.arange(70, device="cuda")
+    sites: dict[str, int] = {}
+
+    def identity(site, visit, fn, *args, **kwargs):
+        sites[site] = sites.get(site, 0) + 1
+        return fn(*args, **kwargs)
+
+    with torch.no_grad():
+        base = model.forward_full(doc, pos, targets=_targets(doc))
+        mutated = model.forward_full(doc, pos, targets=_targets(doc), mutation=identity)
+    assert torch.equal(_bits(base.logprob), _bits(mutated.logprob))
+    assert sites["visit"] == 48 and sites["lm_head"] == 1
+    assert base.evidence["fallback_free"] and not base.evidence["mutated"]
+    assert not mutated.evidence["fallback_free"] and mutated.evidence["mutated"]
+
+    class Repeat:
+        pass_order = (0, 0)
+
+        def __call__(self, site, visit, fn, *args, **kwargs):
+            return fn(*args, **kwargs)
+
+    with pytest.raises(ValueError, match="pass_order"):
+        model.forward_full(doc, pos, mutation=Repeat())
