@@ -66,6 +66,25 @@ expected. Triton compiles for SM90 on first use into each run's `triton/` cache.
 - **Never relax a security setting.** Stop and report instead.
 - Push only the results branch (below). No PR, no comment.
 
+## Running M0 / M1 inside a multi-GPU step (preferred when single-GPU slots are scarce)
+
+M0 and M1 need one GPU each. Instead of `run_1gpu.sbatch`, they can run inside a 1 x 4 (or 2 x 4) step that already
+runs the Miles image (pyxis then exposes all of the step's GPUs), each pinned to one GPU with `scripts/in_step.sh`.
+No `--overlap` step is needed, and several stages may run in parallel, one per GPU (M1 peaks at about 58 GiB: never
+two stages on one GPU). Inside the container, with `<WORK>`, `<THIS_DIR>` and `<RLK>` mounted:
+
+```bash
+WORK=<WORK> THIS=<THIS_DIR> RLK=<RLK> TAG=r1 bash <THIS_DIR>/scripts/in_step.sh 1 <THIS_DIR>/scripts/m0_preflight.sh
+WORK=<WORK> THIS=<THIS_DIR> RLK=<RLK> TAG=r1 bash <THIS_DIR>/scripts/in_step.sh 2 <THIS_DIR>/scripts/m1_binding.sh
+```
+
+The first argument is the physical GPU index as `nvidia-smi` numbers it. `in_step.sh` sets
+`CUDA_DEVICE_ORDER=PCI_BUS_ID` and `CUDA_VISIBLE_DEVICES=<gpu>` (so CUDA's device 0 is the card `nvidia-smi -i <gpu>`
+shows) and starts the stage only if torch then sees exactly one GPU and that pinned GPU, and only that one, holds
+no compute process and less than 1 GiB (`pinned_gpu.txt`). Otherwise it exits 96 without running anything: wait
+and rerun with a new `TAG`. The other GPUs of the step may be busy. Outputs, gates and everything else are the same
+as with `run_1gpu.sbatch`. M2 still needs its own exclusive 2 x 4 allocation (`run_stage.sbatch`).
+
 ## M0. Preflight (1 GPU, ~10 min, ask 30 min)
 
 ```bash
@@ -222,6 +241,7 @@ Before pushing:
 - `scripts/run_1gpu.sbatch`, `run_stage.sbatch`, `node_entry.sh`, `gpu_idle_check.sh`, `lib_train.sh`: launch layer
   (two-node layout as in the native Miles H100 handoff).
 - `scripts/strict_env.sh`: the strict switch for one launch.
+- `scripts/in_step.sh`: runs M0 / M1 pinned to one GPU of an already running multi-GPU step.
 - `scripts/m0_preflight.sh`, `m1_binding.sh`, `m1_two_phase.py`, `m2_ep8.sh`, `m2_gates.py`, `cmp_dumps.py`,
   `slice_rollout.py`: stages and checks.
 - `scripts/e2e/h3_strict.sh`, `h5_strict.sh`, `h6_strict.sh`: reserved strict end-to-end wrappers around the native stages.
