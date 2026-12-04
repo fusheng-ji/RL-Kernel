@@ -13,14 +13,23 @@ Subcommands:
     supported for this architecture; text requests never run it), with every tensor copied
     unchanged; MTP tensors are dropped and the config is cut to match. Every source
     shard is checked against the model manifest (``configs/models/qwen3_6_35b_a3b.json``)
-    first. A development fixture until Task 8's fixture lands; never full-model evidence.
+    first. A development fixture until Task 8's fixture lands; never full-model evidence. The
+    builder and the ``fixture.json`` record live in ``qwen3_5_moe_fixture.py``.
 
 ``run``
     Start an SGLang ``Engine`` on a checkpoint with the adapter's plugin enabled
     (``RL_KERNEL_SGLANG_ROLLOUT=<mode>``), generate a fixed token-id workload, and write
-    ``run.json``: the outputs, SGLang's logprobs, and every rank's adapter report (sites,
-    implementations, readback, captured target logprobs). With ``--expect-refusal`` the engine
-    must fail to start and the rank reports must name the refusal.
+    ``run.json``: the fixture record (checked against the checkpoint before the engine starts;
+    ``null`` for a checkpoint without ``fixture.json``), the outputs, SGLang's logprobs, and
+    every rank's adapter report (sites, implementations, readback, captured target logprobs).
+    With ``--expect-refusal`` the engine must fail to start and the rank reports must name the
+    refusal.
+
+``check-sglang``
+    Hash an SGLang source tree's adapter seam files and compare the digest with the pinned
+    commit in ``configs/integrations/engines/rollout/sglang-qwen3_6.json``; exit 1 on a
+    mismatch. Run it on the overlay before any engine starts. stdout is the JSON result only;
+    logs go to stderr.
 
 The plugin is found through a ``*.dist-info`` entry-point shim on ``PYTHONPATH`` (so no
 ``pip install`` of RL-Kernel into the SGLang environment is needed); ``RL-Kernel`` itself must be
@@ -30,7 +39,7 @@ importable (``PYTHONPATH=<checkout>``).
 from __future__ import annotations
 
 import argparse
-import hashlib
+import contextlib
 import json
 import os
 import subprocess
@@ -39,6 +48,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+from tools.validation.models import qwen3_5_moe_fixture as fixture
+
+REPO = Path(__file__).resolve().parents[3]
+SGLANG_PIN = REPO / "configs/integrations/engines/rollout/sglang-qwen3_6.json"
 PLUGIN_GROUP = "sglang.srt.plugins"
 PLUGIN_ENTRY = (
     "rl_kernel_qwen3_5_moe = "
@@ -51,100 +64,6 @@ PROMPTS = [
     [248044, 7985, 264, 32794, 911, 279, 9396, 13, 576, 9396, 374, 6303, 323, 279, 7578],
     [248044, 9707],
 ]
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 24), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-# -- slice ------------------------------------------------------------------------------------
-
-
-def _keep(name: str, layers: int) -> bool:
-    if name.startswith("mtp."):
-        return False
-    if name.startswith("model.visual."):
-        return True  # SGLang builds the vision tower for this architecture; text never runs it
-    if name in ("lm_head.weight",):
-        return True
-    prefix = "model.language_model."
-    if not name.startswith(prefix):
-        return False
-    rest = name[len(prefix) :]
-    if rest.startswith("layers."):
-        return int(rest.split(".")[1]) < layers
-    return rest.startswith(("embed_tokens.", "norm."))
-
-
-def slice_checkpoint(shards: Path, out: Path, manifest: Path, layers: int) -> dict[str, Any]:
-    from safetensors import safe_open
-    from safetensors.torch import save_file
-
-    pinned = json.loads(manifest.read_text())["model_identity"]
-    snapshot = pinned["weight_snapshot"]
-    index_path = shards / snapshot["index_file"]
-    if _sha256(index_path) != snapshot["index_sha256"]:
-        raise SystemExit(f"{index_path}: index sha256 differs from the manifest")
-    weight_map = json.loads(index_path.read_text())["weight_map"]
-    wanted = sorted(name for name in weight_map if _keep(name, layers))
-    files = sorted({weight_map[name] for name in wanted})
-    expected = {s["filename"]: s["sha256"] for s in snapshot["shards"]}
-    source = {}
-    for name in files:
-        sha = _sha256(shards / name)
-        if sha != expected[name]:
-            raise SystemExit(f"{name}: sha256 {sha} differs from the manifest")
-        source[name] = sha
-    tensors = {}
-    for name in files:
-        with safe_open(str(shards / name), framework="pt") as handle:
-            for key in wanted:
-                if weight_map[key] == name:
-                    tensors[key] = handle.get_tensor(key)
-    out.mkdir(parents=True, exist_ok=True)
-    save_file(tensors, str(out / "model.safetensors"), metadata={"format": "pt"})
-    config = json.loads((shards / "config.json").read_text())
-    text = config["text_config"]
-    text["num_hidden_layers"] = layers
-    text["layer_types"] = text["layer_types"][:layers]
-    text["mtp_num_hidden_layers"] = 0
-    (out / "config.json").write_text(json.dumps(config, indent=2) + "\n")
-    for extra in (
-        "tokenizer.json",
-        "tokenizer_config.json",
-        "vocab.json",
-        "merges.txt",
-        "chat_template.jinja",
-        "generation_config.json",
-        "preprocessor_config.json",
-        "video_preprocessor_config.json",
-    ):
-        if (shards / extra).is_file():
-            (out / extra).write_bytes((shards / extra).read_bytes())
-    record = {
-        "fixture": f"qwen3_6_35b_a3b_first{layers}_layers",
-        "model_id": pinned["model_id"],
-        "revision": pinned["revision"],
-        "manifest_id": json.loads(manifest.read_text())["manifest_id"],
-        "layers": layers,
-        "layer_types": text["layer_types"],
-        "source_shards": source,
-        "tensors": len(tensors),
-        "tensor_names_sha256": hashlib.sha256("\n".join(wanted).encode()).hexdigest(),
-        "model_safetensors_sha256": _sha256(out / "model.safetensors"),
-        "config_changes": {
-            "text_config.num_hidden_layers": layers,
-            "text_config.layer_types": f"first {layers}",
-            "text_config.mtp_num_hidden_layers": 0,
-        },
-        "dropped": "MTP tensors (vision tower kept, unused by text requests)",
-    }
-    (out / "fixture.json").write_text(json.dumps(record, indent=2) + "\n")
-    return record
 
 
 # -- run --------------------------------------------------------------------------------------
@@ -171,6 +90,10 @@ def _float_bits(value: float | None) -> int | None:
 def run(args: argparse.Namespace) -> dict[str, Any]:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    try:
+        recorded = fixture.describe(Path(args.model), verify_weights=args.verify_fixture_weights)
+    except fixture.FixtureError as error:
+        raise SystemExit(f"STOP: {error}") from error
     readback = out / "readback"
     shim = _plugin_shim(out / "plugin-shim")
     os.environ["PYTHONPATH"] = os.pathsep.join([str(shim), os.environ.get("PYTHONPATH", "")]).strip(
@@ -206,6 +129,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "engine_args": engine_args,
         "shadow": args.shadow,
         "allow_untested": args.allow_untested,
+        "fixture": recorded,
     }
     # SGLang kills its parent process when a scheduler child fails (an adapter refusal is
     # one), so the engine runs in its own child process and session.
@@ -364,6 +288,23 @@ def _checks(result: dict[str, Any], records: dict[str, list], args) -> dict[str,
     return checks
 
 
+def check_sglang(root: Path, pin_path: Path = SGLANG_PIN) -> dict[str, Any]:
+    """The seam-file identity of the SGLang tree at ``root`` against the pinned commit."""
+    from rl_engine.integrations.engines.rollout.sglang import qwen3_5_moe as adapter
+
+    pin = json.loads(pin_path.read_text())["sglang"]
+    identity = adapter.sglang_identity(root)
+    missing = sorted(name for name, sha in identity["files"].items() if sha is None)
+    return {
+        "pinned_commit": pin["commit"],
+        "pinned_digest": pin["seam_files_digest"],
+        "digest": identity["digest"],
+        "missing_files": missing,
+        "matches_pin": identity["digest"] == pin["seam_files_digest"],
+        "tested": identity["tested"],
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -384,22 +325,36 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--mem-fraction", type=float, default=0.6)
     r.add_argument("--engine-arg", action="append", help="extra Engine kwarg key=<json>")
     r.add_argument(
+        "--verify-fixture-weights",
+        action="store_true",
+        help="also hash model.safetensors against fixture.json before starting the engine",
+    )
+    r.add_argument(
         "--expect-refusal",
         action="append",
         help="the engine must refuse to start and every rank report must contain this text",
     )
+    c = sub.add_parser("check-sglang")
+    c.add_argument("--root", required=True, help="the SGLang package directory (python/sglang)")
+    c.add_argument("--pin", default=str(SGLANG_PIN))
     e = sub.add_parser("engine", help="internal: the engine phase of run, in a child process")
     e.add_argument("--request", required=True)
     e.add_argument("--response", required=True)
     args = parser.parse_args(argv)
     if args.command == "engine":
         return engine(Path(args.request), Path(args.response))
+    if args.command == "check-sglang":
+        # stdout carries only the JSON: RL-Kernel's logger (created on the adapter import) and
+        # anything else printed while checking go to stderr.
+        os.environ["RL_KERNEL_LOG_STREAM"] = "stderr"
+        with contextlib.redirect_stdout(sys.stderr):
+            checked = check_sglang(Path(args.root), Path(args.pin))
+        print(json.dumps(checked, indent=2))
+        return 0 if checked["matches_pin"] else 1
     if args.command == "slice":
         print(
             json.dumps(
-                slice_checkpoint(
-                    Path(args.shards), Path(args.out), Path(args.manifest), args.layers
-                ),
+                fixture.build(Path(args.shards), Path(args.out), Path(args.manifest), args.layers),
                 indent=2,
             )
         )
