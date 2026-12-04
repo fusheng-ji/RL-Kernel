@@ -211,7 +211,12 @@ def run_many(fn, args: list, workers: int) -> list:
 
 
 def weight_update(server: Server, model: str) -> dict:
-    """One flattened_bucket update per dtype, the way Miles' CUDA IPC path sends it."""
+    """The Miles weight-update session with one ``flattened_bucket`` per tensor.
+
+    The rescale runs on the CPU (IEEE FP32 multiply, round to BF16: the same bits as
+    ``recompute``'s GPU version) and each tensor reaches the GPU only while its bucket
+    is sent, so the probe needs at most one tensor's memory next to the server.
+    """
     from safetensors import safe_open
     from sglang.srt.utils import MultiprocessingSerializer
 
@@ -221,23 +226,20 @@ def weight_update(server: Server, model: str) -> dict:
         from sglang.srt.model_executor.model_runner import FlattenedTensorBucket
 
     index = json.load(open(f"{model}/model.safetensors.index.json"))["weight_map"]
-    by_dtype: dict = {}
-    for name in UPDATED:
-        with safe_open(f"{model}/{index[name]}", "pt", device="cuda") as f:
-            w = f.get_tensor(name)
-        # deterministic elementwise rescale: identical bits in every run
-        by_dtype.setdefault(w.dtype, []).append((name, (w.float() * 1.0625).to(w.dtype)))
     # The session Miles opens around every sync (updater.update_weights).
-    results, keep = [server.post("/pause_generation", {"mode": "retract"})], []
+    results = [server.post("/pause_generation", {"mode": "retract"})]
     results.append(server.get("/flush_cache"))
     results.append(server.post("/begin_weight_update", {"selector": "all", "sync_base": True}))
-    for named in by_dtype.values():
+    for name in UPDATED:
+        with safe_open(f"{model}/{index[name]}", "pt", device="cpu") as f:
+            w = f.get_tensor(name)
+        # deterministic elementwise rescale: identical bits in every run
+        named = [(name, (w.float() * 1.0625).to(w.dtype).cuda())]
         bucket = FlattenedTensorBucket(named_tensors=named)
         data = {
             "flattened_tensor": bucket.get_flattened_tensor(),
             "metadata": bucket.get_metadata(),
         }
-        keep.append(data)
         torch.cuda.synchronize()
         results.append(
             server.post(
@@ -251,6 +253,8 @@ def weight_update(server: Server, model: str) -> dict:
                 },
             )
         )
+        del named, bucket, data
+        torch.cuda.empty_cache()
     results.append(server.post("/end_weight_update", {"expected_lora_checksums": None}))
     results.append(server.post("/continue_generation", {}))
     return {"updated": list(UPDATED), "responses": results}
