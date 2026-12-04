@@ -67,6 +67,8 @@ class _Strict:
     attention_name = "reference"
     moe_backend = "reference"
     moe_triton: Any = None
+    model: Any = None
+    arith = "v1"
 
 
 def strict_available() -> bool:
@@ -84,6 +86,10 @@ def strict_available() -> bool:
         _Strict.pkg = _Strict.ops = _Strict.layout = _Strict.moe = None
         return False
     return True
+
+
+def _qualname(fn) -> str:
+    return f"{fn.__module__}.{fn.__name__}"
 
 
 def _bf16(weight: torch.Tensor) -> torch.Tensor:
@@ -120,8 +126,33 @@ def layout_of(positions: torch.Tensor):
 
 
 def _conv(x, positions, kernel, *, dynamic=None, heads=1):
-    """The strict model's training convolution: zero state, history from ``x``."""
+    """``StrictInkling2Model._conv`` for a training call (zero state).
+
+    v1: ``conv_history`` + ``ops.short_conv``. v2: WS1's packed Triton convolution over the
+    layout's ``cu_seqlens`` (no per-row history gather), as the strict model does.
+    """
     layout = layout_of(positions)
+    if _Strict.arith == "v2":
+        from rl_engine.models.inkling2.short_conv_triton import (
+            inkling_dynamic_conv_with_coefficients,
+            inkling_short_conv,
+        )
+
+        if dynamic is None:
+            out, _ = inkling_short_conv(
+                x, layout.pos, kernel, cu_seqlens=layout.cu_seqlens, state=None
+            )
+        else:
+            out, _ = inkling_dynamic_conv_with_coefficients(
+                x,
+                layout.pos,
+                kernel,
+                dynamic,
+                heads=heads,
+                cu_seqlens=layout.cu_seqlens,
+                state=None,
+            )
+        return out
     history, _ = _Strict.layout.conv_history(x, layout)
     extra = {} if dynamic is None else {"dynamic": dynamic, "heads": heads}
     return _Strict.ops.short_conv(x, history, layout.pos, kernel, **extra)
@@ -204,10 +235,10 @@ class StrictAttention(Inkling2Attention):
             layout.block_size,
             window=self.window,
             scale=Dh**-0.5,
+            # v2's Triton attention reads cu_seqlens from the layout; fresh K/V (no paged cache)
+            **({"layout": layout, "fresh_kv": True} if _Strict.arith == "v2" else {}),
         )
-        from rl_engine.models.inkling2.sink_gate import apply_attention_sink_gate
-
-        gated = apply_attention_sink_gate(context, lse, sinks, gate)
+        gated = _Strict.model.apply_attention_sink_gate(context, lse, sinks, gate)
         return ops.det_linear(gated.reshape(n, -1).to(q_in.dtype), _bf16(self.wo_ud.weight))
 
 
@@ -371,6 +402,11 @@ def bind_layers(model, hf_config, *, backends: dict) -> dict[str, str]:
     _Strict.attention = pkg.get_attention_backend(backends["attention"])
     _Strict.attention_name = backends["attention"]
     _Strict.moe_backend = backends["moe"]
+    _Strict.arith = backends["arith"]
+    if backends["arith"] == "v2":
+        strict_arith = importlib.import_module(STRICT_PACKAGE + ".arith")
+        if strict_arith.arith_version() != "v2":
+            raise RuntimeError("the strict package does not see ARITH=v2 in this process")
     if backends["moe"] == "triton":
         _Strict.moe_triton = importlib.import_module("rl_engine.models.inkling2.moe_triton")
         experts = f"rl_engine.moe_triton.grouped[{_Strict.moe_triton.ARITHMETIC_CONTRACT}]"
@@ -382,17 +418,17 @@ def bind_layers(model, hf_config, *, backends: dict) -> dict[str, str]:
         for native_cls, strict_cls, _ in _SWAPS:
             if type(module) is native_cls:
                 module.__class__ = strict_cls
-    from rl_engine.models.inkling2.attn_res_mix import block_attention_residual
-
-    miles_model.block_attn_res = block_attention_residual
+    # the exact functions forward_full calls (the fused *_strict drop-ins in newer packages)
+    _Strict.model = importlib.import_module(STRICT_PACKAGE + ".model")
+    miles_model.block_attn_res = _Strict.model.block_attention_residual
     ids = {
         "norm": "rl_engine.strict.ops.rmsnorm",
-        "attn_res": "rl_engine.attn_res_mix.block_attention_residual",
+        "attn_res": _qualname(_Strict.model.block_attention_residual),
         "dense_linear": gemm,
         "short_conv": "rl_engine.strict.ops.short_conv",
         "l2_clip": "rl_engine.strict.ops.l2_clip",
         "attention": _Strict.attention.kernel_id,
-        "sink_gate": "rl_engine.sink_gate.apply_attention_sink_gate",
+        "sink_gate": _qualname(_Strict.model.apply_attention_sink_gate),
         "message_controller": "rl_engine.strict.ops.message_controller",
         "router": f"rl_engine.strict.ops.route[{gemm}]",
         "experts": experts,
