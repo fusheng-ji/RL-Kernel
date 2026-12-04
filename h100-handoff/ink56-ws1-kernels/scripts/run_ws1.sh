@@ -2,7 +2,7 @@
 # INK-56 WS1 Triton kernels on one H100. Usage (from any directory):
 #   W=<W> PY=<PY> WORK=<WORK> TAG=<TAG> bash <THIS_DIR>/scripts/run_ws1.sh W0 W1 W2 W3
 # W    : detached worktree at the code commit below (clean)
-# PY   : python of an existing environment (torch 2.13.0+cu130, Triton 3.7.1 on B200)
+# PY   : python inside the Miles image (torch 2.14.1+cu130, Triton 3.8.0); see run_image_1gpu.sbatch
 # WORK : scratch directory; outputs go to $WORK/ink56-ws1-$TAG/<stage>/
 # TAG  : new value for every rerun
 # Exactly one GPU must be visible (CUDA_VISIBLE_DEVICES=<one H100>).
@@ -10,6 +10,8 @@ set -uo pipefail
 EXPECTED_HEAD=8bb4cb533eb0301571b1b9ebb57819952af981de
 EXPECTED_TREE=a603775f8886e96379649ed66da6225105fce2e9
 EXPECTED_CAP=${EXPECTED_CAP:-9.0}
+EXPECTED_TORCH=${EXPECTED_TORCH:-2.14.1+cu130}
+EXPECTED_TRITON=${EXPECTED_TRITON:-3.8.0}
 THIS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 : "${W:?set W}" "${PY:?set PY}" "${WORK:?set WORK}" "${TAG:?set TAG}"
 ROOT=$WORK/ink56-ws1-$TAG
@@ -48,6 +50,7 @@ EOF
   nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv > "$D/gpu.txt" 2>&1
   echo "code_head $head" >> "$D/env.txt"; echo "code_tree $tree" >> "$D/env.txt"
   if grep -q "^capability $EXPECTED_CAP\$" "$D/env.txt" && grep -q '^visible_gpus 1$' "$D/env.txt" \
+     && grep -q "^torch $EXPECTED_TORCH " "$D/env.txt" && grep -q "^triton $EXPECTED_TRITON\$" "$D/env.txt" \
      && grep -q '^kernels_import_ok' "$D/env.txt"; then echo PASS; else echo FAIL; fi
 }
 
