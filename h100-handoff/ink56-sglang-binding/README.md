@@ -1,0 +1,188 @@
+# H100 handoff: INK-54 / INK-56 P3, strict SGLang rollout for Inkling-2-Mini, 1 H100
+
+## Why
+
+RFC #736 INK-56 needs the rollout-side and training-side selected-token logprobs to be bitwise equal. On the
+rollout side, SGLang (the Miles image: SGLang `99f0be56` + Miles' partial-load patch, one TP1 engine per GPU)
+must serve Inkling-2-Mini with the shared strict model (`rl_engine.models.inkling2.strict`). No SGLang or Miles
+source is changed: SGLang loads `rl_engine.integrations.engines.rollout.sglang.inkling2_strict` through its own
+`SGLANG_EXTERNAL_MODEL_PACKAGE`, and `RL_KERNEL_INKLING2_STRICT=1` turns strict on. The engine flags are the ones
+Miles passes, except `--mem-fraction-static` (below).
+
+This round shows on Hopper (SM90) that:
+
+- **S1** the package is inert when strict is off: `passthrough` (package loaded, native model) gives the same
+  bits as stock SGLang;
+- **S2** in strict mode the logprobs SGLang returns (prefill scores, and sampled tokens one at a time and 16
+  concurrent, before and after a Miles-style `update_weights_from_tensor`) equal the strict model's
+  `forward_full` recompute of the whole sequence **bit for bit**, every forward reports 48 logical visits, all
+  `fallback_free`, and the 694 weight views SGLang hands the strict model equal the checkpoint bits;
+- **S3** the same holds when every prompt is prefilled in 512-token chunks (extends that continue a cached
+  prefix).
+
+All bitwise checks compare H100 with H100.
+
+| Stage | What | Hardware | Time (B200) | Time limit to ask |
+|---|---|---|---|---|
+| **S0** | versions, checkpoint identity, imports | 1 H100 | 3 min | 20 min |
+| **S1** | native vs passthrough, same flags | 1 H100 | about 10 min | 1 h |
+| **S2** | strict probe (16 prompts × 64 tokens) + `forward_full` recompute | 1 H100 | 40 min | 3 h |
+| **S3** | strict with 512-token prefill chunks (4 prompts × 16 tokens) + recompute | 1 H100 | 10 min | 1 h |
+
+One idle H100 per stage, nothing else on that GPU. No 1×4 or 2×4 allocation is needed. S2 and S3 run the
+strict model's v1 kernels (correct, slow: about 120× below native throughput on B200). Speed is reported, not
+gated. The faster `ARITH=v2` contract is validated separately and will come as a new handoff commit.
+
+## Tree
+
+Code under test: the parent of this README's commit (branch `feat/ink56-sglang-binding`). It is linear on top of
+the strict model of session ink56-strict-model at `ac9d8e39d` (strict model `42b804117` + the selectable GEMM
+backend `13d46f599` + the bit-identical Triton ops of ink56-ops-kernels `3e65c4ccc`, merged), followed by this
+binding's commits. Arithmetic: `RL_KERNEL_INKLING2_ARITH` unset = `v1` (det GEMM, reference attention and
+MoE), the contract validated below. The trainer side (Miles FSDP2 + EP8) is another handoff; the runbook loads
+this package with `SGLANG_EXTERNAL_MODEL_PACKAGE` directly and does not need the trainer's bootstrap.
+
+**B200 reference** (same probe, same tree, `ARITH` v1, memory fraction 0.55 instead of 0.80), inside the Miles
+image: Python 3.12.16, torch 2.14.1+cu130, Triton 3.8.0, SGLang `99f0be56` + partial-load patch, Miles `1e1d3fe8`.
+The strict kernels' bits depend on the Triton version; the gates hold for the image's toolchain, which is the
+one H100 uses too. `env.txt` (S0) must show Triton 3.8.0; if not, report it as a deviation.
+
+| Stage | Result | Time |
+| --- | --- | --- |
+| S2 | `ALL_PASS`: 8 recompute sets 0 bit mismatches (prefill 49,285 values per set, sampling 1,024), strict solo vs 16 concurrent 0, 694 weight views equal, 2,280 forwards all 48 visits fallback-free | probe 34 min, recompute 4 min |
+| S2 throughput | strict 7.5 generated tok/s (16 requests × 64 tokens) vs native 908 tok/s on the same workload; strict vs native mean abs logprob difference 0.016 | |
+| S3 | all 8 recompute sets 0 bit mismatches, 62 prefill batches of 512 tokens (earlier revision of the binding, same strict model contract) | 10 min |
+
+`stage.sh` itself is dry-run on B200 before the push (see the end of this README).
+
+## Rules
+
+- Detached worktree. `git status --porcelain --untracked-files=no` must be empty before and after. Change no file.
+- **Install nothing.** Everything runs inside the Miles image already imported for the miles handoff
+  (`<WORK>/images/miles-inkling2-mini.sqsh`, from `radixark/miles:inkling-2-mini`
+  `amd64 sha256:0a106222fae2ac646cbd8ca69b2d883dcd1da866b29d0b322e1bcbbbd8f789fa`, checked in that handoff's H0).
+  `PYTHONPATH` points at the worktree; no `pip install`, no `setup.py` build (`rl_engine._C` is not used; the
+  strict kernels are Triton and compile for SM90 on first use, into the run directory).
+- One stage at a time on its own GPU. `stage.sh` refuses to start if the GPU holds more than 1 GiB (exit 96: not
+  a result; rerun on an idle GPU with a new `TAG`).
+- **Report failures as they are.** Change no script, bound or size. Move a failed run's directory unchanged to
+  `not-green-attempts/<stage>-<TAG>/` in the results, then rerun only with a new `TAG`.
+- Push only the results branch. No PR, no comment.
+
+## H100 differences from B200
+
+- **Memory**: B200 runs used `--mem-fraction-static 0.55` (the Miles flag). On 80 GB that does not even hold the
+  50 GB BF16 weights, so every probe here appends `--mem-fraction-static 0.80` (the value the miles H100
+  baseline used, `MEM` in `stage.sh`), for native, passthrough and strict alike. This is a deviation of one
+  argument; report it. The strict model reads SGLang's weights in place (no second copy), so 0.80 leaves about
+  15 GB for the reference kernels' temporaries. An out-of-memory error is a result: report it, change nothing.
+  The `forward_full` recompute runs after the server has stopped, packing at most 8,192 tokens per call.
+- **Attention backend**: Inkling2's native SGLang model asserts the `fa4` backend; the miles H100 handoff ran the
+  same image with `--attention-backend fa4` on these GPUs. S1 records whether native/passthrough start on SM90.
+  Strict mode does not call FA4 (the strict model has its own attention), but SGLang still builds the backend.
+- **Triton**: first SM90 compile of the strict kernels inside SGLang (det_gemm FP32 tile, row RMSNorm,
+  batch-invariant logprob, reference attention/MoE). The ink56-strict-model handoff checks the model alone.
+- **TP**: TP1 only (Inkling2 SGLang TP > 1 needs NVLink multicast, absent on these nodes; the binding is TP1).
+
+## Setup
+
+Placeholders: `<REPO>` a clone of the fork; `<W>` the detached worktree; `<WORK>` the miles handoff's work
+directory (`models/Inkling-2-Mini-bf16`, `images/miles-inkling2-mini.sqsh`, room for about 2 GB of outputs);
+`<THIS_DIR>` = `<W>/h100-handoff/ink56-sglang-binding`.
+
+```bash
+cd <REPO>
+git fetch https://github.com/fusheng-ji/RL-Kernel.git <handoff branch>
+git worktree add --detach <W> FETCH_HEAD
+cd <W> && git log -3 --format='%H %s'
+SB="sbatch <site partition/account/time options>"
+```
+
+Each stage: `$SB --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_stage_1gpu.sbatch <stage>`.
+The wrapper starts the Miles image on one GPU and runs `scripts/stage.sh <stage>`; outputs go to
+`<WORK>/runs/ink56-sglang-<stage>-<TAG>/` (`stage.log` holds everything printed). The probe prompts are
+`reference/prompts.json`: the first 32 distinct prompts of a native Miles GRPO rollout (B200 baseline step 0),
+tokens and response lengths only.
+
+## S0: environment, checkpoint, imports
+
+**Expected** (`stage.log`, `env.txt`): an H100 with compute capability 9.0; `sglang 99f0be56…` with the
+partial-load patch as the only local change (`sglang-local.diff`, one file `python/sglang/srt/models/inkling2.py`);
+`miles 1e1d3fe8…`; `CHECKPOINT_IDENTICAL`; `package ['Inkling2LoopForConditionalGeneration'] visits 48`.
+If the checkpoint differs or an import fails, **stop and report**.
+
+## S1: native vs passthrough
+
+Two probes on the same GPU (stock SGLang, then the package with `RL_KERNEL_INKLING2_SGLANG_MODE=passthrough`),
+then `compare`. Each probe: 16 prompts scored one at a time and 16 concurrent, 16 sampled continuations
+(temperature 1, fixed `sampling_seed`, 64 tokens) one at a time and 16 concurrent, a 16-request throughput run,
+one Miles-style weight update (pause, flush, `begin_weight_update`, a `flattened_bucket` update of five tensors
+including a packed `qkvr` shard and an AttnRes query, one bucket per tensor, `end_weight_update`, continue), then scores and samples again.
+
+**Pass** (`gate.txt` ends with `ALL_PASS`):
+
+- `passthrough package active` in the server log;
+- **bitwise**, native vs passthrough: `prefill_solo`, `gen_solo`, `prefill_solo_upd`, `gen_solo_upd` all
+  `bit_mismatch 0`, `token_mismatch_rows 0`;
+- every weight-update call succeeded in both probes.
+
+Information only: the concurrent rows (`prefill_conc16`, `gen_conc16*`). Native SGLang's concurrent batches
+depend on request arrival, so they differ run to run: on B200 two native runs differed from their own solo
+scores in 1,302 and 5,938 of 93,358 values. Throughput of both probes.
+
+## S2: strict
+
+The same probe with `RL_KERNEL_INKLING2_STRICT=1`, plus `RL_KERNEL_INKLING2_SGLANG_VERIFY_WEIGHTS` (weight views
+vs checkpoint), `RL_KERNEL_INKLING2_SGLANG_ROUTES_DIR` (per-forward `[rows, 48, 8]` routes) and
+`RL_KERNEL_INKLING2_READBACK_DIR` (one JSON line per forward). Then `recompute` runs `forward_full` on every
+probed sequence (the trainer's whole-sequence recompute; on the checkpoint, and on the checkpoint with the same
+five rescaled tensors for the post-update sets) and counts FP32 bit mismatches against what SGLang returned.
+
+**Pass** (`gate.txt` ends with `ALL_PASS`):
+
+- `strict package active`, `CUDA graphs disabled`, no scheduler exception;
+- `weight views == checkpoint`: 694 tensors checked, none mismatched;
+- readback: every forward `logical_visits 48`, `complete`, `fallback_free`;
+- **bitwise**, all 8 recompute sets (`prefill_solo`, `prefill_conc16`, `gen_solo`, `gen_conc16`, `gen_tput`,
+  `prefill_solo_upd`, `gen_solo_upd`, `gen_conc16_upd` vs `forward_full`): `bit_mismatch 0`,
+  `token_mismatch_rows 0`;
+- **bitwise**, strict solo vs 16 concurrent (prefill, sampling, sampling after the update);
+- every weight-update call succeeded; routes were written.
+
+Information only: throughput and per-phase seconds (`INFO` lines), peak memory (the closing `nvidia-smi` line).
+
+## S3: chunked prefill
+
+Strict, 4 prompts × 16 tokens, with `--chunked-prefill-size 512` appended, so every prompt runs as several
+extends whose later chunks continue a cached prefix (KV pages and conv state carried between forwards).
+
+**Pass**: as S2 for the recompute rows, readback, weight views and update; plus `prefill ran in 512-token chunks`.
+
+## What to send back
+
+Results branch `handoff/h100-ink56-strict-results-<date>`, directory `results/ink56-sglang/<stage>/`. Redact
+everything: cluster, job, node, partition, account, user, `/home/...`, `/data/...` and `<WORK>` paths, IPs, PCI
+ids, GPU UUIDs, UID/GID, email; hosts become `node-a`. Copy binary files byte for byte and check that they still
+load (`torch.load`). `git add -f`, `git commit -s`, no AI lines.
+
+- `S0/`: `stage.log`, `env.txt`, `gpu.txt`, `sglang-local.diff`, `checkpoint.diff` (empty if identical).
+- `S1/`: `stage.log`, `gate.txt`, `compare.json`, `native.pt`, `passthrough.pt`, `server_native.log`,
+  `server_passthrough.log`.
+- `S2/`: `stage.log`, `gate.txt`, `recompute.json`, `self_compare.json`, `strict.pt`, `server_strict.log`,
+  `readback/`, `routes/` (if over 200 MB, send the first and last 20 files and the count).
+- `S3/`: `stage.log`, `gate.txt`, `recompute.json`, `strict.pt`, `server_strict.log`, `readback/`.
+- Never send `triton-cache/` or `tmp/`.
+- `not-green-attempts/<stage>-<TAG>/`: any failed run, unchanged apart from redaction.
+- `SUMMARY.md`: versions; pass/fail per stage and gate; S1/S2/S3 throughput and seconds; peak memory; every
+  deviation from this README (at least `--mem-fraction-static 0.80`).
+
+## Checked before handoff
+
+- B200, inside the same image, on this tree: S2 as in the table above (`gate.py` `ALL_PASS`), INK-34/71 sequence
+  checks (4K and 32K documents, 128/512-token chunks, unrelated rows) all 0 bit mismatches.
+- Dry run of `run_stage_1gpu.sbatch` + `stage.sh` S0-S3 from a detached worktree of this branch on one B200 each,
+  with the default `MEM=0.80`: S0 `CHECKPOINT_IDENTICAL`, package and 48 visits (2 min); S1 `ALL_PASS` (7 min);
+  S2 `ALL_PASS`, 2,281 forwards fallback-free, strict 7.5 tok/s (41 min); S3 `ALL_PASS`, 62 chunked prefill
+  batches (11 min). A first dry run found the probe's weight update out of memory at 0.80 and S3 not checking the
+  weight views; both are fixed in this tree.
+- Not run anywhere yet: anything on SM90.
