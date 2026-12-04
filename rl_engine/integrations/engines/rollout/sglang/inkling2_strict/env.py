@@ -11,7 +11,7 @@ on the Miles-binding branch; same names, same values):
     (``t``, ``side``, ``arith``, ``backends``, ``logical_visits``, ``complete``, ``fallback_free``,
     ``fallbacks``), read per step by ``miles_run_report --readback``.
 ``RL_KERNEL_INKLING2_ARITH``
-    the strict arithmetic contract, ``v1`` (default), ``v2`` or ``v3``; it selects the
+    the strict arithmetic contract, ``v1``, ``v2`` (default) or ``v3``; it selects the
     GEMM, attention and MoE backends together (:data:`ARITH_BACKENDS`), so the
     trainer and SGLang cannot mix contracts.
 ``RL_KERNEL_INKLING2_GEMM_BACKEND`` / ``..._ATTENTION_BACKEND`` / ``..._MOE_BACKEND``
@@ -49,7 +49,7 @@ ROUTES_DIR = PREFIX + "SGLANG_ROUTES_DIR"
 DECODE_GRAPH = PREFIX + "SGLANG_DECODE_GRAPH"
 PACKAGE = "rl_engine.integrations.engines.rollout.sglang.inkling2_strict"
 MODES = ("passthrough", "strict")
-DEFAULT_ARITH = "v1"
+DEFAULT_ARITH = "v2"
 # same table as rl_engine.integrations.common.inkling2_strict_env (trainer side); used for
 # readback lines only: the strict model selects its own backends from the same variables
 ARITH_BACKENDS: dict[str, dict[str, str]] = {
@@ -57,6 +57,8 @@ ARITH_BACKENDS: dict[str, dict[str, str]] = {
     "v2": {"gemm": "tc", "attention": "triton", "moe": "triton"},
     "v3": {"gemm": "tc", "attention": "triton", "moe": "triton"},  # + fused norms and LM head
 }
+# how the reported selected-token logprob is computed
+ARITH_LOGPROB: dict[str, str] = {"v1": "unembed", "v2": "unembed", "v3": "lm_head_tc"}
 _OVERRIDES = {"gemm": GEMM_BACKEND, "attention": ATTENTION_BACKEND, "moe": MOE_BACKEND}
 
 
@@ -83,7 +85,7 @@ def arith(env=None) -> str:
 
 
 def backend_names(env=None) -> dict:
-    """``{"arith", "gemm", "attention", "moe", "overrides"}`` for this process."""
+    """``{"arith", "gemm", "attention", "moe", "logprob", "overrides"}`` for this process."""
     env = os.environ if env is None else env
     version = arith(env)
     names = dict(ARITH_BACKENDS[version])
@@ -93,7 +95,17 @@ def backend_names(env=None) -> dict:
         if value and value != names[op]:
             names[op] = value
             overrides.append(f"{op}={value}")
-    return {"arith": version, **names, "overrides": overrides}
+    return {"arith": version, **names, "logprob": ARITH_LOGPROB[version], "overrides": overrides}
+
+
+def pin_arith(env=None) -> str:
+    """Write the contract's version into the environment when it is unset, so the strict
+    model (which reads ``RL_KERNEL_INKLING2_ARITH`` with its own default) runs the same
+    version this process reports."""
+    env = os.environ if env is None else env
+    version = arith(env)
+    env.setdefault(ARITH, version)
+    return version
 
 
 def decode_graph(env=None) -> bool:

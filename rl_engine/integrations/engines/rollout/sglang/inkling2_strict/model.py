@@ -80,6 +80,7 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
                 raise RuntimeError("strict and SGLang visit schedules disagree")
             if env.decode_graph() and os.environ.get(CHECK_SLOTS) == "1":
                 raise RuntimeError(f"{CHECK_SLOTS}=1 syncs the host: not with decode graphs")
+            env.pin_arith()
             install_sampler_hook()
             _restrict_cuda_graphs(keep_decode=env.decode_graph())
 
