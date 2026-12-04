@@ -7,6 +7,9 @@ trainer and an engine that read the same environment can never mix contracts:
 * ``v1`` (default): GEMM ``det`` (FP32-FFMA ``det_gemm`` tile), attention and
   MoE ``reference`` (PyTorch), eager short convolution and LM-head logprob.
   This is the contract the Miles and SGLang bindings validated first.
+* ``v3``: v2 plus ink56-ops-kernels' fused normalization (every RMSNorm is the
+  fixed pair tree, fused into the multi-query AttnRes read or into the
+  tensor-core message gate) and WS1's fused tensor-core LM-head logprob.
 * ``v2``: GEMM ``tc`` (ink56-moe-kernels' row-independent BF16 tensor-core
   ``fast_gemm_fp32``), attention ``triton`` (ink56-attention-kernel), MoE
   ``triton`` (ink56-moe-kernels + the INK-28 FP32 slot-order merge), WS1's
@@ -32,6 +35,8 @@ MOE_BACKEND_ENV = PREFIX + "MOE_BACKEND"
 ARITH_BACKENDS: dict[str, dict[str, str]] = {
     "v1": {"gemm": "det", "attention": "reference", "moe": "reference"},
     "v2": {"gemm": "tc", "attention": "triton", "moe": "triton"},
+    # v3 = v2's backends + fused tree-RMSNorm AttnRes / message gate and the tc LM head.
+    "v3": {"gemm": "tc", "attention": "triton", "moe": "triton"},
 }
 _OVERRIDES = {"gemm": GEMM_BACKEND_ENV, "attention": ATTENTION_BACKEND_ENV, "moe": MOE_BACKEND_ENV}
 
@@ -75,4 +80,5 @@ def arith_version() -> str:
 
 
 def is_v2() -> bool:
-    return arith_version() == "v2"
+    """True for the tensor-core contracts (v2 and v3)."""
+    return arith_version() in ("v2", "v3")
