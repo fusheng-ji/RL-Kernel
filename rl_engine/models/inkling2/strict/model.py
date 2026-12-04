@@ -42,15 +42,22 @@ from typing import Any, Callable
 
 import torch
 
-from rl_engine.models.inkling2.attn_res_mix import block_attention_residual
-from rl_engine.models.inkling2.expert_merge import update_block_residual
-from rl_engine.models.inkling2.sink_gate import apply_attention_sink_gate
+# Fused Triton kernels of ink56-ops-kernels, forward bit-identical to the eager references.
+from rl_engine.models.inkling2.attn_res_mix import (
+    block_attention_residual_strict as block_attention_residual,
+)
+from rl_engine.models.inkling2.expert_merge import (
+    update_block_residual_strict as update_block_residual,
+)
+from rl_engine.models.inkling2.sink_gate import (
+    apply_attention_sink_gate_strict as apply_attention_sink_gate,
+)
 from rl_engine.runtime.provenance.inkling2 import VisitEvidence, read_topology
 
 from .attention import get_attention_backend
 from .cache import PagedSequenceCache, StrictCache, StrictKVPool, StrictSequenceState
 from .config import StrictInkling2Config, Visit
-from .layout import StrictLayout, cached_layout, conv_history, full_layout
+from .layout import StrictLayout, cached_layout, conv_history, debug_checks, full_layout
 from .moe import get_moe_backend
 from .ops import (
     det_linear,
@@ -93,6 +100,7 @@ class _ForwardContext:
         self.recorder = recorder
         self.routes: list[torch.Tensor] = []
         self.captures: dict[int, torch.Tensor] = {}
+        self.slots: dict[int, tuple[torch.Tensor, int, torch.Tensor]] = {}
         self.mutation = mutation
 
     def call(self, site: str, visit: int | None, fn: Callable[..., Any], *args, **kwargs):
@@ -153,7 +161,14 @@ class StrictInkling2Model:
             assert layout.block_table is not None
             return k, v, layout.block_table, layout.block_size
         table, block = cache.block_table(visit.logical)
-        slots = table[layout.seg, layout.pos // block].long() * block + layout.pos % block
+        # Visits share one or two tables (full / local): compute their slots once per forward.
+        # Keyed on the table object itself (kept alive in the entry), never on an address.
+        hit = ctx.slots.get(id(table))
+        if hit is not None and hit[0] is table and hit[1] == block:
+            slots = hit[2]
+        else:
+            slots = table[layout.seg, layout.pos // block].long() * block + layout.pos % block
+            ctx.slots[id(table)] = (table, block, slots)
         k_buf, v_buf = cache.kv_buffers(visit.logical)
         k_buf[slots] = k
         v_buf[slots] = v
@@ -416,7 +431,7 @@ class StrictInkling2Model:
         evidence = VisitEvidence(self._topology)
         ctx = _ForwardContext(layout, cache, trace, capture, recorder, evidence, mutation)
         tokens = tokens.to(device=self.device, dtype=torch.long)
-        if bool(((tokens < 0) | (tokens >= cfg.vocab_size)).any()):
+        if debug_checks() and bool(((tokens < 0) | (tokens >= cfg.vocab_size)).any()):
             raise ValueError("token id outside the embedding table")
         partial = rmsnorm(w.embed[tokens], w.embed_norm, cfg.norm_eps)
         blocks: list[torch.Tensor] = []
@@ -466,6 +481,7 @@ class StrictInkling2Model:
         report["logical_visits"] = len(report["records"])
         report["mutated"] = mutation is not None
         if trace is not None and logprob is not None and bool(torch.isfinite(logprob).all()):
+            # Tracing is synchronous diagnostics anyway.
             trace.record_logprob(logprob.detach().float())
         return StrictForwardOutput(
             hidden=hidden,
@@ -503,10 +519,13 @@ class StrictInkling2Model:
             rows.append(selected_logprob(chunk, targets[i : i + _LOGIT_ROWS]))
         return torch.cat(rows)
 
-    def full_layout(self, positions: torch.Tensor) -> StrictLayout:
+    def full_layout(
+        self, positions: torch.Tensor, cu_seqlens: torch.Tensor | None = None
+    ) -> StrictLayout:
         cfg = self.config
         return full_layout(
             positions.to(self.device),
+            cu_seqlens=cu_seqlens,
             sconv_kernel=cfg.sconv_kernel,
             log_n_floor=cfg.log_n_floor,
             log_alpha=cfg.log_alpha,
@@ -523,17 +542,20 @@ class StrictInkling2Model:
         capture: bool = False,
         recorder: Any = None,
         mutation: Any = None,
+        cu_seqlens: torch.Tensor | None = None,
     ) -> StrictForwardOutput:
         """Packed training forward; ``positions`` restart at 0 at every document.
 
         ``targets[i]`` is the token whose logprob row ``i`` scores (``-100``
-        to skip). Autograd flows through every operator when enabled.
+        to skip). Autograd flows through every operator when enabled. Passing
+        ``cu_seqlens`` (document boundaries on the device) avoids the host sync
+        that finds them from ``positions``.
         """
         if tokens.shape != positions.shape or tokens.ndim != 1:
             raise ValueError("tokens and positions must be matching 1-D tensors")
         return self._run(
             tokens,
-            self.full_layout(positions),
+            self.full_layout(positions, cu_seqlens),
             None,
             targets=targets,
             return_logits=return_logits,
@@ -571,7 +593,11 @@ class StrictInkling2Model:
         )
         if tokens.numel() != layout.pos.numel():
             raise ValueError("token count does not match cache segments")
-        if positions is not None and not torch.equal(positions.to(self.device).long(), layout.pos):
+        if (
+            debug_checks()
+            and positions is not None
+            and not torch.equal(positions.to(self.device).long(), layout.pos)
+        ):
             raise ValueError("positions disagree with cache segments")
         with torch.no_grad():
             return self._run(

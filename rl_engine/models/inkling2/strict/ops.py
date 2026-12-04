@@ -14,11 +14,13 @@ model (``miles/backends/torchtitan_utils/models/inkling2``).
 from __future__ import annotations
 
 import os
+import weakref
 from typing import Callable
 
 import torch
 
-from rl_engine.models.inkling2.norm_clip import inkling_l2_clip, inkling_rmsnorm
+from rl_engine.models.inkling2.norm_clip import inkling_l2_clip_strict, inkling_rmsnorm
+from rl_engine.models.inkling2.relative_bias import project_relative_logits_strict
 from rl_engine.ops.norm.fixed_tree import fixed_sum_last
 
 from .weights import ControllerWeights
@@ -170,24 +172,51 @@ def fold_last(values: torch.Tensor) -> torch.Tensor:
     return acc
 
 
+_FP32_WEIGHTS: dict[int, tuple[weakref.ref, int, torch.Tensor]] = {}
+
+
+def _fp32_weight(weight: torch.Tensor) -> torch.Tensor:
+    """FP32 copy of a frozen norm weight, reused until the weight changes in place.
+
+    Weights that need a gradient are cast every call so autograd reaches them;
+    the copy is keyed on the tensor's version counter, so an engine's in-place
+    weight update invalidates it. Same values as ``weight.float()``.
+    """
+    if weight.dtype == torch.float32 or weight.requires_grad:
+        return weight
+    try:
+        version = weight._version
+    except RuntimeError:  # inference tensors have no version counter
+        return weight
+    hit = _FP32_WEIGHTS.get(id(weight))
+    if hit is not None and hit[0]() is weight and hit[1] == version:
+        return hit[2]
+    value = weight.float().contiguous()
+    _FP32_WEIGHTS[id(weight)] = (weakref.ref(weight), version, value)
+    return value
+
+
 def rmsnorm(x: torch.Tensor, weight: torch.Tensor | None, eps: float, out_dtype=torch.bfloat16):
     """``F.rms_norm(x.float(), weight.float(), eps).to(out_dtype)`` with the row Triton kernel."""
-    return inkling_rmsnorm(x, weight, eps=eps, out_dtype=out_dtype)
+    w = None if weight is None else _fp32_weight(weight)
+    return inkling_rmsnorm(x, w, eps=eps, out_dtype=out_dtype)
 
 
 def l2_clip(x, *, threshold: float, scale=None, output_scale=None) -> torch.Tensor:
-    """Miles ``QKL2Clip``: FP32 scale, fixed-tree head norm, clip, cast; optional tau."""
-    return inkling_l2_clip(x, threshold=threshold, scale=scale, output_scale=output_scale)
+    """Miles ``QKL2Clip``: FP32 scale, fixed-tree head norm, clip, cast; optional tau.
+
+    One fused Triton kernel (ink56-ops-kernels), bit-identical to ``inkling_l2_clip``.
+    """
+    return inkling_l2_clip_strict(x, threshold=threshold, scale=scale, output_scale=output_scale)
 
 
 def relative_logits(r: torch.Tensor, proj: torch.Tensor) -> torch.Tensor:
-    """``einsum('thd,de->the', r, proj.bf16)``: FP32 channel-order fold, one BF16 cast."""
-    w = proj.to(r.dtype).float()
-    rf = r.float()
-    out = rf[..., 0:1] * w[0]
-    for channel in range(1, w.shape[0]):
-        out = out + rf[..., channel : channel + 1] * w[channel]
-    return out.to(r.dtype)
+    """``einsum('thd,de->the', r, proj.bf16)``: FP32 channel-order fold, one BF16 cast.
+
+    Triton kernel of ink56-ops-kernels with ``exact=True`` (bit-identical to the
+    eager fold of ``project_relative_logits``); needs d_rel 16 and extent 1024.
+    """
+    return project_relative_logits_strict(r, proj, exact=True)
 
 
 def message_controller(
@@ -288,10 +317,20 @@ def lm_head_logits(hidden: torch.Tensor, unembed: torch.Tensor, valid: int, cap:
 
 
 def selected_logprob(capped_logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
-    """Batch-invariant Triton selected-token log-softmax (temperature 1, ignore -100)."""
+    """Batch-invariant Triton selected-token log-softmax (temperature 1, ignore -100).
+
+    The eager target-range check (a host sync) runs only with
+    ``RL_KERNEL_INKLING2_STRICT_DEBUG=1``; the kernel call is the same either way.
+    """
     from rl_engine.models.inkling2.lm_head_logprob import selected_logprob as _selected
 
-    return _selected(capped_logits, targets)
+    if os.environ.get("RL_KERNEL_INKLING2_STRICT_DEBUG") == "1":
+        return _selected(capped_logits, targets)
+    from rl_engine.backends.shared.triton.logprob.batch_invariant_logp import (
+        TritonBatchInvariantLogpOp,
+    )
+
+    return TritonBatchInvariantLogpOp()(capped_logits, targets, ignore_index=-100)
 
 
 __all__ = [
