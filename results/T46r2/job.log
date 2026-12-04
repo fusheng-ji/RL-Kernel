@@ -1,0 +1,1806 @@
++ TPS='1 2'
++ ATTN=triton
++ EA=(--engine-arg "attention_backend=\"$ATTN\"")
++ T=tools/validation/models/qwen3_5_moe_sglang_rollout.py
++ OVERLAY=<SGL>/python
++ export TRITON_CACHE_DIR=<OUT>/tmpwork/triton-cache HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
++ TRITON_CACHE_DIR=<OUT>/tmpwork/triton-cache
++ HF_HUB_OFFLINE=1
++ HF_HUB_DISABLE_TELEMETRY=1
++ unset WANDB_API_KEY HF_TOKEN
++ mkdir -p <OUT>/S0 <OUT>/S1 <OUT>/S2 <OUT>/S3 <OUT>/tmpwork
++ VIS=0,1
++ IFS=,
++ read -r -a GPUS
++ GIT='git -c safe.directory=*'
+++ nvidia-smi -i 0,1 --query-gpu=memory.used --format=csv,noheader,nounits
+++ awk '$1 > 1024'
+++ wc -l
++ BUSY=0
++ '[' 0 '!=' 0 ']'
++ '[' '!' -f <FIX>/fixture.json ']'
++ cp <FIX>/fixture.json <OUT>/S1/fixture.json
++ ls <A>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so
++ sha256sum <A>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so <B>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so
++ awk '{print $1}'
++ use <A>
++ cd <A>
++ export PYTHONPATH=<SGL>/python:<A>
++ PYTHONPATH=<SGL>/python:<A>
++ python -c 'import rl_engine.backends.extension as e; print('\''_C available'\'', e._EXT_AVAILABLE)'
++ use <A>
++ cd <A>
++ export PYTHONPATH=<SGL>/python:<A>
++ PYTHONPATH=<SGL>/python:<A>
++ CUDA_VISIBLE_DEVICES=0,1
++ python -m pytest -v -rfs -p no:cacheprovider tests/integrations/engines/rollout/sglang
++ use <B>
++ cd <B>
++ export PYTHONPATH=<SGL>/python:<B>
++ PYTHONPATH=<SGL>/python:<B>
++ CUDA_VISIBLE_DEVICES=0
++ python -m pytest -v -rfs -p no:cacheprovider tests/integrations/engines/rollout/sglang
++++ readlink -f <SITE_FS_PATH>
+++ dirname <SITE_FS_PATH>
++ HERE=<SITE_FS_PATH>
++ use <A>
++ cd <A>
++ export PYTHONPATH=<SGL>/python:<A>
++ PYTHONPATH=<SGL>/python:<A>
++ python <SITE_FS_PATH> <SGL>
++ GATE=0
++ cat <OUT>/S3/preflight-gate.txt
+WARNING 12-04 01:11:56 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:11:56 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:11:56 [RL-Kernel]: KernelRegistry initialized for cuda
+{
+ "imported_from_overlay": true,
+ "dist_version": "0.5.24.dev105+g6840aa6",
+ "digest": "8a300d058c58b82ce78bcc22d0e307a3b772057e2e3f050b0719b79eeab2aa59",
+ "tested": "sglang-miles 297e54fd (SGLang of the miles 65feb4a6 Qwen3.6 recipe)",
+ "refusal": null
+}
+OK: the imported SGLang is sglang-miles 297e54fd; the dist version above is the image's pip metadata and is expected to differ
++ '[' 0 '!=' 0 ']'
++ export CUDA_VISIBLE_DEVICES=0
++ CUDA_VISIBLE_DEVICES=0
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/preflight --engine-arg 'attention_backend="triton"' --mode observe --tp 1 --new-tokens 2
++ python - <OUT>/tmpwork/preflight/run.json
++ PRE=0
++ cat <OUT>/S3/preflight-engine.txt
+{"engine_started": true, "full_attn_backend_class": "TritonAttnBackend", "readback_clean": {"rank0": true}}
++ tail -40 <OUT>/S3/preflight-engine.log
+  "forwards": {
+    "rank0": 6
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 18,
+  "capture_vs_sglang": {
+    "rows": 18,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.028364181518554688
+  },
+  "batch_vs_single": {
+    "rows": 2,
+    "same_tokens": true,
+    "bitwise_equal_rows": 0
+  },
+  "batch_repeat": {
+    "rows": 8,
+    "bitwise_equal_rows": 8
+  },
+  "pass": true
+}
++ '[' 0 '!=' 0 ']'
++ R=<OUT>/tmpwork/runs
++ mkdir -p <OUT>/tmpwork/runs
++ for TP in $TPS
++ '[' 1 = 1 ']'
++ export CUDA_VISIBLE_DEVICES=0
++ CUDA_VISIBLE_DEVICES=0
++ use <A>
++ cd <A>
++ export PYTHONPATH=<SGL>/python:<A>
++ PYTHONPATH=<SGL>/python:<A>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe --engine-arg 'attention_backend="triton"' --mode observe --tp 1
+WARNING 12-04 01:13:49 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:13:49 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:13:49 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:13:50] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:13:54] No HuggingFace chat template found
+WARNING 12-04 01:14:01 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:14:01 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:14:01 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:14:02 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:14:02 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:14:02 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:14:05] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.29s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.29s/it]
+[2026-12-04 01:14:21] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:14:21] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true
+  },
+  "forwards": {
+    "rank0": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.028801679611206055
+  },
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": false,
+    "bitwise_equal_rows": 0
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc observe tp1=0
++ echo 'rc observe tp1=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-partial --engine-arg 'attention_backend="triton"' --mode partial --tp 1 --shadow
+WARNING 12-04 01:14:47 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:14:47 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:14:47 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:14:47] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:14:52] No HuggingFace chat template found
+WARNING 12-04 01:14:59 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:14:59 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:14:59 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:15:00 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:15:00 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:15:00 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:15:03] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.28s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.28s/it]
+[2026-12-04 01:15:19] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:15:19] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true
+  },
+  "forwards": {
+    "rank0": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 11,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.030133724212646484
+  },
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": false,
+    "bitwise_equal_rows": 0
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc partial tp1=0
++ echo 'rc partial tp1=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-strict --engine-arg 'attention_backend="triton"' --mode strict --tp 1 --expect-refusal 'strict mode needs an RL-Kernel operator' --expect-refusal 'gdn_recurrence (Task 23, 24'
+WARNING 12-04 01:15:46 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:15:46 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:15:46 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:15:46] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:15:51] No HuggingFace chat template found
+WARNING 12-04 01:15:57 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:15:57 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:15:57 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:15:58 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:15:58 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:15:58 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:16:02] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.21s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.21s/it]
+[2026-12-04 01:16:11] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 378, in wrapper
+    modified = hook(result, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 121, in after_init_attention_backends
+    install_in_model_runner(worker.model_runner, config)
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 203, in install_in_model_runner
+    handle = adapter.install_qwen3_5_moe_sglang(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/qwen3_5_moe.py", line 866, in install_qwen3_5_moe_sglang
+    raise RuntimeError("Qwen3.6 SGLang rollout: " + " | ".join(refusals))
+RuntimeError: Qwen3.6 SGLang rollout: strict mode needs an RL-Kernel operator for every family; unbound: embedding (Task 9; SGLang runs VocabParallelEmbedding (F.embedding; TP>1 masked all-reduce)); residual_norm (Task 10; SGLang runs GemmaRMSNorm (sgl_kernel gemma_[fused_add_]rmsnorm)); projection (Task 12; SGLang runs UnquantizedLinearMethod.apply (F.linear / BF16 GEMM)); gdn_conv (Task 21; SGLang runs causal conv1d update / fn (Triton), conv state in MambaPool); gdn_gating (Task 22; SGLang runs g = -exp(A_log)*softplus(a+dt_bias), beta = sigmoid(b)); gdn_recurrence (Task 23, 24; SGLang runs fused recurrent packed decode / chunk_gated_delta_rule); gdn_state (Task 26; SGLang runs MambaPool conv/temporal state, mamba_cache_indices); gdn_output_norm (Task 10, 22; SGLang runs fla RMSNormGated: rmsnorm(x)*w*silu(z) (Triton)); qk_norm (Task 10; SGLang runs Gemma (1+w) RMSNorm of Q and K heads); full_attention (Task 15, 16; SGLang runs RadixAttention -> hybrid backend full-attention); attention_gate (Task 14; SGLang runs fused_sigmoid_mul: attn *= sigmoid(gate)); router (Task 12, 29; SGLang runs router GEMM + TopK (softmax, top-8, renormalize)); experts (Task 14, 30, 31, 32; SGLang runs FusedMoE runner (Triton / FlashInfer TRT-LLM)); shared_expert (Task 14, 31, 33; SGLang runs Qwen2MoeMLP: gate_up GEMM, SiluAndMul, down GEMM); moe_combine (Task 33, 34; SGLang runs routed sum + fused_gate_sigmoid_mul_add shared gate); lm_head (Task 17; SGLang runs LogitsProcessor._compute_lm_head (BF16 matmul, FP32 cast))
+
+[2026-12-04 01:16:11] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": true,
+  "refusal_names": {
+    "strict mode needs an RL-Kernel operator": true,
+    "gdn_recurrence (Task 23, 24": true
+  },
+  "pass": true
+}
+rc strict tp1=0
++ echo 'rc strict tp1=0'
++ SGLANG_ENABLE_GDN_DECODE_FUSED_PROJ_CONV=0
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe-splitproj --engine-arg 'attention_backend="triton"' --mode observe --tp 1
+WARNING 12-04 01:16:23 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:16:23 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:16:23 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:16:23] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:16:27] No HuggingFace chat template found
+WARNING 12-04 01:16:35 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:16:35 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:16:35 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:16:35 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:16:35 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:16:35 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:16:39] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.19s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.19s/it]
+[2026-12-04 01:16:54] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:16:54] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true
+  },
+  "forwards": {
+    "rank0": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.028801679611206055
+  },
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": false,
+    "bitwise_equal_rows": 0
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc observe-splitproj tp1=0
++ echo 'rc observe-splitproj tp1=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe-nooverlap --engine-arg 'attention_backend="triton"' --mode observe --tp 1 --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true
+WARNING 12-04 01:17:21 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:17:21 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:17:21 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:17:22] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:17:26] No HuggingFace chat template found
+WARNING 12-04 01:17:33 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:17:33 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:17:33 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:17:33 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:17:33 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:17:33 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:17:37] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.25s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.25s/it]
+[2026-12-04 01:17:53] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:17:53] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true
+  },
+  "forwards": {
+    "rank0": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.028801679611206055
+  },
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": false,
+    "bitwise_equal_rows": 0
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc observe-nooverlap tp1=0
++ echo 'rc observe-nooverlap tp1=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe-noradix --engine-arg 'attention_backend="triton"' --mode observe --tp 1 --engine-arg disable_radix_cache=true
+WARNING 12-04 01:18:20 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:18:20 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:18:20 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:18:20] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:18:24] No HuggingFace chat template found
+WARNING 12-04 01:18:31 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:18:31 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:18:31 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:18:32 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:18:32 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:18:32 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:18:36] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.20s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.20s/it]
+[2026-12-04 01:18:51] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:18:51] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true
+  },
+  "forwards": {
+    "rank0": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.028801679611206055
+  },
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": false,
+    "bitwise_equal_rows": 0
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
++ echo 'rc observe-noradix tp1=0'
+rc observe-noradix tp1=0
++ use <B>
++ cd <B>
++ export PYTHONPATH=<SGL>/python:<B>
++ PYTHONPATH=<SGL>/python:<B>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-partial-gdn --engine-arg 'attention_backend="triton"' --mode partial --tp 1 --shadow --engine-arg disable_radix_cache=true
+WARNING 12-04 01:19:18 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:19:18 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:19:18 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:19:18] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:19:22] No HuggingFace chat template found
+WARNING 12-04 01:19:29 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:19:29 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:19:29 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:19:30 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:19:30 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:19:30 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:19:34] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.16s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.16s/it]
+[2026-12-04 01:19:44] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:19:44] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true
+  },
+  "forwards": {
+    "rank0": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 11,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "causal_conv1d_sequence + gated_delta_rule_recurrent (rl_engine.ops.linear_attn, GDNContract vllm_decode_v1); state: copy-only gather/scatter of SGLang's MambaPool slots": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.030045032501220703
+  },
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": true,
+    "bitwise_equal_rows": 16
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc partial-gdn tp1=0
++ echo 'rc partial-gdn tp1=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-partial-gdn-nooverlap --engine-arg 'attention_backend="triton"' --mode partial --tp 1 --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true
+WARNING 12-04 01:20:01 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:20:01 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:20:01 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:20:01] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:20:06] No HuggingFace chat template found
+WARNING 12-04 01:20:13 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:20:13 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:20:13 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:20:13 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:20:13 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:20:13 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:20:17] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.22s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.22s/it]
+[2026-12-04 01:20:27] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:20:27] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=512,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true
+  },
+  "forwards": {
+    "rank0": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 11,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "causal_conv1d_sequence + gated_delta_rule_recurrent (rl_engine.ops.linear_attn, GDNContract vllm_decode_v1); state: copy-only gather/scatter of SGLang's MambaPool slots": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.030045032501220703
+  },
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": true,
+    "bitwise_equal_rows": 16
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc partial-gdn-nooverlap tp1=0
++ echo 'rc partial-gdn-nooverlap tp1=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-strict-gdn --engine-arg 'attention_backend="triton"' --mode strict --tp 1 --engine-arg disable_radix_cache=true --expect-refusal 'strict mode needs an RL-Kernel operator' --expect-refusal 'projection (Task 12'
+WARNING 12-04 01:20:44 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:20:44 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:20:44 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:20:45] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:20:49] No HuggingFace chat template found
+WARNING 12-04 01:20:56 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:20:56 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:20:56 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:20:57 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:20:57 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:20:57 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:21:00] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.29s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.29s/it]
+[2026-12-04 01:21:09] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 378, in wrapper
+    modified = hook(result, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<B>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 121, in after_init_attention_backends
+    install_in_model_runner(worker.model_runner, config)
+  File "<B>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 203, in install_in_model_runner
+    handle = adapter.install_qwen3_5_moe_sglang(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<B>/rl_engine/integrations/engines/rollout/sglang/qwen3_5_moe.py", line 866, in install_qwen3_5_moe_sglang
+    raise RuntimeError("Qwen3.6 SGLang rollout: " + " | ".join(refusals))
+RuntimeError: Qwen3.6 SGLang rollout: strict mode needs an RL-Kernel operator for every family; unbound: embedding (Task 9; SGLang runs VocabParallelEmbedding (F.embedding; TP>1 masked all-reduce)); residual_norm (Task 10; SGLang runs GemmaRMSNorm (sgl_kernel gemma_[fused_add_]rmsnorm)); projection (Task 12; SGLang runs UnquantizedLinearMethod.apply (F.linear / BF16 GEMM)); gdn_output_norm (Task 10, 22; SGLang runs fla RMSNormGated: rmsnorm(x)*w*silu(z) (Triton)); qk_norm (Task 10; SGLang runs Gemma (1+w) RMSNorm of Q and K heads); full_attention (Task 15, 16; SGLang runs RadixAttention -> hybrid backend full-attention); attention_gate (Task 14; SGLang runs fused_sigmoid_mul: attn *= sigmoid(gate)); router (Task 12, 29; SGLang runs router GEMM + TopK (softmax, top-8, renormalize)); experts (Task 14, 30, 31, 32; SGLang runs FusedMoE runner (Triton / FlashInfer TRT-LLM)); shared_expert (Task 14, 31, 33; SGLang runs Qwen2MoeMLP: gate_up GEMM, SiluAndMul, down GEMM); moe_combine (Task 33, 34; SGLang runs routed sum + fused_gate_sigmoid_mul_add shared gate); lm_head (Task 17; SGLang runs LogitsProcessor._compute_lm_head (BF16 matmul, FP32 cast))
+
+[2026-12-04 01:21:09] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": true,
+  "refusal_names": {
+    "strict mode needs an RL-Kernel operator": true,
+    "projection (Task 12": true
+  },
+  "pass": true
+}
+rc strict-gdn tp1=0
++ echo 'rc strict-gdn tp1=0'
++ for TP in $TPS
++ '[' 2 = 1 ']'
++ export CUDA_VISIBLE_DEVICES=0,1
++ CUDA_VISIBLE_DEVICES=0,1
++ use <A>
++ cd <A>
++ export PYTHONPATH=<SGL>/python:<A>
++ PYTHONPATH=<SGL>/python:<A>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-observe --engine-arg 'attention_backend="triton"' --mode observe --tp 2
+WARNING 12-04 01:21:22 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:21:22 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:21:22 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:21:22] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:21:26] No HuggingFace chat template found
+WARNING 12-04 01:21:33 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:21:33 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:21:33 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:21:34 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:21:34 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:21:34 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:21:34 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:21:34 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:21:34 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:21:59 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s][2026-12-04 01:21:59 TP1] using attn output gate!
+Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.02s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.02s/it]
+[2026-12-04 01:22:26 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:22:26 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:22:26 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:22:26 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:22:34 TP0] multimem all-gather disabled (no multicast for world_size=2)
+[2026-12-04 01:22:34 TP1] multimem all-gather disabled (no multicast for world_size=2)
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true,
+    "rank1": true
+  },
+  "forwards": {
+    "rank0": 48,
+    "rank1": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    },
+    "rank1": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.02944469451904297
+  },
+  "capture_identical_across_ranks": true,
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": true,
+    "bitwise_equal_rows": 16
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc observe tp2=0
++ echo 'rc observe tp2=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-partial --engine-arg 'attention_backend="triton"' --mode partial --tp 2 --shadow
+WARNING 12-04 01:22:53 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:22:53 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:22:53 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:22:53] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:22:58] No HuggingFace chat template found
+WARNING 12-04 01:23:05 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:23:05 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:23:05 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:23:05 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:23:05 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:23:05 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:23:06 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:23:06 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:23:06 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:23:10 TP0] using attn output gate!
+[2026-12-04 01:23:10 TP1] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.03s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.03s/it]
+[2026-12-04 01:23:28 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:23:28 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:23:28 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:23:28 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:23:29 TP0] multimem all-gather disabled (no multicast for world_size=2)
+[2026-12-04 01:23:29 TP1] multimem all-gather disabled (no multicast for world_size=2)
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true,
+    "rank1": true
+  },
+  "forwards": {
+    "rank0": 48,
+    "rank1": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 11,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    },
+    "rank1": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 11,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.02944469451904297
+  },
+  "capture_identical_across_ranks": true,
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": true,
+    "bitwise_equal_rows": 16
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc partial tp2=0
++ echo 'rc partial tp2=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-strict --engine-arg 'attention_backend="triton"' --mode strict --tp 2 --expect-refusal 'strict mode needs an RL-Kernel operator' --expect-refusal 'gdn_recurrence (Task 23, 24'
+WARNING 12-04 01:23:46 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:23:46 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:23:46 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:23:46] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:23:51] No HuggingFace chat template found
+WARNING 12-04 01:23:58 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:23:58 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:23:58 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:23:58 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:23:58 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:23:58 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:23:58 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:23:58 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:23:58 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:24:03 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s][2026-12-04 01:24:03 TP1] using attn output gate!
+Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.01s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.01s/it]
+[2026-12-04 01:24:10 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 378, in wrapper
+    modified = hook(result, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 121, in after_init_attention_backends
+    install_in_model_runner(worker.model_runner, config)
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 203, in install_in_model_runner
+    handle = adapter.install_qwen3_5_moe_sglang(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/qwen3_5_moe.py", line 866, in install_qwen3_5_moe_sglang
+    raise RuntimeError("Qwen3.6 SGLang rollout: " + " | ".join(refusals))
+RuntimeError: Qwen3.6 SGLang rollout: strict mode needs an RL-Kernel operator for every family; unbound: embedding (Task 9; SGLang runs VocabParallelEmbedding (F.embedding; TP>1 masked all-reduce)); residual_norm (Task 10; SGLang runs GemmaRMSNorm (sgl_kernel gemma_[fused_add_]rmsnorm)); projection (Task 12; SGLang runs UnquantizedLinearMethod.apply (F.linear / BF16 GEMM)); gdn_conv (Task 21; SGLang runs causal conv1d update / fn (Triton), conv state in MambaPool); gdn_gating (Task 22; SGLang runs g = -exp(A_log)*softplus(a+dt_bias), beta = sigmoid(b)); gdn_recurrence (Task 23, 24; SGLang runs fused recurrent packed decode / chunk_gated_delta_rule); gdn_state (Task 26; SGLang runs MambaPool conv/temporal state, mamba_cache_indices); gdn_output_norm (Task 10, 22; SGLang runs fla RMSNormGated: rmsnorm(x)*w*silu(z) (Triton)); qk_norm (Task 10; SGLang runs Gemma (1+w) RMSNorm of Q and K heads); full_attention (Task 15, 16; SGLang runs RadixAttention -> hybrid backend full-attention); attention_gate (Task 14; SGLang runs fused_sigmoid_mul: attn *= sigmoid(gate)); router (Task 12, 29; SGLang runs router GEMM + TopK (softmax, top-8, renormalize)); experts (Task 14, 30, 31, 32; SGLang runs FusedMoE runner (Triton / FlashInfer TRT-LLM)); shared_expert (Task 14, 31, 33; SGLang runs Qwen2MoeMLP: gate_up GEMM, SiluAndMul, down GEMM); moe_combine (Task 33, 34; SGLang runs routed sum + fused_gate_sigmoid_mul_add shared gate); tp_reduction (Task 38; SGLang runs layer-boundary all-reduce of partial sums (TP > 1)); lm_head (Task 17; SGLang runs LogitsProcessor._compute_lm_head (BF16 matmul, FP32 cast))
+
+[2026-12-04 01:24:10 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 378, in wrapper
+    modified = hook(result, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 121, in after_init_attention_backends
+    install_in_model_runner(worker.model_runner, config)
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 203, in install_in_model_runner
+    handle = adapter.install_qwen3_5_moe_sglang(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/qwen3_5_moe.py", line 866, in install_qwen3_5_moe_sglang
+    raise RuntimeError("Qwen3.6 SGLang rollout: " + " | ".join(refusals))
+RuntimeError: Qwen3.6 SGLang rollout: strict mode needs an RL-Kernel operator for every family; unbound: embedding (Task 9; SGLang runs VocabParallelEmbedding (F.embedding; TP>1 masked all-reduce)); residual_norm (Task 10; SGLang runs GemmaRMSNorm (sgl_kernel gemma_[fused_add_]rmsnorm)); projection (Task 12; SGLang runs UnquantizedLinearMethod.apply (F.linear / BF16 GEMM)); gdn_conv (Task 21; SGLang runs causal conv1d update / fn (Triton), conv state in MambaPool); gdn_gating (Task 22; SGLang runs g = -exp(A_log)*softplus(a+dt_bias), beta = sigmoid(b)); gdn_recurrence (Task 23, 24; SGLang runs fused recurrent packed decode / chunk_gated_delta_rule); gdn_state (Task 26; SGLang runs MambaPool conv/temporal state, mamba_cache_indices); gdn_output_norm (Task 10, 22; SGLang runs fla RMSNormGated: rmsnorm(x)*w*silu(z) (Triton)); qk_norm (Task 10; SGLang runs Gemma (1+w) RMSNorm of Q and K heads); full_attention (Task 15, 16; SGLang runs RadixAttention -> hybrid backend full-attention); attention_gate (Task 14; SGLang runs fused_sigmoid_mul: attn *= sigmoid(gate)); router (Task 12, 29; SGLang runs router GEMM + TopK (softmax, top-8, renormalize)); experts (Task 14, 30, 31, 32; SGLang runs FusedMoE runner (Triton / FlashInfer TRT-LLM)); shared_expert (Task 14, 31, 33; SGLang runs Qwen2MoeMLP: gate_up GEMM, SiluAndMul, down GEMM); moe_combine (Task 33, 34; SGLang runs routed sum + fused_gate_sigmoid_mul_add shared gate); tp_reduction (Task 38; SGLang runs layer-boundary all-reduce of partial sums (TP > 1)); lm_head (Task 17; SGLang runs LogitsProcessor._compute_lm_head (BF16 matmul, FP32 cast))
+
+[2026-12-04 01:24:10] Received sigquit from a child process. It usually means the child failed.
+[2026-12-04 01:24:10] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": true,
+  "refusal_names": {
+    "strict mode needs an RL-Kernel operator": true,
+    "gdn_recurrence (Task 23, 24": true
+  },
+  "pass": true
+}
+rc strict tp2=0
++ echo 'rc strict tp2=0'
++ SGLANG_ENABLE_GDN_DECODE_FUSED_PROJ_CONV=0
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-observe-splitproj --engine-arg 'attention_backend="triton"' --mode observe --tp 2
+WARNING 12-04 01:24:22 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:24:22 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:24:22 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:24:22] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:24:27] No HuggingFace chat template found
+WARNING 12-04 01:24:34 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:24:34 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:24:34 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:24:34 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:24:34 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:24:34 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:24:34 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:24:34 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:24:34 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:24:39 TP1] using attn output gate!
+[2026-12-04 01:24:39 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.04s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.04s/it]
+[2026-12-04 01:24:57 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:24:57 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:24:57 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:24:57 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:24:57 TP0] multimem all-gather disabled (no multicast for world_size=2)
+[2026-12-04 01:24:57 TP1] multimem all-gather disabled (no multicast for world_size=2)
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true,
+    "rank1": true
+  },
+  "forwards": {
+    "rank0": 48,
+    "rank1": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    },
+    "rank1": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.02944469451904297
+  },
+  "capture_identical_across_ranks": true,
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": true,
+    "bitwise_equal_rows": 16
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc observe-splitproj tp2=0
++ echo 'rc observe-splitproj tp2=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-observe-nooverlap --engine-arg 'attention_backend="triton"' --mode observe --tp 2 --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true
+WARNING 12-04 01:25:15 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:25:15 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:25:15 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:25:15] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:25:19] No HuggingFace chat template found
+WARNING 12-04 01:25:26 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:25:26 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:25:26 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:25:27 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:25:27 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:25:27 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:25:27 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:25:27 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:25:27 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:25:32 TP1] using attn output gate!
+[2026-12-04 01:25:32 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:04<00:00,  5.00s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:04<00:00,  5.00s/it]
+[2026-12-04 01:25:50 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:25:50 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:25:50 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:25:50 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:25:50 TP0] multimem all-gather disabled (no multicast for world_size=2)
+[2026-12-04 01:25:50 TP1] multimem all-gather disabled (no multicast for world_size=2)
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true,
+    "rank1": true
+  },
+  "forwards": {
+    "rank0": 48,
+    "rank1": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    },
+    "rank1": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.02944469451904297
+  },
+  "capture_identical_across_ranks": true,
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": true,
+    "bitwise_equal_rows": 16
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc observe-nooverlap tp2=0
++ echo 'rc observe-nooverlap tp2=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-observe-noradix --engine-arg 'attention_backend="triton"' --mode observe --tp 2 --engine-arg disable_radix_cache=true
+WARNING 12-04 01:26:07 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:26:07 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:26:07 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:26:07] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:26:12] No HuggingFace chat template found
+WARNING 12-04 01:26:19 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:26:19 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:26:19 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:26:19 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:26:19 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:26:19 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:26:20 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:26:20 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:26:20 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:26:25 TP1] using attn output gate!
+[2026-12-04 01:26:25 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.05s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.05s/it]
+[2026-12-04 01:26:42 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:26:42 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:26:42 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:26:42 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:26:42 TP1] multimem all-gather disabled (no multicast for world_size=2)
+[2026-12-04 01:26:42 TP0] multimem all-gather disabled (no multicast for world_size=2)
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true,
+    "rank1": true
+  },
+  "forwards": {
+    "rank0": 48,
+    "rank1": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    },
+    "rank1": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 9,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "native: RadixLinearAttention": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "native: fused_qk_gemma_rmsnorm_rope_gate": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.02944469451904297
+  },
+  "capture_identical_across_ranks": true,
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": true,
+    "bitwise_equal_rows": 16
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc observe-noradix tp2=0
++ echo 'rc observe-noradix tp2=0'
++ use <B>
++ cd <B>
++ export PYTHONPATH=<SGL>/python:<B>
++ PYTHONPATH=<SGL>/python:<B>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-partial-gdn --engine-arg 'attention_backend="triton"' --mode partial --tp 2 --shadow --engine-arg disable_radix_cache=true
+WARNING 12-04 01:26:59 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:26:59 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:26:59 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:27:00] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:27:04] No HuggingFace chat template found
+WARNING 12-04 01:27:11 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:27:11 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:27:11 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:27:11 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:27:11 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:27:11 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:27:12 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:27:12 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:27:12 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:27:17 TP1] using attn output gate!
+[2026-12-04 01:27:17 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.06s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.06s/it]
+[2026-12-04 01:27:25 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:27:25 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:27:25 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:27:25 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:27:26 TP1] multimem all-gather disabled (no multicast for world_size=2)
+[2026-12-04 01:27:26 TP0] multimem all-gather disabled (no multicast for world_size=2)
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true,
+    "rank1": true
+  },
+  "forwards": {
+    "rank0": 48,
+    "rank1": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 11,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "causal_conv1d_sequence + gated_delta_rule_recurrent (rl_engine.ops.linear_attn, GDNContract vllm_decode_v1); state: copy-only gather/scatter of SGLang's MambaPool slots": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    },
+    "rank1": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 11,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "causal_conv1d_sequence + gated_delta_rule_recurrent (rl_engine.ops.linear_attn, GDNContract vllm_decode_v1); state: copy-only gather/scatter of SGLang's MambaPool slots": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.029343128204345703
+  },
+  "capture_identical_across_ranks": true,
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": true,
+    "bitwise_equal_rows": 16
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc partial-gdn tp2=0
++ echo 'rc partial-gdn tp2=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-partial-gdn-nooverlap --engine-arg 'attention_backend="triton"' --mode partial --tp 2 --engine-arg disable_radix_cache=true --engine-arg disable_overlap_schedule=true
+WARNING 12-04 01:27:43 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:27:43 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:27:43 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:27:43] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:27:48] No HuggingFace chat template found
+WARNING 12-04 01:27:55 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:27:55 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:27:55 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:27:55 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:27:55 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:27:55 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:27:55 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:27:55 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:27:55 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:28:00 TP1] using attn output gate!
+[2026-12-04 01:28:00 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:04<00:00,  4.99s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:04<00:00,  4.99s/it]
+[2026-12-04 01:28:08 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:28:08 TP1] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:28:08 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:28:08 TP0] Using default MoE kernel config. Performance might be sub-optimal! Config file not found at <SGL>/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=256,N=256,device_name=NVIDIA_H100_down.json, you can create them with https://github.com/sgl-project/sglang/tree/main/benchmark/kernels/fused_moe_triton
+[2026-12-04 01:28:09 TP0] multimem all-gather disabled (no multicast for world_size=2)
+[2026-12-04 01:28:09 TP1] multimem all-gather disabled (no multicast for world_size=2)
+{
+  "engine_started": true,
+  "ranks_reported": true,
+  "readback_clean": {
+    "rank0": true,
+    "rank1": true
+  },
+  "forwards": {
+    "rank0": 48,
+    "rank1": 48
+  },
+  "implementations": {
+    "rank0": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 11,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "causal_conv1d_sequence + gated_delta_rule_recurrent (rl_engine.ops.linear_attn, GDNContract vllm_decode_v1); state: copy-only gather/scatter of SGLang's MambaPool slots": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    },
+    "rank1": {
+      "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+      "native: GemmaRMSNorm": 11,
+      "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+      "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+      "causal_conv1d_sequence + gated_delta_rule_recurrent (rl_engine.ops.linear_attn, GDNContract vllm_decode_v1); state: copy-only gather/scatter of SGLang's MambaPool slots": 3,
+      "native: RMSNorm": 3,
+      "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+      "native: TopK": 4,
+      "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+      "native: SiluAndMul": 4,
+      "native: fused_gate_sigmoid_mul_add": 4,
+      "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+      "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+      "native: RadixAttention": 1,
+      "native: fused_sigmoid_mul": 1,
+      "native: LogitsProcessor": 1
+    }
+  },
+  "capture_rows": 144,
+  "capture_vs_sglang": {
+    "rows": 144,
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.029343128204345703
+  },
+  "capture_identical_across_ranks": true,
+  "batch_vs_single": {
+    "rows": 16,
+    "same_tokens": true,
+    "bitwise_equal_rows": 16
+  },
+  "batch_repeat": {
+    "rows": 64,
+    "bitwise_equal_rows": 64
+  },
+  "pass": true
+}
+rc partial-gdn-nooverlap tp2=0
++ echo 'rc partial-gdn-nooverlap tp2=0'
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp2-strict-gdn --engine-arg 'attention_backend="triton"' --mode strict --tp 2 --engine-arg disable_radix_cache=true --expect-refusal 'strict mode needs an RL-Kernel operator' --expect-refusal 'projection (Task 12'
+WARNING 12-04 01:28:26 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:28:26 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:28:26 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:28:27] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:28:31] No HuggingFace chat template found
+WARNING 12-04 01:28:38 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:28:38 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:28:38 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:28:38 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:28:38 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:28:38 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:28:39 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:28:39 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:28:39 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:28:43 TP1] using attn output gate!
+[2026-12-04 01:28:43 TP0] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.07s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:05<00:00,  5.07s/it]
+[2026-12-04 01:28:50 TP0] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 378, in wrapper
+    modified = hook(result, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<B>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 121, in after_init_attention_backends
+    install_in_model_runner(worker.model_runner, config)
+  File "<B>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 203, in install_in_model_runner
+    handle = adapter.install_qwen3_5_moe_sglang(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<B>/rl_engine/integrations/engines/rollout/sglang/qwen3_5_moe.py", line 866, in install_qwen3_5_moe_sglang
+    raise RuntimeError("Qwen3.6 SGLang rollout: " + " | ".join(refusals))
+RuntimeError: Qwen3.6 SGLang rollout: strict mode needs an RL-Kernel operator for every family; unbound: embedding (Task 9; SGLang runs VocabParallelEmbedding (F.embedding; TP>1 masked all-reduce)); residual_norm (Task 10; SGLang runs GemmaRMSNorm (sgl_kernel gemma_[fused_add_]rmsnorm)); projection (Task 12; SGLang runs UnquantizedLinearMethod.apply (F.linear / BF16 GEMM)); gdn_output_norm (Task 10, 22; SGLang runs fla RMSNormGated: rmsnorm(x)*w*silu(z) (Triton)); qk_norm (Task 10; SGLang runs Gemma (1+w) RMSNorm of Q and K heads); full_attention (Task 15, 16; SGLang runs RadixAttention -> hybrid backend full-attention); attention_gate (Task 14; SGLang runs fused_sigmoid_mul: attn *= sigmoid(gate)); router (Task 12, 29; SGLang runs router GEMM + TopK (softmax, top-8, renormalize)); experts (Task 14, 30, 31, 32; SGLang runs FusedMoE runner (Triton / FlashInfer TRT-LLM)); shared_expert (Task 14, 31, 33; SGLang runs Qwen2MoeMLP: gate_up GEMM, SiluAndMul, down GEMM); moe_combine (Task 33, 34; SGLang runs routed sum + fused_gate_sigmoid_mul_add shared gate); tp_reduction (Task 38; SGLang runs layer-boundary all-reduce of partial sums (TP > 1)); lm_head (Task 17; SGLang runs LogitsProcessor._compute_lm_head (BF16 matmul, FP32 cast))
+
+[2026-12-04 01:28:50 TP1] Scheduler hit an exception: Traceback (most recent call last):
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 6362, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 568, in __init__
+    self.init_model_worker()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1145, in init_model_worker
+    self.init_all_attention_backends()
+  File "<SGL>/python/sglang/srt/managers/scheduler.py", line 1115, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "<SGL>/python/sglang/srt/plugins/hook_registry.py", line 378, in wrapper
+    modified = hook(result, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<B>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 121, in after_init_attention_backends
+    install_in_model_runner(worker.model_runner, config)
+  File "<B>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 203, in install_in_model_runner
+    handle = adapter.install_qwen3_5_moe_sglang(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<B>/rl_engine/integrations/engines/rollout/sglang/qwen3_5_moe.py", line 866, in install_qwen3_5_moe_sglang
+    raise RuntimeError("Qwen3.6 SGLang rollout: " + " | ".join(refusals))
+RuntimeError: Qwen3.6 SGLang rollout: strict mode needs an RL-Kernel operator for every family; unbound: embedding (Task 9; SGLang runs VocabParallelEmbedding (F.embedding; TP>1 masked all-reduce)); residual_norm (Task 10; SGLang runs GemmaRMSNorm (sgl_kernel gemma_[fused_add_]rmsnorm)); projection (Task 12; SGLang runs UnquantizedLinearMethod.apply (F.linear / BF16 GEMM)); gdn_output_norm (Task 10, 22; SGLang runs fla RMSNormGated: rmsnorm(x)*w*silu(z) (Triton)); qk_norm (Task 10; SGLang runs Gemma (1+w) RMSNorm of Q and K heads); full_attention (Task 15, 16; SGLang runs RadixAttention -> hybrid backend full-attention); attention_gate (Task 14; SGLang runs fused_sigmoid_mul: attn *= sigmoid(gate)); router (Task 12, 29; SGLang runs router GEMM + TopK (softmax, top-8, renormalize)); experts (Task 14, 30, 31, 32; SGLang runs FusedMoE runner (Triton / FlashInfer TRT-LLM)); shared_expert (Task 14, 31, 33; SGLang runs Qwen2MoeMLP: gate_up GEMM, SiluAndMul, down GEMM); moe_combine (Task 33, 34; SGLang runs routed sum + fused_gate_sigmoid_mul_add shared gate); tp_reduction (Task 38; SGLang runs layer-boundary all-reduce of partial sums (TP > 1)); lm_head (Task 17; SGLang runs LogitsProcessor._compute_lm_head (BF16 matmul, FP32 cast))
+
+[2026-12-04 01:28:50] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": true,
+  "refusal_names": {
+    "strict mode needs an RL-Kernel operator": true,
+    "projection (Task 12": true
+  },
+  "pass": true
+}
+rc strict-gdn tp2=0
++ echo 'rc strict-gdn tp2=0'
++ [[  1 2  == *\ \1\ * ]]
++ export CUDA_VISIBLE_DEVICES=0
++ CUDA_VISIBLE_DEVICES=0
++ cd <A>
++ export PYTHONPATH=<A>
++ PYTHONPATH=<A>
++ python tools/validation/models/qwen3_5_moe_sglang_rollout.py run --model <FIX> --out <OUT>/tmpwork/runs/tp1-observe-image-sglang --engine-arg 'attention_backend="triton"' --mode observe --tp 1 --expect-refusal 'is not a validated revision'
+WARNING 12-04 01:29:05 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:29:05 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:29:05 [RL-Kernel]: KernelRegistry initialized for cuda
+[2026-12-04 01:29:05] Fail to set RLIMIT_NOFILE: current limit exceeds maximum limit
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:29:12] No HuggingFace chat template found
+WARNING 12-04 01:29:13 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:29:13 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:29:13 [RL-Kernel]: KernelRegistry initialized for cuda
+WARNING 12-04 01:29:17 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-04 01:29:17 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-04 01:29:17 [RL-Kernel]: KernelRegistry initialized for cuda
+/opt/sglang/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/sglang/lib/python3.12/site-packages/transformer_engine/__init__.py:103: RuntimeWarning: Detected a Jax installation but could not find the shared object file for the Transformer Engine Jax extension library. If this is not intentional, please reinstall Transformer Engine with `pip install transformer_engine[jax]` or build from source with `NVTE_FRAMEWORK=jax`.
+  warnings.warn(
+[2026-12-04 01:29:21 PID1930646] using attn output gate!
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.25s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:07<00:00,  7.25s/it]
+[2026-12-04 01:29:30 PID1930646] Scheduler hit an exception: Traceback (most recent call last):
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 7255, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 640, in __init__
+    self.init_model_worker()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 1220, in init_model_worker
+    self.init_all_attention_backends()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 1190, in init_all_attention_backends
+    self.tp_worker.init_attention_backends()
+  File "/sgl-workspace/sglang/python/sglang/srt/plugins/hook_registry.py", line 378, in wrapper
+    modified = hook(result, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 121, in after_init_attention_backends
+    install_in_model_runner(worker.model_runner, config)
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/srt_plugin.py", line 203, in install_in_model_runner
+    handle = adapter.install_qwen3_5_moe_sglang(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<A>/rl_engine/integrations/engines/rollout/sglang/qwen3_5_moe.py", line 866, in install_qwen3_5_moe_sglang
+    raise RuntimeError("Qwen3.6 SGLang rollout: " + " | ".join(refusals))
+RuntimeError: Qwen3.6 SGLang rollout: SGLang source digest 17e5b35b971ea248 is not a validated revision (validated: sglang-miles 297e54fd (SGLang of the miles 65feb4a6 Qwen3.6 recipe)); run tools/validation/models/qwen3_5_moe_sglang_rollout.py on it and add it to TESTED_SGLANG_SOURCES
+
+[2026-12-04 01:29:30] Received sigquit from a child process. It usually means the child failed.
+{
+  "engine_refused": true,
+  "every_rank_refused": true,
+  "refusal_names": {
+    "is not a validated revision": true
+  },
+  "pass": true
+}
+rc image-gate=0
++ echo 'rc image-gate=0'
++ python <SITE_FS_PATH> <OUT>/tmpwork/runs <OUT>/S3/summary.json
+19 runs -> <OUT>/S3/summary.json
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe/
++ n=tp1-observe
++ '[' -f <OUT>/tmpwork/runs/tp1-observe//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe-image-sglang/
++ n=tp1-observe-image-sglang
++ '[' -f <OUT>/tmpwork/runs/tp1-observe-image-sglang//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe-nooverlap/
++ n=tp1-observe-nooverlap
++ '[' -f <OUT>/tmpwork/runs/tp1-observe-nooverlap//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe-noradix/
++ n=tp1-observe-noradix
++ '[' -f <OUT>/tmpwork/runs/tp1-observe-noradix//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-observe-splitproj/
++ n=tp1-observe-splitproj
++ '[' -f <OUT>/tmpwork/runs/tp1-observe-splitproj//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-partial/
++ n=tp1-partial
++ '[' -f <OUT>/tmpwork/runs/tp1-partial//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-partial-gdn/
++ n=tp1-partial-gdn
++ '[' -f <OUT>/tmpwork/runs/tp1-partial-gdn//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-partial-gdn-nooverlap/
++ n=tp1-partial-gdn-nooverlap
++ '[' -f <OUT>/tmpwork/runs/tp1-partial-gdn-nooverlap//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-strict/
++ n=tp1-strict
++ '[' -f <OUT>/tmpwork/runs/tp1-strict//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp1-strict-gdn/
++ n=tp1-strict-gdn
++ '[' -f <OUT>/tmpwork/runs/tp1-strict-gdn//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-observe/
++ n=tp2-observe
++ '[' -f <OUT>/tmpwork/runs/tp2-observe//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-observe-nooverlap/
++ n=tp2-observe-nooverlap
++ '[' -f <OUT>/tmpwork/runs/tp2-observe-nooverlap//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-observe-noradix/
++ n=tp2-observe-noradix
++ '[' -f <OUT>/tmpwork/runs/tp2-observe-noradix//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-observe-splitproj/
++ n=tp2-observe-splitproj
++ '[' -f <OUT>/tmpwork/runs/tp2-observe-splitproj//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-partial/
++ n=tp2-partial
++ '[' -f <OUT>/tmpwork/runs/tp2-partial//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-partial-gdn/
++ n=tp2-partial-gdn
++ '[' -f <OUT>/tmpwork/runs/tp2-partial-gdn//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-partial-gdn-nooverlap/
++ n=tp2-partial-gdn-nooverlap
++ '[' -f <OUT>/tmpwork/runs/tp2-partial-gdn-nooverlap//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-strict/
++ n=tp2-strict
++ '[' -f <OUT>/tmpwork/runs/tp2-strict//run.json ']'
++ for d in $R/*/
+++ basename <OUT>/tmpwork/runs/tp2-strict-gdn/
++ n=tp2-strict-gdn
++ '[' -f <OUT>/tmpwork/runs/tp2-strict-gdn//run.json ']'
++ git -c 'safe.directory=*' -C <A> status --porcelain --untracked-files=no
++ git -c 'safe.directory=*' -C <B> status --porcelain --untracked-files=no
