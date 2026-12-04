@@ -25,9 +25,9 @@ from typing import Callable
 
 import torch
 
-from .ops import GEMM_KERNEL_ID, det_linear, softcapped_swiglu
+from .ops import det_linear, softcapped_swiglu
 
-REFERENCE_KERNEL_ID = f"rl_engine.inkling2.strict_moe.reference[{GEMM_KERNEL_ID}]"
+REFERENCE_KERNEL_ID = "rl_engine.inkling2.strict_moe.reference[expert_rows via det_linear]"
 
 
 def combine_expert_rows(

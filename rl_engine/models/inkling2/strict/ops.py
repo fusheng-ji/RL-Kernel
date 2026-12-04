@@ -13,6 +13,9 @@ model (``miles/backends/torchtitan_utils/models/inkling2``).
 
 from __future__ import annotations
 
+import os
+from typing import Callable
+
 import torch
 
 from rl_engine.models.inkling2.norm_clip import inkling_l2_clip, inkling_rmsnorm
@@ -21,6 +24,7 @@ from rl_engine.ops.norm.fixed_tree import fixed_sum_last
 from .weights import ControllerWeights
 
 GEMM_KERNEL_ID = "rl_engine.triton.det_gemm_fp32[64x64x32,no-split-k,ieee]"
+GEMM_BACKEND_ENV = "RL_KERNEL_INKLING2_GEMM_BACKEND"
 
 
 def gemm_fp32(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -65,6 +69,49 @@ def gemm_fp32(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return c
 
 
+# Dense-linear GEMM backends (``det_linear`` forward and backward, which also
+# covers the router, the experts and the LM head). Each takes ``a`` [M, K] and
+# ``b`` [K, N] with arbitrary strides (``b`` is usually ``weight.t()``) and
+# returns ``a @ b`` in FP32. A backend must give every output row a value that
+# depends only on that row: no split-K, no tile or kernel choice that depends
+# on M. Training and inference must select the same backend. The attention
+# reference always uses ``gemm_fp32`` (det): its padding invariance relies on
+# the sequential K order of that kernel.
+_GEMM_BACKENDS: dict[str, tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor], str]] = {
+    "det": (gemm_fp32, GEMM_KERNEL_ID),
+}
+
+
+def register_gemm_backend(
+    name: str, fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor], kernel_id: str
+) -> None:
+    """Make ``fn`` selectable with ``RL_KERNEL_INKLING2_GEMM_BACKEND=<name>``."""
+    if not kernel_id:
+        raise ValueError("GEMM backend needs a kernel_id")
+    _GEMM_BACKENDS[name] = (fn, kernel_id)
+
+
+def _linear_gemm() -> tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor], str]:
+    name = os.environ.get(GEMM_BACKEND_ENV, "det")
+    try:
+        return _GEMM_BACKENDS[name]
+    except KeyError:
+        # No silent fallback: an unknown backend is a configuration error.
+        raise KeyError(
+            f"{GEMM_BACKEND_ENV}={name!r} is not registered: {sorted(_GEMM_BACKENDS)}"
+        ) from None
+
+
+def gemm_kernel_id() -> str:
+    """Kernel id of the dense-linear GEMM backend selected right now."""
+    return _linear_gemm()[1]
+
+
+def linear_gemm_fp32(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """``a @ b`` in FP32 through the selected dense-linear backend."""
+    return _linear_gemm()[0](a, b)
+
+
 class _DetMatmul(torch.autograd.Function):
     @staticmethod
     def forward(ctx, a, b):
@@ -93,16 +140,16 @@ class _DetLinear(torch.autograd.Function):
     @staticmethod
     def forward(ctx, x, weight, out_dtype):
         ctx.save_for_backward(x, weight)
-        return gemm_fp32(x, weight.t()).to(out_dtype)
+        return linear_gemm_fp32(x, weight.t()).to(out_dtype)
 
     @staticmethod
     def backward(ctx, grad):
         x, weight = ctx.saved_tensors
         dx = dw = None
         if ctx.needs_input_grad[0]:
-            dx = gemm_fp32(grad, weight).to(x.dtype)
+            dx = linear_gemm_fp32(grad, weight).to(x.dtype)
         if ctx.needs_input_grad[1]:
-            dw = gemm_fp32(grad.t(), x).to(weight.dtype)
+            dw = linear_gemm_fp32(grad.t(), x).to(weight.dtype)
         return dx, dw, None
 
 
@@ -248,10 +295,14 @@ def selected_logprob(capped_logits: torch.Tensor, targets: torch.Tensor) -> torc
 
 
 __all__ = [
+    "GEMM_BACKEND_ENV",
     "GEMM_KERNEL_ID",
     "det_linear",
     "det_matmul",
     "gemm_fp32",
+    "gemm_kernel_id",
+    "linear_gemm_fp32",
+    "register_gemm_backend",
     "fixed_sum_last",
     "fold_last",
     "l2_clip",

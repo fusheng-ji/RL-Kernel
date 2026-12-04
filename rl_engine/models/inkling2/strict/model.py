@@ -53,8 +53,8 @@ from .config import StrictInkling2Config, Visit
 from .layout import StrictLayout, cached_layout, conv_history, full_layout
 from .moe import get_moe_backend
 from .ops import (
-    GEMM_KERNEL_ID,
     det_linear,
+    gemm_kernel_id,
     l2_clip,
     lm_head_logits,
     message_controller,
@@ -119,14 +119,18 @@ class StrictInkling2Model:
         self.moe = get_moe_backend(moe_backend)
         self.attention_backend = attention_backend
         self.moe_backend = moe_backend
-        self.kernel_id = ";".join(
+        self._kernel_prefix = ";".join(
             (
                 f"attention={self.attention.kernel_id}",  # type: ignore[attr-defined]
                 f"moe={self.moe.kernel_id}",  # type: ignore[attr-defined]
-                f"gemm={GEMM_KERNEL_ID}",
             )
         )
         self._topology = read_topology(self.device, {}, platform="cuda")
+
+    @property
+    def kernel_id(self) -> str:
+        """Backends in use; the dense GEMM part follows RL_KERNEL_INKLING2_GEMM_BACKEND."""
+        return f"{self._kernel_prefix};gemm={gemm_kernel_id()}"
 
     # ------------------------------------------------------------- sub-blocks
     def _conv(self, ctx: _ForwardContext, visit: Visit, stream: str, x, kernel, **dyn):

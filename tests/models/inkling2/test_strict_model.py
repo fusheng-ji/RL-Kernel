@@ -204,3 +204,29 @@ def test_mutation_hook_identity_and_evidence(model):
 
     with pytest.raises(ValueError, match="pass_order"):
         model.forward_full(doc, pos, mutation=Repeat())
+
+
+def test_gemm_backend_switch(model, monkeypatch):
+    """RL_KERNEL_INKLING2_GEMM_BACKEND selects the dense GEMM; default det, no fallback."""
+    from rl_engine.models.inkling2.strict import ops
+
+    doc = _doc(13, 20)
+    pos = torch.arange(20, device="cuda")
+    calls = []
+
+    def recording_det(a, b):
+        calls.append(tuple(a.shape))
+        return ops.gemm_fp32(a, b)
+
+    ops.register_gemm_backend("test-recording-det", recording_det, "test.recording_det")
+    monkeypatch.delenv(ops.GEMM_BACKEND_ENV, raising=False)
+    with torch.no_grad():
+        base = model.forward_full(doc, pos, targets=_targets(doc))
+        assert "gemm=" + ops.GEMM_KERNEL_ID in base.evidence["records"][0]["kernel"]
+        monkeypatch.setenv(ops.GEMM_BACKEND_ENV, "test-recording-det")
+        switched = model.forward_full(doc, pos, targets=_targets(doc))
+        assert calls and "gemm=test.recording_det" in switched.evidence["records"][0]["kernel"]
+        assert torch.equal(_bits(base.logprob), _bits(switched.logprob))
+        monkeypatch.setenv(ops.GEMM_BACKEND_ENV, "no-such-backend")
+        with pytest.raises(KeyError, match="not registered"):
+            model.forward_full(doc, pos, targets=_targets(doc))
