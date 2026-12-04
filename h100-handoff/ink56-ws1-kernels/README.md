@@ -61,7 +61,9 @@ is 15.3 GiB (W3, INK-32/40 logprob at 4096 x 201024 FP32 logits; every other row
   and after; `run_ws1.sh` checks the commit, the tree and the status and stops (exit 2) otherwise.
   Change no file.
 - **Install nothing.** No `pip install`, no `setup.py`. Use an existing environment (below).
-- One GPU visible, nothing else running on it.
+- One GPU per run, pinned with `CUDA_VISIBLE_DEVICES=<k>` (torch must see exactly one card) and free of
+  other work. Other cards of the same allocation or step may run other single-card stages at the same
+  time (see "Run").
 - Report failures as they are. Change no test, bound or script to make a result pass. A failed or partial
   stage is copied unchanged to `not-green-attempts/`; rerun only with a new `TAG` (the script refuses to
   reuse an output folder).
@@ -108,11 +110,31 @@ line `<stage> PASS|FAIL <seconds>` to `<WORK>/ink56-ws1-<TAG>/verdicts.txt`. A F
 later stages. Stages can also be run one at a time (same command with one stage name, same `TAG` only for
 stages not yet run).
 
+**Sharing a multi-GPU allocation.** Single-GPU slots are scarce, and a one-card `--overlap` step can land
+on a card someone else is using. Instead, run this round on one card of a 1 x 4 or 2 x 4 step, in
+parallel with other single-card stages on the other cards. Do not use `--overlap`.
+
+- As a job of its own on a multi-GPU allocation: add `GPU=<k>` to `--export` (and the matching `--gres`).
+  The sbatch pins card `<k>` inside the container (`CUDA_VISIBLE_DEVICES=<k>`; pyxis exposes all of the
+  step's cards).
+- From a shell already inside the image in such a step (one per card, each with its own `TAG`):
+
+  ```bash
+  CUDA_VISIBLE_DEVICES=<k> W=<W> PY=python3 WORK=<WORK> TAG=<TAG> \
+    bash <THIS_DIR>/scripts/run_ws1.sh W0 W1 W2 W3
+  ```
+
+The checks only look at the pinned card. W0 passes when torch sees exactly one card after
+`CUDA_VISIBLE_DEVICES` is applied. `gpu.txt` (W0) and `gpu-before.txt` (W3) record only that card: the
+script finds it in `nvidia-smi` by torch's device UUID, which it does not write out. W3 timings assume
+the pinned card itself is idle; work on the other cards is fine.
+
 ## Expected and pass gates (same as B200)
 
-- **W0** PASS: `env.txt` shows `torch 2.14.1+cu130`, `triton 3.8.0`, `capability 9.0`, `visible_gpus 1`,
-  `kernels_import_ok`, and the code commit and tree above. `rl_engine_C_available` may be `False` (expected without a build). `gpu.txt` has the card
-  name, memory, driver and compute capability only.
+- **W0** PASS: `env.txt` shows `torch 2.14.1+cu130`, `triton 3.8.0`, `capability 9.0`, `visible_gpus 1` (after
+  `CUDA_VISIBLE_DEVICES`),
+  `kernels_import_ok`, and the code commit and tree above. `rl_engine_C_available` may be `False` (expected without a build). `gpu.txt` has the
+  pinned card's name, memory (total and used), utilization, driver and compute capability only.
 - **W1** PASS: all three runs of the new file end with `35 passed` and the existing tests exit 0
   (`runs.txt`). The 35 tests cover, per row:
   - INK-06: forward equal to `F.embedding`; gradient equal to the ordered FP32 fold, two runs identical;
@@ -181,7 +203,7 @@ folders:
 
 Contents to return per stage: W0 `env.txt`, `gpu.txt`; W1 `runs.txt`, `pytest-new-{1,2,3}.txt`,
 `pytest-existing.txt`; W2 `digest-a.json`, `digest-b.json`, both `.log`, `compare.txt`; W3 `bench.json`,
-`bench.md`, `bench.log`. **Do not return** the Triton cache or the temp folder (`<WORK>/triton-cache-*`,
+`bench.md`, `bench.log`, `gpu-before.txt`. **Do not return** the Triton cache or the temp folder (`<WORK>/triton-cache-*`,
 `<WORK>/tmp-*`).
 
 Redaction before the commit: copy the stage folders into the results checkout, then run the helper on the
@@ -216,6 +238,9 @@ for f in $(find <results checkout>/results -name '*.json'); do python3 -c "impor
   coefficient GEMM), the O projection, the FFMA LM head, INK-40 and the v2 LM head differ, because the
   shared `det_gemm` FP32 tile and the shared logprob reductions compile differently under Triton 3.8.0. The
   bitwise contracts (equal to the reference on the same toolchain) hold under both.
+- The same sbatch on a two-card B200 allocation with `GPU=1`: W0-W3 PASS, the same W2 hashes, `gpu.txt`
+  showing only the pinned card. A separate check in the image confirmed that `CUDA_VISIBLE_DEVICES=1`
+  makes torch use `nvidia-smi` card 1 of the two the container sees.
 - Peak memory measured separately: 15.3 GiB (logprob, 4096 tokens), 13.1 GiB (LM head rows, 4096 tokens),
   3.5 GiB (other rows, 16384 tokens).
 - The moe-kernels dense GEMM in the LM head backward keeps `dH` bit-identical to the earlier pointer-load
