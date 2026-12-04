@@ -2,19 +2,23 @@
 # INK-56 ops kernels on one H100. Usage (from any directory):
 #   W=<W> PY=<PY> WORK=<WORK> TAG=<TAG> bash <THIS_DIR>/scripts/run_ops.sh K0 K1 K2 K3 K4 K5
 # W    : detached worktree at the code commit below (clean)
-# PY   : python of an existing environment (torch 2.13.0+cu130, Triton 3.7.1 on B200)
+# PY   : python inside the Miles image (torch 2.14.1+cu130, Triton 3.8.0); see run_image_1gpu.sbatch
 # WORK : scratch directory; outputs go to $WORK/ink56-ops-$TAG/<stage>/
 # TAG  : new value for every rerun
-# Exactly one GPU must be visible (CUDA_VISIBLE_DEVICES=<one H100>).
+# Exactly one GPU must be visible: CUDA_VISIBLE_DEVICES=<one index> (pin it inside a multi-GPU step;
+# a 1-GPU job gets it from Slurm). Indices follow nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
 set -uo pipefail
-EXPECTED_HEAD=e282bbd13c6c5f9b72641d04cc2632b47d34a7e2
+EXPECTED_HEAD=a521cb58ae87fd685fb083ec159b84074c5bd1dc
+EXPECTED_CAP=${EXPECTED_CAP:-9.0}
+EXPECTED_TORCH=${EXPECTED_TORCH:-2.14.1+cu130}
+EXPECTED_TRITON=${EXPECTED_TRITON:-3.8.0}
 V1_COMMIT=3e65c4ccc82f2412d3964c9f20857eb531d37ddc  # kernels before INK-56 O3 (K5 baseline)
-EXPECTED_TREE=02bbd02ab675276aa74ab37c0b58cf3e8e8d489f
+EXPECTED_TREE=0c6c57e5cb07bf1234c4cd1a131cb482da681af5
 THIS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 : "${W:?set W}" "${PY:?set PY}" "${WORK:?set WORK}" "${TAG:?set TAG}"
 ROOT=$WORK/ink56-ops-$TAG
 mkdir -p "$ROOT" "$WORK/tmp-ink56-ops-$TAG"
-export PYTHONPATH=$W OMP_NUM_THREADS=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+export PYTHONPATH=$W OMP_NUM_THREADS=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 CUDA_DEVICE_ORDER=PCI_BUS_ID
 export TRITON_CACHE_DIR=$WORK/triton-cache-ink56-ops-$TAG TMPDIR=$WORK/tmp-ink56-ops-$TAG
 cd "$W" || exit 2
 
@@ -26,26 +30,39 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "worktree is not clean"; git status --porcelain --untracked-files=no; exit 2
 fi
 
+gpu_idle() {  # the pinned GPU must be idle: under 1 GiB used and no compute process on it
+  local sel="${CUDA_VISIBLE_DEVICES:-0}" used procs
+  case "$sel" in "" | *,*) echo "need CUDA_VISIBLE_DEVICES=<one index>, got '$sel'"; return 1 ;; esac
+  used=$(nvidia-smi -i "$sel" --query-gpu=memory.used --format=csv,noheader,nounits 2>&1) \
+    || { echo "nvidia-smi -i $sel failed: $used"; return 1; }
+  procs=$(nvidia-smi -i "$sel" --query-compute-apps=pid --format=csv,noheader | grep -c .)
+  echo "gpu $sel memory.used_mib=$used compute_procs=$procs"
+  [ "$used" -lt 1024 ] && [ "$procs" -eq 0 ]
+}
+
 TESTS="tests/models/inkling2/test_strict_triton_ops.py tests/models/inkling2/test_attn_res_mix.py
 tests/models/inkling2/test_loop_message_gates.py tests/models/inkling2/test_sink_gate.py
 tests/models/inkling2/test_relative_bias.py tests/models/inkling2/test_log_scaling.py
 tests/models/inkling2/test_norm_clip.py tests/models/inkling2/test_expert_merge.py"
 
-stage_K0() {  # environment and SM90 check
+stage_K0() {  # environment (Miles image versions) and capability check
   "$PY" - > "$D/env.txt" 2>&1 <<'EOF'
 import sys, torch, triton
 print("python", sys.version.split()[0])
 print("torch", torch.__version__, "cuda", torch.version.cuda)
 print("triton", triton.__version__)
+print("cuda_visible_devices", __import__("os").environ.get("CUDA_VISIBLE_DEVICES"))
 print("visible_gpus", torch.cuda.device_count())
 print("device", torch.cuda.get_device_name(0))
 print("capability", ".".join(map(str, torch.cuda.get_device_capability(0))))
 import rl_engine.backends.shared.triton.inkling2 as k
 print("kernels_import_ok", k.__name__)
 EOF
-  nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv > "$D/gpu.txt" 2>&1
+  nvidia-smi -i "${CUDA_VISIBLE_DEVICES:-0}" --query-gpu=name,memory.total,driver_version,compute_cap \
+    --format=csv > "$D/gpu.txt" 2>&1
   echo "code_head $head" >> "$D/env.txt"; echo "code_tree $tree" >> "$D/env.txt"
-  if grep -q '^capability 9.0$' "$D/env.txt" && grep -q '^visible_gpus 1$' "$D/env.txt" \
+  if grep -q "^capability $EXPECTED_CAP\$" "$D/env.txt" && grep -q '^visible_gpus 1$' "$D/env.txt" \
+     && grep -q "^torch $EXPECTED_TORCH " "$D/env.txt" && grep -q "^triton $EXPECTED_TRITON\$" "$D/env.txt" \
      && grep -q '^kernels_import_ok' "$D/env.txt"; then echo PASS; else echo FAIL; fi
 }
 
@@ -119,6 +136,10 @@ for s in "$@"; do
   D=$ROOT/$s
   if [ -e "$D" ]; then echo "$D exists: use a new TAG"; exit 2; fi
   mkdir -p "$D"
+  if ! gpu_idle > "$D/gpu_idle.txt" 2>&1; then
+    echo "$s FAIL gpu-not-idle 0s ($(tail -1 "$D/gpu_idle.txt"))" | tee -a "$ROOT/verdicts.txt"
+    continue
+  fi
   t0=$(date +%s)
   v=$("stage_$s")
   echo "$s $v $(( $(date +%s) - t0 ))s" | tee -a "$ROOT/verdicts.txt"

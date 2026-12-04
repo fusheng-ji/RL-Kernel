@@ -42,9 +42,10 @@ bit-critical forward product and fold addition now uses inline PTX `mul.rn.f32` 
 compiler pass can re-associate, and the whole suite passes on B200 under both Triton 3.7.1 and 3.8.0.
 Report the Triton version from `env.txt` either way.
 
-Code: commit `e282bbd13c6c5f9b72641d04cc2632b47d34a7e2`, tree `02bbd02ab675276aa74ab37c0b58cf3e8e8d489f`
-(seven signed-off commits on `cab48e08a`; this README's commit is its only child). K5's "before" side is the
-kernel files of `3e65c4ccc82f2412d3964c9f20857eb531d37ddc`, an ancestor; the script reads them from the
+Code: commit `a521cb58ae87fd685fb083ec159b84074c5bd1dc`, tree `0c6c57e5cb07bf1234c4cd1a131cb482da681af5`
+(eight signed-off code commits on `cab48e08a`, plus the first version of this runbook in its history; the
+commit carrying this README is its only child, so it is `FETCH_HEAD~1`). K5's "before" side is the kernel
+files of `3e65c4ccc82f2412d3964c9f20857eb531d37ddc`, an ancestor; the script reads them from the
 worktree's history. The kernels are pure Triton: **no `setup.py` build is needed and `rl_engine._C` is not
 used**. This folder only holds the runbook and its scripts; it changes no code.
 
@@ -67,7 +68,9 @@ the 2 x 4 queue. Peak GPU memory is 7.3 GiB (K4, 16384 tokens), so an 80 GB card
   and after; `run_ops.sh` checks the commit, the tree and the status and stops (exit 2) otherwise.
   Change no file.
 - **Install nothing.** No `pip install`, no `setup.py`. Use an existing environment (below).
-- One GPU visible, nothing else running on it.
+- One GPU per run, pinned with `CUDA_VISIBLE_DEVICES=<k>` (nvidia-smi index). `run_ops.sh` checks before
+  every stage that GPU `<k>` is idle (under 1 GiB used, no compute process); a busy GPU turns that stage into
+  `FAIL gpu-not-idle` (rerun it with a new `TAG` on an idle GPU).
 - Report failures as they are. Change no test, bound or script to make a result pass. A failed or partial
   stage is copied unchanged to `not-green-attempts/`; rerun only with a new `TAG` (the script refuses to
   reuse an output folder).
@@ -76,43 +79,70 @@ the 2 x 4 queue. Peak GPU memory is 7.3 GiB (K4, 16384 tokens), so an 80 GB card
 
 ## Environment
 
-`<PY>` = the python of an existing environment. B200 used **torch 2.13.0+cu130, Triton 3.7.1,
-Python 3.12.14** (driver 580); the tests and fuzzing were repeated with torch 2.14.0 + Triton 3.8.0. Use
-one of these if such an environment exists on the H100 side; otherwise use what is there and **report the
-versions as a deviation** in `SUMMARY.md` (K0 records them). If both are available, running K1 to K3 in
-the second one too (new `TAG`) is welcome but optional.
-Nothing else is needed: no vLLM, SGLang, miles, weights or downloads.
+**Software is the Miles image's, unchanged: torch 2.14.1+cu130, Triton 3.8.0** (the image the end-to-end
+runs use: `miles-inkling2-mini.sqsh`, the same file as the miles handoff `handoff/h100-miles-inkling2-20261126`;
+reuse the imported file, do not import it again). K0 fails on any other torch or Triton version. Do not
+`pip install` anything, inside or outside the image. The code is used through `PYTHONPATH=<W>` only; no
+`setup.py` build (`rl_engine._C` is not needed). The container is started with enroot/pyxis
+(`srun --container-image`); Triton cache and temp files go to `<WORK>`, so every run compiles the kernels
+fresh for SM90. Nothing else is needed: no SGLang/miles runs, no weights, no downloads. (Outside the image
+the same code was also validated with torch 2.13.0 + Triton 3.7.1; the bit-identical ops give the same
+bits under both Triton versions.)
 
-Placeholders: `<REPO>` a clone of the fork, `<W>` a new detached worktree, `<WORK>` a scratch directory
-(outputs, Triton cache, temp files), `<THIS_DIR>` this folder inside the handoff checkout, `<TAG>` a fresh
-name per attempt (`r1`, `r2`, ...).
+Placeholders: `<REPO>` a clone of the fork (not a worktree), `<W>` a new detached worktree of that clone,
+`<WORK>` a scratch directory that holds `images/miles-inkling2-mini.sqsh` (outputs, Triton cache and temp
+files go here too), `<THIS_DIR>` this folder inside a checkout of the handoff branch tip, `<PART>` /
+`<ACCOUNT>` your Slurm partition and account (job name stays `exp`), `<TAG>` a fresh name per attempt
+(`r1`, `r2`, ...).
 
 ```bash
 cd <REPO>
 git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-ink56-ops-kernels-20261204
-git worktree add --detach <W> FETCH_HEAD~1          # = e282bbd13c6c5f9b72641d04cc2632b47d34a7e2
+git worktree add --detach <W> FETCH_HEAD~1          # = EXPECTED_HEAD in scripts/run_ops.sh
 git -C <W> log -1 --format='%H %s'
 nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv
 ```
 
-`<THIS_DIR>` is `h100-handoff/ink56-ops-kernels` in a checkout of the handoff branch tip (`FETCH_HEAD`),
-for example a second worktree.
-
 ## Run
 
 ```bash
-export CUDA_VISIBLE_DEVICES=<one H100>
-W=<W> PY=<PY> WORK=<WORK> TAG=<TAG> bash <THIS_DIR>/scripts/run_ops.sh K0 K1 K2 K3 K4 K5
+mkdir -p <WORK>/jobs
+sbatch -p <PART> -A <ACCOUNT> --output=<WORK>/jobs/exp-%j.out \
+  --export=ALL,WORK=<WORK>,W=<W>,THIS=<THIS_DIR>,TAG=<TAG> \
+  <THIS_DIR>/scripts/run_image_1gpu.sbatch K0 K1 K2 K3 K4 K5
 ```
 
-Each stage writes `<WORK>/ink56-ops-<TAG>/<stage>/` and one line `<stage> PASS|FAIL <seconds>` to
-`<WORK>/ink56-ops-<TAG>/verdicts.txt`. A FAIL does not stop the later stages. Stages can also be run one at
-a time (same command with one stage name, same `TAG` only for stages not yet run).
+`run_image_1gpu.sbatch` asks for `--gres=gpu:1 --cpus-per-task=8 --mem=64G --time=01:30:00`; change only
+the resource lines if your cluster names GPUs differently, and report it. It mounts `<WORK>`, `<W>`,
+`<THIS_DIR>` and the clone's git directory (a worktree's `.git` points there) into the image and runs
+`scripts/run_ops.sh` with the image's `python3`. Each stage writes `<WORK>/ink56-ops-<TAG>/<stage>/` and one
+line `<stage> PASS|FAIL <seconds>` to `<WORK>/ink56-ops-<TAG>/verdicts.txt`. A FAIL does not stop the
+later stages. Stages can also be run one at a time (same command with one stage name, same `TAG` only for
+stages not yet run).
+
+**On a shared 1x4 / 2x4 node** (no free single-GPU slot): do not ask for a 1-GPU step with `--overlap`, it
+can land on a GPU another step is using. Run the stages on one pinned, idle GPU `<k>` instead; several
+runbooks may run in parallel on different `<k>`. In a new allocation:
+
+```bash
+sbatch -p <PART> -A <ACCOUNT> --gres=gpu:<n> --output=<WORK>/jobs/exp-%j.out \
+  --export=ALL,WORK=<WORK>,W=<W>,THIS=<THIS_DIR>,TAG=<TAG>,PIN=<k> \
+  <THIS_DIR>/scripts/run_image_pinned.sbatch K0 K1 K2 K3 K4 K5
+```
+
+Inside an image step that already sees the node's GPUs, run the inner command directly:
+
+```bash
+CUDA_VISIBLE_DEVICES=<k> W=<W> PY=python3 WORK=<WORK> TAG=<TAG> bash <THIS_DIR>/scripts/run_ops.sh K0 K1 K2 K3 K4 K5
+```
+
+`run_ops.sh` sets `CUDA_DEVICE_ORDER=PCI_BUS_ID`, so `<k>` is the same GPU for CUDA and `nvidia-smi -i <k>`.
 
 ## Expected and pass gates (same as B200)
 
-- **K0** PASS: `env.txt` shows `capability 9.0`, `visible_gpus 1`, `kernels_import_ok`, and the code
-  commit and tree above. `gpu.txt` has the card name, memory, driver and compute capability only.
+- **K0** PASS: `env.txt` shows `capability 9.0`, `visible_gpus 1` (after `CUDA_VISIBLE_DEVICES`),
+  `torch 2.14.1+cu130`, `triton 3.8.0`, `kernels_import_ok`, and the code commit and tree above; `gpu.txt` is
+  the pinned GPU only. `gpu.txt` has the card name, memory, driver and compute capability only.
 - **K1** PASS: all three runs end with `180 passed` (`runs.txt`). The tests include, per op:
   - forward bit-identical to the reference (INK-08, INK-13, INK-11 exact, INK-07/12, INK-28 merge and
     residual); INK-20 within `atol/rtol 2e-2` with mean absolute error < 2e-3; INK-11 `exact=False`
@@ -156,7 +186,7 @@ folders:
 - `not-green-attempts/ink56-ops-<stage>-<TAG>/`: every failed or partial attempt, unchanged except for
   redaction.
 
-Contents to return per stage: K0 `env.txt`, `gpu.txt`; K1 `runs.txt`, `pytest-{1,2,3}.txt`; K2 `graph.log`,
+Contents to return per stage (each also has `gpu_idle.txt`): K0 `env.txt`, `gpu.txt`; K1 `runs.txt`, `pytest-{1,2,3}.txt`; K2 `graph.log`,
 `graph.json`; K3 `hashes-a.json`, `hashes-b.json`, both `.log`, `compare.txt`; K4 `bench.json`, `bench.md`,
 `bench.log`; K5 `o3.json`, `o3.log`. **Do not return** the Triton cache or the temp folder
 (`<WORK>/triton-cache-*`, `<WORK>/tmp-*`).
