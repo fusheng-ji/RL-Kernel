@@ -299,6 +299,10 @@ class StrictInkling2Model:
         )
         rel = ctx.call("relative_logits", j, relative_logits, r, lw.rel_proj)
         k_store, v_store, table, block = self._kv(ctx, visit, k, v)
+        # A backend with a fused sink/gate epilogue returns the gated BF16 rows
+        # directly (bitwise equal to the separate epilogue below + BF16 cast).
+        fuse = bool(getattr(ctx.attention, "fused_sink_gate", False))
+        extra = {"gate": gate, "sinks": sinks} if fuse else {}
         context, lse = ctx.call(
             "attention",
             j,
@@ -315,8 +319,12 @@ class StrictInkling2Model:
             scale=Dh**-0.5,
             layout=layout,
             fresh_kv=ctx.cache is None,
+            **extra,
         )
-        gated = ctx.call("sink_gate", j, apply_attention_sink_gate, context, lse, sinks, gate)
+        if fuse:
+            gated = context
+        else:
+            gated = ctx.call("sink_gate", j, apply_attention_sink_gate, context, lse, sinks, gate)
         out = linear("wo", gated.reshape(n, -1).to(q_in.dtype), lw.wo)
         return self._conv(ctx, visit, "attn", out, lw.attn_sconv)
 

@@ -12,7 +12,7 @@ keep their own module tree (Miles TorchTitan) call these and
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 
@@ -38,6 +38,8 @@ class StrictLayout:
     # Training attention key table over the fresh K/V rows (block_size 1); None for inference.
     block_table: torch.Tensor | None = None
     block_size: int = 1
+    # Per-forward memo for backends (e.g. attention launch metadata).
+    memo: dict = field(default_factory=dict)
 
 
 def log_scaling_tau(pos: torch.Tensor, n_floor: int, alpha: float) -> torch.Tensor:

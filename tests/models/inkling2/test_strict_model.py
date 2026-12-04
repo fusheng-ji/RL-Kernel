@@ -439,3 +439,23 @@ def test_arith_v2_decode_cuda_graph_replay(model, monkeypatch):
         assert torch.equal(_bits(replayed[i]), _bits(eager[i])), i
         expected = torch.stack([f[p + i] for f, p in zip(full, prompts, strict=True)])
         assert torch.equal(_bits(eager[i]), _bits(expected)), i
+
+
+def test_arith_v2_sees_in_place_weight_updates(model, monkeypatch):
+    """Engines update weights via ``param.data.copy_`` (a different tensor object): never stale."""
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    doc = _doc(61, 40)
+    lw = model.weights.layers[3]
+    saved = {name: getattr(lw, name).clone() for name in ("gate", "wr", "mlp_norm")}
+    with torch.no_grad():
+        _, (before,) = _full(model, [doc])
+        try:
+            for name, value in saved.items():
+                getattr(lw, name).data.copy_(value * 1.5)
+            _, (updated,) = _full(model, [doc])
+        finally:
+            for name, value in saved.items():
+                getattr(lw, name).data.copy_(value)
+        _, (restored,) = _full(model, [doc])
+    assert not torch.equal(_bits(updated), _bits(before))
+    assert torch.equal(_bits(restored), _bits(before))
