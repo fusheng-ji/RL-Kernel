@@ -21,6 +21,9 @@ the attention session, must implement)::
   (``window=None``: all ``0 .. p``). GQA head map ``h -> h // (H / Hkv)``.
 * Returns ``out`` [N, H, D] BF16 (the softmax-weighted values, one cast) and
   ``lse`` [N, H] FP32 natural-log sum of exp over real keys (no sink).
+* Keyword extras: ``layout`` (the call's ``StrictLayout``: ``cu_seqlens``,
+  ``seg_start``) and ``fresh_kv`` (K/V are this call's rows, training); a
+  backend may ignore them.
 
 Batch invariance: a query's result depends only on its own document prefix.
 The reference fixes every reduction by document position. Keys are gathered
@@ -98,6 +101,7 @@ def reference_attention(
     window: int | None,
     scale: float,
     budget_bytes: int = 1 << 29,
+    **_: object,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Eager implementation of the strict attention contract (reference speed)."""
     from .ops import det_matmul
@@ -159,8 +163,103 @@ def reference_attention(
 
 reference_attention.kernel_id = REFERENCE_KERNEL_ID  # type: ignore[attr-defined]
 
+
+def triton_attention(
+    q: torch.Tensor,
+    k_store: torch.Tensor,
+    v_store: torch.Tensor,
+    rel: torch.Tensor,
+    query_pos: torch.Tensor,
+    query_seg: torch.Tensor,
+    block_table: torch.Tensor,
+    block_size: int,
+    *,
+    window: int | None,
+    scale: float,
+    layout=None,
+    fresh_kv: bool = False,
+    **_: object,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """ink56-attention-kernel's batch-invariant Triton relative attention (ARITH v2).
+
+    Same contract as the reference (BF16 context, natural-log LSE, no sink), a
+    different reduction order: the kernel's own tiles, identical rows for a
+    document position across the varlen (training), chunked and paged
+    (inference) entry points. ``fresh_kv``: K/V are this call's rows, one
+    document per segment (training, differentiable); otherwise K/V live in a
+    paged buffer addressed by ``block_table`` (no autograd).
+    """
+    from rl_engine.backends.shared.triton.attention.inkling2_attention import (
+        inkling2_attention_paged,
+        inkling2_attention_varlen,
+    )
+
+    if layout is None:
+        raise ValueError("the Triton attention backend needs the call's layout")
+    if fresh_kv:
+        return inkling2_attention_varlen(
+            q,
+            k_store,
+            v_store,
+            rel,
+            layout.cu_seqlens,
+            window=window,
+            scale=scale,
+            out_dtype=q.dtype,
+        )
+    if block_size % 64 == 0:
+        return inkling2_attention_paged(
+            q,
+            k_store,
+            v_store,
+            rel,
+            layout.cu_seqlens,
+            layout.seg_start,
+            block_table.to(torch.int32),
+            page_size=block_size,
+            window=window,
+            scale=scale,
+            out_dtype=q.dtype,
+        )
+    # The paged kernel needs pages of 64k slots. Other page sizes (for example
+    # SGLang's per-token req_to_token, page size 1) gather each sequence's K/V
+    # rows into one contiguous buffer and use the chunk entry point: the same
+    # arithmetic over the same keys, slower (one gather of every prefix row and
+    # one host sync for the buffer size). Prefer page sizes of 64 or 128.
+    from rl_engine.backends.shared.triton.attention.inkling2_attention import (
+        inkling2_attention_chunk,
+    )
+
+    counts = (layout.cu_seqlens[1:] - layout.cu_seqlens[:-1]).long()
+    ends = layout.seg_start.long() + counts  # keys per sequence: positions 0 .. end - 1
+    kv_starts = torch.cumsum(ends, 0) - ends
+    total = int(ends.sum())
+    row_seg = torch.repeat_interleave(
+        torch.arange(ends.numel(), device=q.device), ends, output_size=total
+    )
+    row_pos = torch.arange(total, device=q.device) - kv_starts[row_seg]
+    slots = block_table[row_seg, row_pos // block_size].long() * block_size + row_pos % block_size
+    return inkling2_attention_chunk(
+        q,
+        k_store[slots],
+        v_store[slots],
+        rel,
+        layout.cu_seqlens,
+        layout.seg_start,
+        kv_starts.to(torch.int32),
+        window=window,
+        scale=scale,
+        out_dtype=q.dtype,
+    )
+
+
+triton_attention.kernel_id = (  # type: ignore[attr-defined]
+    "rl_engine.triton.inkling2_attention[56ed971b7,varlen+paged,bf16-out]"
+)
+
 _BACKENDS: dict[str, Callable[..., tuple[torch.Tensor, torch.Tensor]]] = {
     "reference": reference_attention,
+    "triton": triton_attention,
 }
 
 

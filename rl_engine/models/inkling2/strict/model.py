@@ -42,18 +42,34 @@ from typing import Any, Callable
 
 import torch
 
-from rl_engine.models.inkling2.attn_res_mix import block_attention_residual
-from rl_engine.models.inkling2.expert_merge import update_block_residual
-from rl_engine.models.inkling2.sink_gate import apply_attention_sink_gate
+# Fused Triton kernels of ink56-ops-kernels, forward bit-identical to the eager references.
+from rl_engine.models.inkling2.attn_res_mix import (
+    block_attention_residual_strict as block_attention_residual,
+)
+from rl_engine.models.inkling2.expert_merge import (
+    update_block_residual_strict as update_block_residual,
+)
+from rl_engine.models.inkling2.sink_gate import (
+    apply_attention_sink_gate_strict as apply_attention_sink_gate,
+)
 from rl_engine.runtime.provenance.inkling2 import VisitEvidence, read_topology
 
+from .arith import backend_names, is_v2
 from .attention import get_attention_backend
 from .cache import PagedSequenceCache, StrictCache, StrictKVPool, StrictSequenceState
 from .config import StrictInkling2Config, Visit
-from .layout import StrictLayout, cached_layout, conv_history, full_layout
+from .layout import (
+    StrictLayout,
+    cached_layout,
+    conv_history,
+    debug_checks,
+    decode_layout,
+    full_layout,
+)
 from .moe import get_moe_backend
 from .ops import (
     det_linear,
+    det_linear_multi,
     gemm_kernel_id,
     l2_clip,
     lm_head_logits,
@@ -93,6 +109,12 @@ class _ForwardContext:
         self.recorder = recorder
         self.routes: list[torch.Tensor] = []
         self.captures: dict[int, torch.Tensor] = {}
+        self.slots: dict[int, tuple[torch.Tensor, int, torch.Tensor]] = {}
+        self.v2 = False
+        self.attention: Callable[..., Any] = None  # type: ignore[assignment]
+        self.moe: Callable[..., Any] = None  # type: ignore[assignment]
+        self.kernel_id = ""
+        self.overrides: list[str] = []
         self.mutation = mutation
 
     def call(self, site: str, visit: int | None, fn: Callable[..., Any], *args, **kwargs):
@@ -109,33 +131,87 @@ class StrictInkling2Model:
         self,
         weights: StrictInkling2Weights,
         *,
-        attention_backend: str = "reference",
-        moe_backend: str = "reference",
+        attention_backend: str | None = None,
+        moe_backend: str | None = None,
     ) -> None:
+        """``attention_backend`` / ``moe_backend`` pin a backend; ``None`` (default)
+        follows ``RL_KERNEL_INKLING2_ARITH`` (and its per-operator overrides) at
+        every forward, so the trainer and the engine switch together."""
         self.weights = weights
         self.config: StrictInkling2Config = weights.config
         self.device = weights.embed.device
-        self.attention = get_attention_backend(attention_backend)
-        self.moe = get_moe_backend(moe_backend)
         self.attention_backend = attention_backend
         self.moe_backend = moe_backend
-        self._kernel_prefix = ";".join(
+        self._topology = read_topology(self.device, {}, platform="cuda")
+
+    def _backends(self) -> tuple[str, Callable[..., Any], Callable[..., Any], str, list[str]]:
+        """(arith, attention backend, MoE backend, kernel id, overrides) for one forward.
+
+        Names come from the env contract (``arith.backend_names``). A per-op env
+        override or a backend pinned in the constructor that differs from the
+        contract is listed in ``overrides``; it is recorded as a fallback.
+        """
+        names = backend_names()
+        version, overrides = names["arith"], list(names["overrides"])
+        for op, pinned in (("attention", self.attention_backend), ("moe", self.moe_backend)):
+            if pinned and pinned != names[op]:
+                names[op] = pinned
+                overrides.append(f"{op}={pinned}")
+        attention = get_attention_backend(names["attention"])
+        moe = get_moe_backend(names["moe"])
+        kernel_id = ";".join(
             (
-                f"attention={self.attention.kernel_id}",  # type: ignore[attr-defined]
-                f"moe={self.moe.kernel_id}",  # type: ignore[attr-defined]
+                f"arith={version}",
+                f"attention={attention.kernel_id}",  # type: ignore[attr-defined]
+                f"moe={moe.kernel_id}",  # type: ignore[attr-defined]
+                f"gemm={gemm_kernel_id()}",
             )
         )
-        self._topology = read_topology(self.device, {}, platform="cuda")
+        return version, attention, moe, kernel_id, overrides
 
     @property
     def kernel_id(self) -> str:
-        """Backends in use; the dense GEMM part follows RL_KERNEL_INKLING2_GEMM_BACKEND."""
-        return f"{self._kernel_prefix};gemm={gemm_kernel_id()}"
+        """Arithmetic version and backends a forward started now would use."""
+        return self._backends()[3]
 
     # ------------------------------------------------------------- sub-blocks
     def _conv(self, ctx: _ForwardContext, visit: Visit, stream: str, x, kernel, **dyn):
         layout, cache = ctx.layout, ctx.cache
         state = None if cache is None else cache.conv_state(visit.logical, stream)
+        if ctx.v2:
+            # WS1 packed short convolution: no per-row history gather.
+            from rl_engine.models.inkling2.short_conv_triton import (
+                inkling_dynamic_conv_with_coefficients,
+                inkling_short_conv,
+            )
+
+            if dyn:
+                out, next_state = ctx.call(
+                    f"short_conv.{stream}",
+                    visit.logical,
+                    inkling_dynamic_conv_with_coefficients,
+                    x,
+                    layout.pos,
+                    kernel,
+                    dyn["dynamic"],
+                    heads=dyn["heads"],
+                    cu_seqlens=layout.cu_seqlens,
+                    state=state,
+                )
+            else:
+                out, next_state = ctx.call(
+                    f"short_conv.{stream}",
+                    visit.logical,
+                    inkling_short_conv,
+                    x,
+                    layout.pos,
+                    kernel,
+                    cu_seqlens=layout.cu_seqlens,
+                    state=state,
+                )
+            if cache is not None:
+                cache.set_conv_state(visit.logical, stream, next_state)
+            return out
         history, new_state = ctx.call(
             f"conv_history.{stream}", visit.logical, conv_history, x, layout, state
         )
@@ -153,7 +229,14 @@ class StrictInkling2Model:
             assert layout.block_table is not None
             return k, v, layout.block_table, layout.block_size
         table, block = cache.block_table(visit.logical)
-        slots = table[layout.seg, layout.pos // block].long() * block + layout.pos % block
+        # Visits share one or two tables (full / local): compute their slots once per forward.
+        # Keyed on the table object itself (kept alive in the entry), never on an address.
+        hit = ctx.slots.get(id(table))
+        if hit is not None and hit[0] is table and hit[1] == block:
+            slots = hit[2]
+        else:
+            slots = table[layout.seg, layout.pos // block].long() * block + layout.pos % block
+            ctx.slots[id(table)] = (table, block, slots)
         k_buf, v_buf = cache.kv_buffers(visit.logical)
         k_buf[slots] = k
         v_buf[slots] = v
@@ -167,12 +250,22 @@ class StrictInkling2Model:
         def linear(name, x, weight):
             return ctx.call(f"linear.{name}", j, det_linear, x, weight)
 
-        q = linear("wq", q_in, lw.wq)
+        if ctx.v2:
+            # One GEMM for the four projections of q_in (same bits per column).
+            q, r, gate, sinks = ctx.call(
+                "linear.q_group",
+                j,
+                det_linear_multi,
+                q_in,
+                [lw.wq, lw.wr, lw.gate, lw.sink],
+            )
+        else:
+            q = linear("wq", q_in, lw.wq)
+            r = linear("wr", q_in, lw.wr)
+            gate = linear("gate", q_in, lw.gate)
+            sinks = linear("sink", q_in, lw.sink)
         k = linear("wk", k_in, lw.wk)
         v = linear("wv", v_in, lw.wv)
-        r = linear("wr", q_in, lw.wr)
-        gate = linear("gate", q_in, lw.gate)
-        sinks = linear("sink", q_in, lw.sink)
         if lw.is_local:
             k = self._conv(ctx, visit, "k", k, lw.k_sconv)
             v = self._conv(ctx, visit, "v", v, lw.v_sconv)
@@ -209,7 +302,7 @@ class StrictInkling2Model:
         context, lse = ctx.call(
             "attention",
             j,
-            self.attention,
+            ctx.attention,
             q,
             k_store,
             v_store,
@@ -220,6 +313,8 @@ class StrictInkling2Model:
             block,
             window=cfg.window(lw.layer),
             scale=Dh**-0.5,
+            layout=layout,
+            fresh_kv=ctx.cache is None,
         )
         gated = ctx.call("sink_gate", j, apply_attention_sink_gate, context, lse, sinks, gate)
         out = linear("wo", gated.reshape(n, -1).to(q_in.dtype), lw.wo)
@@ -244,7 +339,7 @@ class StrictInkling2Model:
         y = ctx.call(
             "moe",
             j,
-            self.moe,
+            ctx.moe,
             x,
             ids,
             weights,
@@ -375,12 +470,16 @@ class StrictInkling2Model:
     def _record(self, ctx, visit: Visit, attention, mlp, partial) -> None:
         fields = dict(
             backend=BACKEND_ID,
-            kernel=self.kernel_id,
+            kernel=ctx.kernel_id,
             cache_slot=visit.logical,
             conv_slot=visit.logical,
             splits=1,
             # A mutated (ablation) forward is never strict evidence.
-            fallback=None if ctx.mutation is None else MUTATION_FALLBACK,
+            fallback=(
+                MUTATION_FALLBACK
+                if ctx.mutation is not None
+                else ("override:" + ",".join(ctx.overrides) if ctx.overrides else None)
+            ),
         )
         ctx.evidence.record(visit.logical, **fields)
         if ctx.recorder is not None:
@@ -388,7 +487,7 @@ class StrictInkling2Model:
         if ctx.capture:
             ctx.captures[visit.logical] = partial.detach().clone()
         if ctx.trace is not None:
-            kernel = self.kernel_id
+            kernel = ctx.kernel_id
             ctx.trace.record(
                 visit.logical, "attention", attention, backend=BACKEND_ID, kernel=kernel
             )
@@ -415,10 +514,18 @@ class StrictInkling2Model:
         cfg, w = self.config, self.weights
         evidence = VisitEvidence(self._topology)
         ctx = _ForwardContext(layout, cache, trace, capture, recorder, evidence, mutation)
+        version, ctx.attention, ctx.moe, ctx.kernel_id, ctx.overrides = self._backends()
+        ctx.v2 = version == "v2"
         tokens = tokens.to(device=self.device, dtype=torch.long)
-        if bool(((tokens < 0) | (tokens >= cfg.vocab_size)).any()):
+        if debug_checks() and bool(((tokens < 0) | (tokens >= cfg.vocab_size)).any()):
             raise ValueError("token id outside the embedding table")
-        partial = rmsnorm(w.embed[tokens], w.embed_norm, cfg.norm_eps)
+        if ctx.v2:
+            from rl_engine.models.inkling2.token_embedding import token_embedding_triton
+
+            embedded = token_embedding_triton(tokens, w.embed, validate=debug_checks())
+        else:
+            embedded = w.embed[tokens]
+        partial = rmsnorm(embedded, w.embed_norm, cfg.norm_eps)
         blocks: list[torch.Tensor] = []
         visits = cfg.visits()
         core = cfg.core_start
@@ -465,7 +572,10 @@ class StrictInkling2Model:
         report = ctx.evidence.report()
         report["logical_visits"] = len(report["records"])
         report["mutated"] = mutation is not None
+        report["arith"] = version
+        report["overrides"] = list(ctx.overrides)
         if trace is not None and logprob is not None and bool(torch.isfinite(logprob).all()):
+            # Tracing is synchronous diagnostics anyway.
             trace.record_logprob(logprob.detach().float())
         return StrictForwardOutput(
             hidden=hidden,
@@ -477,8 +587,19 @@ class StrictInkling2Model:
             captures=ctx.captures,
         )
 
+    def _raw_logits(self, hidden: torch.Tensor, mutation: Any) -> torch.Tensor:
+        """Uncapped FP32 logits over the valid vocabulary (the dense GEMM backend)."""
+        cfg, w = self.config, self.weights
+        args = (hidden, w.unembed[: cfg.valid_vocab], torch.float32)
+        if mutation is None:
+            return det_linear(*args)
+        return mutation("lm_head", None, det_linear, *args)
+
     def _lm_head(self, hidden: torch.Tensor, mutation: Any) -> torch.Tensor:
         cfg, w = self.config, self.weights
+        if is_v2():
+            raw = self._raw_logits(hidden, mutation)
+            return cfg.logit_softcap * torch.tanh(raw / cfg.logit_softcap)
         args = (hidden, w.unembed, cfg.valid_vocab, cfg.logit_softcap)
         if mutation is None:
             return lm_head_logits(*args)
@@ -495,18 +616,31 @@ class StrictInkling2Model:
     def selected_logprob(
         self, hidden: torch.Tensor, targets: torch.Tensor, *, mutation: Any = None
     ) -> torch.Tensor:
-        """FP32 selected-token logprob at temperature 1 (``-100`` rows return 0)."""
+        """FP32 selected-token logprob at temperature 1 (``-100`` rows return 0).
+
+        ARITH v2 fuses the softcap into WS1's logprob kernel (same values as the
+        unfused v2 composition); rows are processed 1024 at a time.
+        """
         targets = targets.to(self.device)
         rows = []
         for i in range(0, hidden.shape[0], _LOGIT_ROWS):
-            chunk = self._lm_head(hidden[i : i + _LOGIT_ROWS], mutation)
-            rows.append(selected_logprob(chunk, targets[i : i + _LOGIT_ROWS]))
+            h, t = hidden[i : i + _LOGIT_ROWS], targets[i : i + _LOGIT_ROWS]
+            if is_v2():
+                from rl_engine.models.inkling2.lm_head_logprob import softcap_selected_logprob
+
+                raw = self._raw_logits(h, mutation)
+                rows.append(softcap_selected_logprob(raw, t, validate=debug_checks()))
+            else:
+                rows.append(selected_logprob(self._lm_head(h, mutation), t))
         return torch.cat(rows)
 
-    def full_layout(self, positions: torch.Tensor) -> StrictLayout:
+    def full_layout(
+        self, positions: torch.Tensor, cu_seqlens: torch.Tensor | None = None
+    ) -> StrictLayout:
         cfg = self.config
         return full_layout(
             positions.to(self.device),
+            cu_seqlens=cu_seqlens,
             sconv_kernel=cfg.sconv_kernel,
             log_n_floor=cfg.log_n_floor,
             log_alpha=cfg.log_alpha,
@@ -523,17 +657,20 @@ class StrictInkling2Model:
         capture: bool = False,
         recorder: Any = None,
         mutation: Any = None,
+        cu_seqlens: torch.Tensor | None = None,
     ) -> StrictForwardOutput:
         """Packed training forward; ``positions`` restart at 0 at every document.
 
         ``targets[i]`` is the token whose logprob row ``i`` scores (``-100``
-        to skip). Autograd flows through every operator when enabled.
+        to skip). Autograd flows through every operator when enabled. Passing
+        ``cu_seqlens`` (document boundaries on the device) avoids the host sync
+        that finds them from ``positions``.
         """
         if tokens.shape != positions.shape or tokens.ndim != 1:
             raise ValueError("tokens and positions must be matching 1-D tensors")
         return self._run(
             tokens,
-            self.full_layout(positions),
+            self.full_layout(positions, cu_seqlens),
             None,
             targets=targets,
             return_logits=return_logits,
@@ -555,23 +692,46 @@ class StrictInkling2Model:
         capture: bool = False,
         recorder: Any = None,
         mutation: Any = None,
+        decode: bool = False,
     ) -> StrictForwardOutput:
         """Inference forward of new rows (prefill chunks and decode) against ``cache``.
 
         Rows follow ``cache.segments``; ``positions`` (optional) must equal
         ``prefix_len + 0, 1, ...`` per segment. No autograd.
+
+        ``decode=True``: one row per sequence, ``positions`` [B] on the GPU are
+        the prefix lengths and ``cache.segments`` is not read. Under ARITH=v2
+        with page sizes that are multiples of 64 this path has no host
+        synchronization and no host-derived value, so it can be captured in a
+        CUDA graph (build the cache tables at a fixed width beforehand and warm
+        up once eagerly). Rows are bitwise equal to the segments path.
         """
         cfg = self.config
-        layout = cached_layout(
-            cache.segments,
-            device=self.device,
-            sconv_kernel=cfg.sconv_kernel,
-            log_n_floor=cfg.log_n_floor,
-            log_alpha=cfg.log_alpha,
-        )
+        if decode:
+            if positions is None or positions.shape != tokens.reshape(-1).shape:
+                raise ValueError("decode needs one GPU position per token")
+            layout = decode_layout(
+                positions,
+                sconv_kernel=cfg.sconv_kernel,
+                log_n_floor=cfg.log_n_floor,
+                log_alpha=cfg.log_alpha,
+            )
+            positions = None  # already the layout's positions
+        else:
+            layout = cached_layout(
+                cache.segments,
+                device=self.device,
+                sconv_kernel=cfg.sconv_kernel,
+                log_n_floor=cfg.log_n_floor,
+                log_alpha=cfg.log_alpha,
+            )
         if tokens.numel() != layout.pos.numel():
             raise ValueError("token count does not match cache segments")
-        if positions is not None and not torch.equal(positions.to(self.device).long(), layout.pos):
+        if (
+            debug_checks()
+            and positions is not None
+            and not torch.equal(positions.to(self.device).long(), layout.pos)
+        ):
             raise ValueError("positions disagree with cache segments")
         with torch.no_grad():
             return self._run(

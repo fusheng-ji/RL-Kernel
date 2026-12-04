@@ -1,0 +1,260 @@
+# H100 handoff: INK-56 MoE kernels for Inkling 2 Mini, 1 H100 (2026-12-04)
+
+## Why
+
+INK-56 (RFC #736) makes Miles training and SGLang rollout of Inkling-2-Mini agree bit for bit. Both sides run the same RL-Kernel forward. This part adds the MoE path's tensor-core Triton kernels:
+
+- router gate GEMM, 2304 → 128, FP32 output;
+- grouped gate/up GEMM with the softcapped SwiGLU `4·tanh(g/4) · sigmoid(g) · 25·tanh(u/25)`;
+- grouped down GEMM;
+- a deterministic backward with no atomics.
+
+They replace the scalar `_C` kernels, which compute one output per thread.
+
+The same kernels in dense mode are the strict model's tensor-core GEMM backend (`rl_engine/models/inkling2/dense_linear.py`). It is registered in `strict.ops` as `"tc"` and selected by `ARITH=v2`. It covers every dense linear of the strict model:
+- QKV and the rel, gate and sink projections, and wo;
+- the message controllers and the dynamic-conv projections;
+- the router and the experts;
+- the 2304 → 200058 FP32 LM head.
+
+It replaces the FP32-FFMA `det_gemm` tile and has the same row-independence contract. Its bits differ from det.
+
+The kernels must be **row independent**: a token's output on an expert depends only on that token's input and the weights. It must not depend on how many rows share the expert, where the row sits, or the batch size. Then EP8 training and EP1 inference give the same bits. Two runs of the backward must also give identical bits.
+
+On B200 (SM100) all of this holds. This round proves it on H100 (SM90). It also measures speed against `torch._grouped_mm`, SGLang's `grouped_gemm_triton` and the scalar `_C` path.
+
+Code: commit `796876ffd`, made of:
+- the kernels (`2ae43a53b`);
+- the SM90 fixes (`875fff8f4`);
+- the faster router backward and the CUDA-context fix (`391338306`);
+- the dense GEMM backend (`0bcb26dc0`);
+- a per-thread context bind (`d6038218e`);
+- the benchmark (`87f51de3a`);
+- narrow-output tiles, deeper pipelines and leaner launches (`796876ffd`).
+
+The tile width is chosen from the weight's output width N and the dtype (the next power of two ≥ N, from 32 up). The pipeline depth is chosen from the tile width, the dtype and the architecture. Neither ever depends on the row count. `reference/code-ids.txt` lists the blob and tree ids of every file these stages use. Every stage checks them first, so the round can run from any branch that contains those files unchanged.
+
+## SM90 differences (checked on B200 by cross-compiling for sm_90a; never run on an H100)
+
+Cross-compiling showed three problems, all fixed in `875fff8f4`:
+
+1. **TMA gather needs SM100.** ptxas rejects `tile::gather4` on sm_90a. On SM90 the fused token gather becomes `index_select` plus a plain TMA load. Every row still does the same arithmetic.
+2. **4 warps spill on SM90.** The 128×256 FP32 accumulator lives in registers there: about 2.1 KB of spill stores for the GEMM and 2.7 KB for the weight gradient. On SM90 these kernels use 8 warps, which gives 0 spills; the GEMM needs 229408 B of shared memory, the limit is 232448 B. Warp specialisation is Blackwell-only and is off on SM90.
+3. **The router forward did not fit SM90 shared memory.** With FP32 output and BLOCK_N=256 it needed 327712 B. FP32-output GEMMs now use BLOCK_N=128 on every architecture, chosen by dtype and never by row count (196640 B on sm_90a).
+
+The tile shapes and the K order are otherwise unchanged. The test `test_sm90_code_path_gives_the_same_bits` runs the SM90 branch on B200 and gets the same bits as the default branch. Whether the SM90 MMA (wgmma) gives the same bits as SM100 is unknown. Different bits from B200 are therefore **not** a failure; every gate below compares H100 with H100.
+
+## Stages
+
+| Stage | What | Hardware | Time (B200 dry run) | Upper bound |
+| --- | --- | --- | --- | --- |
+| **P** | fetch the pinned SGLang file (login node, internet) | none | 1 min | 5 min |
+| **M0** | environment, code ids, optional in-place `_C` build, SM90 compile probe | 1 H100 | 2 min (+1–15 min build) | 30 min |
+| **M1** | tests | 1 H100 | 2 min | 20 min |
+| **M2** | fixed-input fingerprints in two processes, tile probe | 1 H100 | 3 min | 15 min |
+| **M3** | timings (MoE + dense) | 1 H100, **idle** (nothing else on that GPU) | about 10 min | 60 min |
+
+Run all four stages on one GPU, in order, in any free single-GPU slot. They do not need a whole node or the 2×4 queue. M3 needs the GPU to itself; the other GPUs of the node may be busy.
+
+## Rules
+
+- **Detached worktree, no edits.** `git status --porcelain --untracked-files=no` must be empty (the stages check it). Change no file, test, bound or script.
+- **Install nothing on the H100.** No `pip install`. Use an existing environment `<E>` with the **B200 versions: Python 3.12, torch 2.13.0+cu130, Triton 3.7.1**, and pytest. M0 stops (rc 94) if torch is not 2.13.x or Triton is not 3.7.1; report that and run nothing else.
+- **`_C` (optional, only for the scalar baseline and one comparison test).** Build it in place, on the H100 node, in M0 (`BUILD_C=1`). `setup.py` builds for the visible GPU's architecture. A `ninja` already on `PATH` makes it about 1 minute instead of about 15. Never `pip install -e`.
+- **Failures as they are.** A failed or interrupted attempt is copied unchanged to `not-green-attempts/moe-<stage>-<TAG>/`. Rerun only with a new `TAG`; the scripts refuse an existing run directory (rc 92). Never change code to make a gate pass.
+- **Push only the results branch.** No PR, no comment. `git commit -s`, no AI attribution lines.
+
+## Setup
+
+Placeholders: `<REPO>` is a clone of the fork, `<W>` a detached worktree, `<WORK>` a scratch directory for runs and inputs, and `<E>` the environment.
+
+```bash
+cd <REPO> && git fetch <fork-url> <handoff-branch>
+git worktree add --detach <W> FETCH_HEAD          # any commit whose files match reference/code-ids.txt
+export W=<W> WORK=<WORK> PY=<E>/bin/python CUDA_VISIBLE_DEVICES=<one H100 index>
+H=$W/h100-handoff/ink56-moe-kernels/scripts
+```
+
+### P: the pinned SGLang kernel file (login node with internet)
+
+This is SGLang `99f0be56` (the commit in the Miles image), a single file. The benchmark imports it with stubs, so no SGLang install is needed.
+
+```bash
+mkdir -p <WORK>/inputs
+curl -sSfL -o <WORK>/inputs/sglang_inkling_moe.py \
+  https://raw.githubusercontent.com/sgl-project/sglang/99f0be56153d55b79b08301543ab046583890ccc/python/sglang/kernels/ops/moe/inkling_moe.py
+sha256sum <WORK>/inputs/sglang_inkling_moe.py   # e958f503548dc57d48cbdcae0cdf02f9bcbdf788c79c24448294d6d56e945686
+```
+
+## M0: environment, code, compile probe
+
+```bash
+TAG=r1 BUILD_C=1 bash $H/m0_env.sh            # BUILD_C=0 skips the _C build
+```
+
+Outputs go to `<WORK>/runs/moe-M0-<TAG>/`: `env.txt`, `code_check.txt`, `version_check.txt`, `build_c.log`, `c_extension.txt`, `compile_probe.jsonl` and `stage.log`.
+
+**Gate:** `CODE_OK`, `VERSIONS_AS_B200`, and the last line of `compile_probe.jsonl` has `"gate": true` and `"arch": "sm_90"`. The gate requires every kernel config the library launches on SM90 to:
+
+- compile (ptxas rc 0);
+- fit shared memory;
+- have **0 spill stores**.
+
+Expected values, from cross-compiling on B200:
+
+| kernel (SM90 launch config) | shared memory (B) | registers | spill stores |
+| --- | --- | --- | --- |
+| grouped GEMM, nk and kn, 8 warps | 229408 | 185 / 202 | 0 |
+| router forward, BN=128 | 196640 | 122 | 0 |
+| router / LM-head dX, hi/mid/lo pieces (3 TMA loads, 2 stages) | 163872 | 104 | 0 |
+| wgrad (experts and hi/mid/lo row blocks), 8 warps | 98336 | 162 | 0 |
+| split3 / row-block split | 0 | 32 | 0 |
+| dense N=24 (sink), BN=32, 8 stages; odd output stride | 172096 | 96 | 0 |
+| dense N=64 (controller), BN=64, 8 stages | 213056 | 128 | 0 |
+| dense N=128 BF16 / FP32 (router), BN=128, 4 stages | 163872 / 196640 | 192 / 168 | 0 |
+| dense N=200058 FP32 (LM head), BN=128, 4 stages | 196640 | 168 | 0 |
+| router dW chunk sum | 0 | 32 | 0 |
+| activation forward / backward | 0 | 48 | 0 |
+
+The row `grouped_gemm nk=True gather=True` is **expected to fail** on SM90 (`tile::gather4 ... requires sm_100`). It has `"in_gate": false`: it records why the library avoids that path on SM90.
+
+If `build_c rc` is not 0, keep `build_c.log` and continue. M1 then skips one test, and M3 has no scalar rows.
+
+## M1: tests
+
+```bash
+TAG=r1 bash $H/m1_tests.sh
+```
+
+**Gate:** `tests.txt` has **0 failed**.
+
+On B200 all passed. Without `_C` the cluster run had 77 passed and 1 skipped in `test_moe_triton.py` + `test_dense_linear.py`; with `_C` that skip passes too. The files:
+
+- 26 in `test_moe_triton.py`;
+- `test_dense_linear.py`, about 51 tests. It checks every strict dense layer shape (N 24 … 200058, K 64 … 4608) for row invariance, a deterministic backward, accuracy against FP64, and the three call patterns of the strict model's GEMM registry. It also covers the concat API and CUDA-graph capture;
+- 10 in `test_router.py` and `test_expert_merge.py`.
+
+On SM90, expect:
+
+- **3 skipped**: `test_tile_shape_does_not_change_bits_on_sm100[*]`, which is SM100-only.
+- **1 more skipped** if `_C` was not built: `test_grouped_expert_gemm_triton_vs_native_c`.
+- **Possibly 1 xfail**: `test_forward_matches_torch_grouped_mm_bitwise` xfails if `torch._grouped_mm` gives other bits on H100. Report it; it is not a failure.
+
+Every invariance test must pass on H100. Each one is bitwise:
+
+- sub-batch, single token, permutation and a crowded expert;
+- EP8 shards vs EP1;
+- stacked vs interleaved `w13`;
+- the backward run three times;
+- the router's row invariance and backward determinism, including the chunked router dW (1024 / 5000 / 70001 rows);
+- the SM90 path;
+- a launch from a fresh thread with no CUDA context. This guards a bug seen on B200 (`invalid device context` when encoding a TMA descriptor), fixed in `391338306`.
+
+A failure in any of them is a real finding: keep the log.
+
+## M2: determinism fingerprints and tile probe
+
+```bash
+TAG=r1 bash $H/m2_determinism.sh
+```
+
+`determinism_hashes.py` builds fixed inputs from a CPU generator, so the bytes are the same everywhere. It records the sha256 of:
+
+- the router logits and both router gradients;
+- the routes;
+- the routed rows and the merged output;
+- `d_x`, `d_w13` and `d_w2`.
+
+It runs twice, in two separate processes.
+
+**Gate:** `runs_compare.txt` says `RUNS_IDENTICAL`, and every non-`info_` check in `hashes_run*.json` is `true`. Those checks are all bitwise: sub-batch, single token, permutation, interleaved layout and EP8 shards.
+
+Informational, not gates:
+
+- `same_as_reference`: equality with B200 (`reference/b200-hashes.json`), per tensor;
+- `info_equal_torch_grouped_mm`;
+- `tile_probe.jsonl`: whether other tile shapes give the pinned bits on SM90. On B200 all of them did.
+
+## M3: timings (idle GPU)
+
+```bash
+TAG=r1 SGL=<WORK>/inputs/sglang_inkling_moe.py bash $H/m3_bench.sh
+```
+
+- rc 96 means the GPU was not idle (`gpu_idle.txt`). That is not a result: rerun with a new `TAG`.
+- rc 95 means the SGLang file's sha256 does not match.
+
+The benchmark covers these cases (Inkling 2 Mini: D 2304, F 1152, top-8):
+
+- EP1 with 128 experts at T = 64, 1024, 4096 and 16384 tokens;
+- one EP8 rank with 16 experts at T = 4096 and 16384.
+
+For each case it times:
+
+- the full forward, and forward plus backward;
+- the GEMMs alone: Triton vs `torch._grouped_mm` vs SGLang `grouped_gemm_triton`;
+- the router, against TorchTitan's `HiMidLoLinear` backward (`hi_mid` and `hi_mid_lo` pieces) and the FP32 fallback;
+- the scalar `_C` path, up to T = 4096 (on B200 the scalar forward plus backward at T = 4096 takes 18 s per call).
+
+M3 also times the dense backend (`benchmark_inkling2_fast_linear.py`) against det-GEMM and cuBLAS on the strict model's layer shapes:
+- training sizes T = 4096 / 16384 (LM head 1024 rows), and decode sizes T = 1 / 16 / 256;
+- forward, and forward plus dX plus dW, as direct calls;
+- `*_gpu_ms` is the same work replayed from a CUDA graph, so it is GPU time only.
+
+`dense_*_table.md` puts H100 next to the idle-B200 reference (`reference/b200-dense-*.jsonl`, measured on an idle B200 at `796876ffd`). B200 GPU-only ms, fast / det / cuBLAS:
+
+| layer, T | forward | forward + dX + dW |
+| --- | --- | --- |
+| wq or wo, 16384 | 0.15 / 1.41 / 0.140 | 0.533 / 7.12 / 0.436 |
+| sink (N=24), 16384 | 0.014 / 0.046 / 0.012 | 0.074 / 0.731 / 0.052 |
+| router, 16384 | 0.019 / 0.078 / 0.015 | 0.199 / 0.766 / 0.322 (cuBLAS = HiMidLoLinear hi_mid) |
+| LM head, 1024 | 1.04 / 5.45 / 3.03 | 10.2 / 33.6 / 22.0 |
+| wq, decode T=1 | 0.019 / 0.030 / 0.009 | - |
+
+Wall time adds about 45 µs of launch overhead per fast call on B200; `torch.mm` adds about 12 µs. The overhead is Triton's launcher, and it disappears under CUDA graphs.
+
+`bench_table.md` puts the H100 numbers next to `reference/b200-bench.json`, measured on an idle B200 with the kernels of `2ae43a53b`. Since then `875fff8f4` changed the router forward tile and the SM90 path, and `391338306` made the router backward faster, so the router rows of that reference are slower than the current code. Selected B200 values (ms):
+
+| case | Triton fwd | torch fwd | Triton fwd+bwd | torch fwd+bwd | scalar `_C` fwd+bwd |
+| --- | --- | --- | --- | --- | --- |
+| EP1 T=1024 | 0.44 | 0.66 | 1.79 | 2.33 | 4175 |
+| EP1 T=4096 | 0.72 | 1.34 | 2.56 | 4.76 | 18041 |
+| EP1 T=16384 | 2.15 | 5.00 | 7.30 | 15.33 | - |
+| EP8 rank T=16384 | 1.84 (1132 TFLOPS) | 4.45 | 6.15 | 12.17 | - |
+
+No gate; report the table. One bitwise field is worth a line in the report: `triton_vs_torch_bitwise`.
+
+## Return
+
+Branch `handoff/h100-ink56-strict-results-<date>` on the fork (shared by all INK-56 parts). Directory layout:
+
+- `results/moe-M0/` … `results/moe-M3/`: the green run directories, copied unchanged;
+- `not-green-attempts/moe-<stage>-<TAG>/`: every other attempt.
+
+Contents:
+
+- **M0:** `env.txt`, `code_check.txt`, `version_check.txt`, `build_c.log`, `c_extension.txt`, `compile_probe.jsonl`, `stage.log`.
+- **M1:** `tests.txt`, `stage.log`.
+- **M2:** `hashes_run1.json`, `hashes_run2.json`, both `.log` files, `runs_compare.txt`, `tile_probe.jsonl`, `stage.log`.
+- **M3:** `bench.json`, `bench.txt`, `bench_table.md`, `dense_{train,decode}.jsonl` / `.txt` / `_table.md`, `gpu_idle.txt`, `gpu_before.txt`, `gpu_after.txt`, `compute_procs_after.txt`, `sglang_sha.txt`, `stage.log`.
+- **Summary:** a `SUMMARY.md` with one line per stage (gate pass/fail), the M3 table, and the timing comparison with B200.
+
+Redaction before pushing:
+
+- `finish` in every stage already replaces `<W>`, `<WORK>` (the run directory), `<E>`, `$HOME`, the user name and the host name (written as `node-a`).
+- Then run `bash $H/leak_scan.sh <results dir>`. Fix every hit by hand until it prints `LEAK_SCAN_CLEAN`.
+- Nothing may remain that names the cluster, a job, a partition, a node, a user, a path, an IP, an email, a UID/GID, a PCI id or a GPU UUID. Hosts become `node-a` / `node-b`.
+- `git add -f` the `*.log` files.
+
+There are no binary outputs (JSON, text and Markdown only). If you add one, copy it byte for byte and check that it loads before committing.
+
+## What has not been run on any H100
+
+Nothing here has run on SM90 hardware. What was checked on B200:
+
+- M0, M1 and M2 ran end to end from these scripts (`TAG=dry1`), all gates green.
+- M3 stopped correctly at the idle check (rc 96) on the shared B200.
+- `compile_probe.py --target 90` cross-compiled every SM90 launch config, with the numbers in the M0 table.
+- The SM90 code path ran on B200 and gave the same bits.
+
+Not covered: Hopper's runtime behaviour and its MMA bits, and whether `torch._grouped_mm` or SGLang agree with these kernels on H100.
