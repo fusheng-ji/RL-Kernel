@@ -124,6 +124,12 @@ class _ForwardContext:
         return self.mutation(site, visit, fn, *args, **kwargs)
 
 
+def _triton_version() -> str:
+    import triton
+
+    return str(triton.__version__)
+
+
 class StrictInkling2Model:
     """Framework-free strict Inkling 2 Mini text decoder."""
 
@@ -162,6 +168,10 @@ class StrictInkling2Model:
         kernel_id = ";".join(
             (
                 f"arith={version}",
+                # Compiled arithmetic depends on the Triton version (and the GPU
+                # architecture, recorded in the evidence topology): runs on two
+                # toolchains are not bit-comparable.
+                f"triton={_triton_version()}",
                 f"attention={attention.kernel_id}",  # type: ignore[attr-defined]
                 f"moe={moe.kernel_id}",  # type: ignore[attr-defined]
                 f"gemm={gemm_kernel_id()}",
