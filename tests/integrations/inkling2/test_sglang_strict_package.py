@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: Apache-2.0
+"""CPU tests of the SGLang strict package glue (SGLang itself is stubbed)."""
+
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+import torch
+
+from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import weights as W
+
+
+def test_checkpoint_names_follow_sglang_loader():
+    assert W.sglang_param_name("model.llm.embed.weight") == ("llm.embed_tokens.weight", None)
+    assert W.sglang_param_name("model.llm.unembed.weight") == ("llm.lm_head.weight", None)
+    assert W.sglang_param_name("model.llm.layers.7.attn.wr_du.weight") == (
+        "llm.layers.7.attn.qkvr.weight",
+        3,
+    )
+    assert W.sglang_param_name("model.llm.layers.7.attn.wo_ud.weight") == (
+        "llm.layers.7.attn.wo_ud.weight",
+        None,
+    )
+    assert W.sglang_param_name("model.llm.layers.7.mlp.w13_weight") == (
+        "llm.layers.7.mlp.experts.w13_weight",
+        None,
+    )
+
+
+class _Attn(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.split_sizes = [4, 2, 2, 3, 4, 1, 0]
+        self.qkvr = torch.nn.Module()
+        self.qkvr.weight = torch.nn.Parameter(torch.arange(16 * 5.0).view(16, 5))
+
+
+class _Model(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.llm = torch.nn.Module()
+        self.llm.layers = torch.nn.ModuleList([torch.nn.Module()])
+        self.llm.layers[0].attn = _Attn()
+
+
+def test_qkvr_shards_are_row_views():
+    model = _Model()
+    views = W.SGLangWeightViews(model)
+    fused = model.llm.layers[0].attn.qkvr.weight.data
+    for i, (name, start, size) in enumerate(
+        [
+            ("wq_du", 0, 4),
+            ("wk_dv", 4, 2),
+            ("wv_dv", 6, 2),
+            ("wr_du", 8, 3),
+            ("gate_attn", 11, 4),
+            ("attn_sink_proj", 15, 1),
+        ]
+    ):
+        got = views.get(f"model.llm.layers.0.attn.{name}.weight")
+        assert torch.equal(got, fused[start : start + size]), i
+        assert got.data_ptr() == fused[start].data_ptr() and got.is_contiguous()
+    fused.add_(1)  # an in-place update is seen through the view
+    assert torch.equal(views.get("model.llm.layers.0.attn.wk_dv.weight"), fused[4:6])
+    with pytest.raises(KeyError):
+        views.get("model.llm.layers.0.attn.missing.weight")
+
+
+_CURRENT: dict = {}
+
+
+def _stub_sglang(monkeypatch, backend):
+    ctx = ModuleType("sglang.srt.model_executor.forward_context")
+    ctx.get_attn_backend = lambda: backend
+    ctx.get_token_to_kv_pool = lambda: _CURRENT["batch"].token_to_kv_pool
+    ctx.get_req_to_token_pool = lambda: _CURRENT["batch"].req_to_token_pool
+    for name in ("sglang", "sglang.srt", "sglang.srt.model_executor"):
+        monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    monkeypatch.setitem(sys.modules, ctx.__name__, ctx)
+
+
+class _Mode:
+    def __init__(self, decode):
+        self.decode = decode
+        self.name = "DECODE" if decode else "EXTEND"
+
+    def is_decode(self):
+        return self.decode
+
+    def is_extend(self):
+        return not self.decode
+
+    def is_target_verify(self):
+        return False
+
+    def is_draft_extend(self):
+        return False
+
+
+class _Pool:
+    page_size = 4
+
+    def __init__(self):
+        self.k = {v: torch.zeros(64, 2, 3) for v in range(3)}
+        self.v = {v: torch.zeros(64, 2, 3) for v in range(3)}
+
+    def get_key_buffer(self, layer):
+        return self.k[layer]
+
+    def get_value_buffer(self, layer):
+        return self.v[layer]
+
+    def translate_loc_from_full_to_swa(self, locs):
+        return locs + 32
+
+
+class _Backend:
+    def __init__(self, conv):
+        self.conv = conv
+
+    def conv_state_metadata(self, layer, forward_batch):
+        return SimpleNamespace(cache_indices=torch.tensor([5, 2]))
+
+    def sconv_state(self, *, layer_id, stream):
+        return self.conv[(layer_id, stream)]
+
+
+def _config():
+    return SimpleNamespace(local_layer_ids=[0], num_hidden_layers=2, loop_core_layers=range(1, 2))
+
+
+def _batch(decode, pool):
+    req_to_token = torch.zeros(4, 16, dtype=torch.int64)
+    req_to_token[1] = torch.arange(16) + 16
+    req_to_token[3] = torch.arange(16)
+    fb = SimpleNamespace(
+        forward_mode=_Mode(decode),
+        batch_size=2,
+        req_pool_indices=torch.tensor([1, 3]),
+        req_to_token_pool=SimpleNamespace(req_to_token=req_to_token),
+        token_to_kv_pool=pool,
+    )
+    if decode:
+        fb.seq_lens_cpu = torch.tensor([6, 3])
+    else:
+        fb.extend_seq_lens_cpu = [3, 2]
+        fb.extend_prefix_lens_cpu = [0, 4]
+    _CURRENT["batch"] = fb
+    return fb
+
+
+def test_cache_segments_tables_and_conv(monkeypatch):
+    conv = {(v, s): torch.full((8, 3, 6), 9.0) for v in range(3) for s in range(6)}
+    _stub_sglang(monkeypatch, _Backend(conv))
+    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import cache as C
+
+    pool = _Pool()
+    ext = C.SGLangStrictCache(_batch(False, pool), _config())
+    assert ext.segments == [(0, 3, 0), (3, 5, 4)] and ext.num_rows == 5
+    assert ext.physical_layer(2) == 1 and ext.is_local(0) and not ext.is_local(2)
+    assert ext.kv_buffers(2)[0] is pool.k[2]
+    # req 1 -> slots 16.. (pages 4..), req 3 -> slots 0.. (pages 0, 1); SWA stub: slot + 32
+    full, ps = ext.block_table(2)
+    assert ps == 4 and full.tolist() == [[4, 4], [0, 1]]
+    assert ext.block_table(0)[0].tolist() == [[12, 12], [8, 9]]
+    assert ext.conv_buffer(2, "k") is conv[(2, 0)] and ext.conv_buffer(0, "k") is conv[(0, 2)]
+    state = ext.conv_state(0, "attn")  # rows of slots 5 and 2
+    assert state.shape == (2, 3, 6)
+    assert bool((state[0] == 0).all()) and bool((state[1] == 9).all())  # request 0 is new
+    ext.set_conv_state(2, "k", torch.ones(2, 3, 6))
+    assert bool((conv[(2, 0)][5] == 1).all()) and bool((conv[(2, 0)][2] == 1).all())
+    assert bool((conv[(2, 0)][0] == 9).all())
+
+    shuffled = _batch(False, pool)
+    shuffled.req_to_token_pool.req_to_token[3, 5] = 63  # a written slot outside its page
+    with pytest.raises(RuntimeError, match="page-aligned"):
+        C.SGLangStrictCache(shuffled, _config()).block_table(2)
+
+    dec = C.SGLangStrictCache(_batch(True, pool), _config())
+    assert dec.segments == [(0, 1, 5), (1, 2, 2)] and dec.is_decode
+
+
+def test_recorder_requires_complete_evidence(monkeypatch, tmp_path):
+    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import recorder
+
+    seg = SimpleNamespace(row_start=0, row_end=2, prefix_len=3, seq_len=5)
+    cache = SimpleNamespace(num_rows=2, is_decode=False, requests=[seg])
+    fb = SimpleNamespace(req_pool_indices=torch.tensor([4]))
+    good = SimpleNamespace(
+        evidence={"fallback_free": True, "logical_visits": 48},
+        routes=torch.zeros(2, 48, 8, dtype=torch.int32),
+    )
+    recorder.record_forward(fb, cache, good, str(tmp_path))
+    saved = torch.load(next(tmp_path.iterdir()))
+    assert saved["requests"][0]["key"] == "slot4" and saved["requests"][0]["positions"] == (3, 5)
+    assert saved["requests"][0]["routes"].shape == (2, 48, 8)
+    bad = SimpleNamespace(
+        evidence={"fallback_free": False, "logical_visits": 47}, routes=good.routes
+    )
+    with pytest.raises(RuntimeError, match="evidence"):
+        recorder.record_forward(fb, cache, bad, None)

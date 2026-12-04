@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: Apache-2.0
+"""``StrictCache`` (``rl_engine.models.inkling2.strict.cache``) over SGLang's own storage.
+
+SGLang already allocates one KV cache layer and one conv-state layer per logical
+visit (``Inkling2ModelConfig.cache_layer_id`` / ``conv_layer_id``; 48 for
+Inkling-2-Mini) and frees them with the request. This adapter only addresses
+those slots, for one forward:
+
+* ``segments``: ``(row_start, row_end, prefix_len)`` per request. A forward is an
+  EXTEND (prefill chunk, possibly after a cached prefix) or a DECODE (one row per
+  request); other modes (mixed chunks, speculative verify) are refused.
+* ``kv_buffers(visit)``: the visit's KV layer. Sliding-window visits live in
+  SGLang's SWA sub-pool, whose slot numbers differ from the full pool's.
+* ``block_table(visit)``: page ids from ``req_to_token`` (full pool) or their
+  ``translate_loc_from_full_to_swa`` image (SWA sub-pool). The strict model
+  derives every slot as ``page * page_size + pos % page_size``; that is checked
+  against SGLang's own slots for every row this forward writes. SWA pages that
+  left the window may be freed: they are replaced by a valid page and never read.
+* ``conv_state(visit, name)`` / ``set_conv_state``: the request rows of the
+  backend's ``sconv_state(layer_id=visit, stream)`` buffer (``[slots, taps, C]``
+  BF16). A request's first forward reads zeros: its slot may hold stale values.
+
+The strict model writes the new K/V rows and conv states itself; in strict mode
+nothing else in SGLang reads these buffers.
+"""
+
+from dataclasses import dataclass
+
+import torch
+
+# SconvType values (sglang.srt.models.inkling_common.sconv.SconvType)
+_STREAMS = {
+    ("k", False): 0,
+    ("v", False): 1,
+    ("k", True): 2,
+    ("v", True): 3,
+    ("attn", True): 4,
+    ("attn", False): 4,
+    ("mlp", True): 5,
+    ("mlp", False): 5,
+}
+
+
+@dataclass(frozen=True)
+class Request:
+    """One request's rows in the flattened batch."""
+
+    row_start: int
+    row_end: int
+    prefix_len: int  # tokens of this request already in the cache before this forward
+    req_pool_index: int
+
+    @property
+    def seq_len(self) -> int:
+        return self.prefix_len + self.row_end - self.row_start
+
+
+class SGLangStrictCache:
+    def __init__(self, forward_batch, text_config):
+        from sglang.srt.model_executor.forward_context import (
+            get_attn_backend,
+            get_req_to_token_pool,
+            get_token_to_kv_pool,
+        )
+
+        name = getattr(forward_batch.forward_mode, "name", "")
+        if name == "DECODE":
+            counts = [1] * forward_batch.batch_size
+            prefixes = [int(n) - 1 for n in forward_batch.seq_lens_cpu.tolist()]
+        elif name == "EXTEND":  # not MIXED, TARGET_VERIFY, DRAFT_EXTEND_V2, ...
+            counts = list(forward_batch.extend_seq_lens_cpu)
+            prefixes = list(forward_batch.extend_prefix_lens_cpu)
+        else:
+            raise NotImplementedError(f"strict Inkling2 serves EXTEND and DECODE, not {name}")
+        reqs = forward_batch.req_pool_indices.tolist()
+        requests, row = [], 0
+        for n, p, r in zip(counts, prefixes, reqs, strict=True):
+            requests.append(Request(row, row + int(n), int(p), int(r)))
+            row += int(n)
+        self.requests: tuple[Request, ...] = tuple(requests)
+        self.segments = [(r.row_start, r.row_end, r.prefix_len) for r in requests]
+        self.num_rows = row
+        self.is_decode = name == "DECODE"
+        self.local_layers = frozenset(text_config.local_layer_ids)
+        self.text_config = text_config
+        self.pool = get_token_to_kv_pool()
+        self.page_size = int(getattr(self.pool, "page_size", 0) or 0)
+        if self.page_size <= 0:
+            raise RuntimeError("strict Inkling2 needs a paged KV pool")
+        self.req_to_token = get_req_to_token_pool().req_to_token
+        self.backend = get_attn_backend()
+        meta = self.backend.conv_state_metadata(0, forward_batch)
+        self.conv_rows = meta.cache_indices[: len(requests)].to(torch.int64)
+        self._fresh = [i for i, r in enumerate(requests) if r.prefix_len == 0]
+        self._tables: dict[bool, torch.Tensor] = {}
+
+    # ---- visits -------------------------------------------------------------------
+    def physical_layer(self, visit: int) -> int:
+        cfg = self.text_config
+        if visit < cfg.num_hidden_layers:
+            return visit
+        core = cfg.loop_core_layers
+        return core.start + (visit - cfg.num_hidden_layers) % len(core)
+
+    def is_local(self, visit: int) -> bool:
+        return self.physical_layer(visit) in self.local_layers
+
+    # ---- KV -----------------------------------------------------------------------
+    def kv_buffers(self, visit: int) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.pool.get_key_buffer(visit), self.pool.get_value_buffer(visit)
+
+    def block_table(self, visit: int) -> tuple[torch.Tensor, int]:
+        local = self.is_local(visit) and hasattr(self.pool, "translate_loc_from_full_to_swa")
+        if local not in self._tables:
+            self._tables[local] = self._build_table(local)
+        return self._tables[local], self.page_size
+
+    def _build_table(self, local: bool) -> torch.Tensor:
+        ps = self.page_size
+        width = max(-(-r.seq_len // ps) for r in self.requests)
+        rows = []
+        for r in self.requests:
+            slots = self.req_to_token[r.req_pool_index].to(torch.int64)
+            starts = torch.arange(0, r.seq_len, ps, device=slots.device)
+            first = slots[starts]
+            pos = torch.arange(r.prefix_len, r.seq_len, device=slots.device)
+            written = slots[pos]
+            if local:
+                first = self.pool.translate_loc_from_full_to_swa(first).to(torch.int64)
+                written = self.pool.translate_loc_from_full_to_swa(written).to(torch.int64)
+                # pages that left the window may be freed: any valid page, never read
+                valid = first >= 0
+                first = torch.where(valid, first, first[valid][-1:])
+            pages = first // ps
+            if not torch.equal(pages[pos // ps] * ps + pos % ps, written):
+                kind = "sliding-window" if local else "full"
+                raise RuntimeError(f"SGLang {kind} KV slots are not page-aligned (page size {ps})")
+            rows.append(torch.cat((pages, pages[:1].expand(width - pages.numel()))))
+        return torch.stack(rows).to(torch.int32)
+
+    # ---- conv state ------------------------------------------------------------------
+    def conv_buffer(self, visit: int, name: str) -> torch.Tensor:
+        stream = _STREAMS[(name, self.is_local(visit))]
+        return self.backend.sconv_state(layer_id=visit, stream=stream)
+
+    def conv_state(self, visit: int, name: str) -> torch.Tensor:
+        rows = self.conv_buffer(visit, name)[self.conv_rows]
+        if self._fresh:
+            rows[self._fresh] = 0
+        return rows
+
+    def set_conv_state(self, visit: int, name: str, value: torch.Tensor) -> None:
+        buf = self.conv_buffer(visit, name)
+        buf[self.conv_rows] = value.to(buf.dtype).view(-1, *buf.shape[1:])
