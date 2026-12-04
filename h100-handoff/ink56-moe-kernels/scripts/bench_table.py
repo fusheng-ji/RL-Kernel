@@ -28,6 +28,8 @@ KEYS = [
     "torch_router_fwd_ms",
     "triton_router_fwd_bwd_ms",
     "torch_fp32_router_fwd_bwd_ms",
+    "torch_hi_mid_router_fwd_bwd_ms",
+    "torch_hi_mid_lo_router_fwd_bwd_ms",
     "triton_vs_torch_bitwise",
     "sglang_vs_torch_gate_up_bitwise",
 ]

@@ -200,6 +200,7 @@ def main() -> int:
                     dw,
                     offsets,
                     256,
+                    128,
                     dy.shape[1],
                     2304,
                     dw.stride(0),
@@ -216,6 +217,16 @@ def main() -> int:
                 num_stages=k.WGRAD_NUM_STAGES,
             )
         )
+    rows.append(
+        compile_one(
+            "sum_chunks (router dW)",
+            k._sum_chunks_kernel,
+            (logits, logits, 4, 256 * 128),
+            gate=True,
+            BLOCK=k.ELEMWISE_BLOCK,
+            num_warps=4,
+        )
+    )
     caps = (0.25, 4.0, 0.04, 25.0)
     rows.append(
         compile_one(
