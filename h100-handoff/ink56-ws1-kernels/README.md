@@ -34,11 +34,12 @@ Every result so far comes from B200 (SM100). This round proves the same code on 
 Every check compares on the same device. Bits may differ from B200; that is not a failure (W2 records it for
 information only).
 
-Code: commit `8bb4cb533eb0301571b1b9ebb57819952af981de`, tree `a603775f8886e96379649ed66da6225105fce2e9`
+Code: commit `e4071369d7385737e45c865da9692f8e08c018bf`, tree `000d2e723a92818cd9ea31e4c6ee49b7c2b86064`
 (signed-off commits on `cab48e08a`: the WS1 kernels `23d87e89a`, this runbook, the fused LM head `33554215f`, a
 merge of the moe-kernels branch at `d6038218e` for its dense TMA GEMM, `e6224d163`, which moves the LM head
 backward GEMMs onto it, and a second merge of the moe-kernels branch at `796876ffd` so both runbooks use the
-same dense GEMM tiles on SM90; its B200 bits are unchanged). The merge also brings the moe-kernels code, tests and runbook folder; this round does
+same dense GEMM tiles on SM90; its B200 bits are unchanged), and `e4071369d` (INK-17 reads a contiguous
+`weight.T`: faster under Triton 3.8.0, same bits). The merge also brings the moe-kernels code, tests and runbook folder; this round does
 not run them (the moe-kernels runbook covers them). The kernels are pure Triton: **no `setup.py` build is needed and
 `rl_engine._C` is not required** (without it, the `_C` timing columns and a few `_C` reference tests are
 skipped). This folder only holds the runbook and its scripts; it changes no code.
@@ -85,7 +86,7 @@ stays `exp`), `<TAG>` a fresh name per attempt (`r1`, `r2`, ...).
 ```bash
 cd <REPO>
 git fetch https://github.com/fusheng-ji/RL-Kernel.git <handoff branch>
-git worktree add --detach <W> 8bb4cb533eb0301571b1b9ebb57819952af981de
+git worktree add --detach <W> e4071369d7385737e45c865da9692f8e08c018bf
 git -C <W> log -1 --format='%H %s'
 nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv
 ```
@@ -151,9 +152,12 @@ stages not yet run).
   - LM head, hidden -> selected logprob at 4096 tokens: tensor-core v2 forward 8.09 ms, forward+backward
     23.8 ms, vs cuBLAS FP32 logits + eager softcap/`log_softmax` 18.8 / 50.4 ms; at 1 token 0.66 ms vs
     0.31 ms. The v2 path needs about 1 GiB beyond the inputs for forward+backward;
-  - FP32-FFMA tiles are much slower under Triton 3.8.0 than under 3.7.1: the FFMA LM head 90 ms forward at
-    4096 tokens (39 ms under 3.7.1), the INK-17 O projection 15.8 ms at 16384 tokens (1.38 ms), against
-    cuBLAS 0.20 ms. Same bits as before within each version; speed only;
+  - the FP32 det_gemm tile is slower under Triton 3.8.0 than under 3.7.1: on B200, 3.7.1 lowered its FP32
+    dot to `tcgen05.mma kind::tf32` (exact products for the BF16-promoted operands), 3.8.0 to a true FFMA
+    chain (about 44 TFLOPS; no tile shape is faster, and every tile shape gives the same bits). The INK-17
+    O projection now reads a contiguous `weight.T` (3x faster than through strides, same bits): 5.48 ms
+    forward at 16384 tokens, 15.5 ms forward+backward, against cuBLAS 0.20 ms; the FFMA LM head takes
+    90 ms forward at 4096 tokens (39 ms under 3.7.1). Bits are the same as before within each version;
   - embedding forward equals `F.embedding` (0.049 vs 0.045 ms at 16384 tokens); forward+backward 0.47 vs
     0.86 ms.
   The same benchmark under torch 2.13.0 / Triton 3.7.1 (with the scalar `_C` columns) is in
