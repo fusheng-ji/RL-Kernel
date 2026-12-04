@@ -106,6 +106,7 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
         self.rlk_loads += 1
         views = getattr(self, "rlk_views", None)
         if views is not None and views.current():
+            views.mark_updated()  # the in-place update must invalidate weight-derived caches
             return
         views = self.rlk_views = SGLangWeightViews(self)
         strict_weights = strict_weights_from(self.rlk_config, lambda n: views.get("model.llm." + n))

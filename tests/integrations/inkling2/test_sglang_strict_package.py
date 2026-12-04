@@ -64,6 +64,12 @@ def test_qkvr_shards_are_row_views():
     fused.add_(1)  # an in-place update is seen through the view
     assert torch.equal(views.get("model.llm.layers.0.attn.wk_dv.weight"), fused[4:6])
     assert views.current()
+    view = views.get("model.llm.layers.0.attn.wr_du.weight")
+    before = view._version
+    model.llm.layers[0].attn.qkvr.weight.data.copy_(fused)  # how SGLang's loaders write
+    assert view._version == before  # the view cannot see it ...
+    views.mark_updated()
+    assert view._version > before  # ... until the binding bumps it
     with pytest.raises(KeyError):
         views.get("model.llm.layers.0.attn.missing.weight")
     model.llm.layers[0].attn.qkvr.weight.data = fused.clone()  # new storage: views are stale
