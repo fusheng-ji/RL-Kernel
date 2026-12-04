@@ -93,18 +93,19 @@ def register_gemm_backend(
     _GEMM_BACKENDS[name] = (fn, kernel_id)
 
 
-def _register_fast() -> None:
+def _register_tc() -> None:
+    """ink56-moe-kernels' tensor-core backend under its env-contract name ``tc``."""
     from rl_engine.models.inkling2.dense_linear import FAST_GEMM_KERNEL_ID, fast_gemm_fp32
 
-    register_gemm_backend("fast", fast_gemm_fp32, FAST_GEMM_KERNEL_ID)
+    register_gemm_backend("tc", fast_gemm_fp32, FAST_GEMM_KERNEL_ID)
 
 
 def _linear_gemm() -> tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor], str]:
-    from .arith import default_backend
+    from .arith import backend_names
 
-    name = default_backend(GEMM_BACKEND_ENV, "det", "fast")
-    if name == "fast" and name not in _GEMM_BACKENDS:
-        _register_fast()
+    name = backend_names()["gemm"]
+    if name == "tc" and name not in _GEMM_BACKENDS:
+        _register_tc()
     try:
         return _GEMM_BACKENDS[name]
     except KeyError:

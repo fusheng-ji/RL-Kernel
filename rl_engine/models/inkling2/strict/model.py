@@ -54,7 +54,7 @@ from rl_engine.models.inkling2.sink_gate import (
 )
 from rl_engine.runtime.provenance.inkling2 import VisitEvidence, read_topology
 
-from .arith import ATTENTION_BACKEND_ENV, MOE_BACKEND_ENV, arith_version, default_backend, is_v2
+from .arith import backend_names, is_v2
 from .attention import get_attention_backend
 from .cache import PagedSequenceCache, StrictCache, StrictKVPool, StrictSequenceState
 from .config import StrictInkling2Config, Visit
@@ -107,6 +107,7 @@ class _ForwardContext:
         self.attention: Callable[..., Any] = None  # type: ignore[assignment]
         self.moe: Callable[..., Any] = None  # type: ignore[assignment]
         self.kernel_id = ""
+        self.overrides: list[str] = []
         self.mutation = mutation
 
     def call(self, site: str, visit: int | None, fn: Callable[..., Any], *args, **kwargs):
@@ -136,15 +137,21 @@ class StrictInkling2Model:
         self.moe_backend = moe_backend
         self._topology = read_topology(self.device, {}, platform="cuda")
 
-    def _backends(self) -> tuple[str, Callable[..., Any], Callable[..., Any], str]:
-        """(arith version, attention backend, MoE backend, kernel id) for one forward."""
-        version = arith_version()
-        attention = get_attention_backend(
-            self.attention_backend or default_backend(ATTENTION_BACKEND_ENV, "reference", "triton")
-        )
-        moe = get_moe_backend(
-            self.moe_backend or default_backend(MOE_BACKEND_ENV, "reference", "triton")
-        )
+    def _backends(self) -> tuple[str, Callable[..., Any], Callable[..., Any], str, list[str]]:
+        """(arith, attention backend, MoE backend, kernel id, overrides) for one forward.
+
+        Names come from the env contract (``arith.backend_names``). A per-op env
+        override or a backend pinned in the constructor that differs from the
+        contract is listed in ``overrides``; it is recorded as a fallback.
+        """
+        names = backend_names()
+        version, overrides = names["arith"], list(names["overrides"])
+        for op, pinned in (("attention", self.attention_backend), ("moe", self.moe_backend)):
+            if pinned and pinned != names[op]:
+                names[op] = pinned
+                overrides.append(f"{op}={pinned}")
+        attention = get_attention_backend(names["attention"])
+        moe = get_moe_backend(names["moe"])
         kernel_id = ";".join(
             (
                 f"arith={version}",
@@ -153,7 +160,7 @@ class StrictInkling2Model:
                 f"gemm={gemm_kernel_id()}",
             )
         )
-        return version, attention, moe, kernel_id
+        return version, attention, moe, kernel_id, overrides
 
     @property
     def kernel_id(self) -> str:
@@ -461,7 +468,11 @@ class StrictInkling2Model:
             conv_slot=visit.logical,
             splits=1,
             # A mutated (ablation) forward is never strict evidence.
-            fallback=None if ctx.mutation is None else MUTATION_FALLBACK,
+            fallback=(
+                MUTATION_FALLBACK
+                if ctx.mutation is not None
+                else ("override:" + ",".join(ctx.overrides) if ctx.overrides else None)
+            ),
         )
         ctx.evidence.record(visit.logical, **fields)
         if ctx.recorder is not None:
@@ -496,7 +507,7 @@ class StrictInkling2Model:
         cfg, w = self.config, self.weights
         evidence = VisitEvidence(self._topology)
         ctx = _ForwardContext(layout, cache, trace, capture, recorder, evidence, mutation)
-        version, ctx.attention, ctx.moe, ctx.kernel_id = self._backends()
+        version, ctx.attention, ctx.moe, ctx.kernel_id, ctx.overrides = self._backends()
         ctx.v2 = version == "v2"
         tokens = tokens.to(device=self.device, dtype=torch.long)
         if debug_checks() and bool(((tokens < 0) | (tokens >= cfg.vocab_size)).any()):
@@ -555,6 +566,7 @@ class StrictInkling2Model:
         report["logical_visits"] = len(report["records"])
         report["mutated"] = mutation is not None
         report["arith"] = version
+        report["overrides"] = list(ctx.overrides)
         if trace is not None and logprob is not None and bool(torch.isfinite(logprob).all()):
             # Tracing is synchronous diagnostics anyway.
             trace.record_logprob(logprob.detach().float())

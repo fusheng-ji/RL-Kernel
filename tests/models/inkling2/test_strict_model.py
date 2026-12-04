@@ -261,3 +261,88 @@ def test_arith_v2_modes_bitwise(model, monkeypatch):
             rows.append(step.logprob)
             start = stop
         assert torch.equal(_bits(torch.cat(rows)), _bits(alone)), page_size
+
+
+def test_arith_v2_fused_logprob_equals_logits_path(model, monkeypatch):
+    """Trainer contract: v2 selected_logprob == batch-invariant logp of model.logits()."""
+    from rl_engine.backends.shared.triton.logprob.batch_invariant_logp import (
+        TritonBatchInvariantLogpOp,
+    )
+
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    doc = _doc(31, 70)
+    with torch.no_grad():
+        out = model.forward_full(doc, torch.arange(70, device="cuda"), targets=_targets(doc))
+        via_logits = TritonBatchInvariantLogpOp()(
+            model.logits(out.hidden), _targets(doc), ignore_index=-100
+        )
+    assert torch.equal(_bits(out.logprob), _bits(via_logits))
+
+
+@pytest.mark.parametrize("layout", ["interleaved", "stacked"])
+def test_arith_v2_moe_routed_equals_grouped(model, layout):
+    """EP path (grouped_* on gathered rows) == EP1 triton_moe rows, bit for bit."""
+    from rl_engine.models.inkling2.moe_triton import (
+        grouped_down,
+        grouped_gate_up_act,
+        plan_routes,
+        routed_expert_mlp,
+    )
+
+    lw = model.weights.layers[2]
+    x = torch.randn(37, model.config.hidden, device="cuda").bfloat16()
+    ids = torch.stack(
+        [torch.randperm(model.config.num_experts, device="cuda")[:8] for _ in range(37)]
+    )
+    w13 = lw.w13
+    if layout == "stacked":  # TorchTitan [E, 2, F, D] from the interleaved checkpoint rows
+        e, two_f, d = w13.shape
+        w13 = w13.view(e, two_f // 2, 2, d).permute(0, 2, 1, 3).contiguous()
+    with torch.no_grad():
+        routed, plan = routed_expert_mlp(x, ids, w13, lw.w2, w13_layout=layout)
+        again = plan_routes(ids, model.config.num_experts)
+        gathered = x.index_select(0, again.row_token.long())
+        h = grouped_gate_up_act(gathered, w13, again.expert_offsets, w13_layout=layout)
+        grouped = grouped_down(h, lw.w2, again.expert_offsets)
+    assert torch.equal(routed.view(torch.int16), grouped.view(torch.int16))
+
+
+def test_arith_v2_backward_is_deterministic(model, monkeypatch):
+    """Not a gate (WS2 relies on it): two v2 backward passes give identical gradient bits."""
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    w = model.weights
+    params = {"embed": w.embed, "unembed": w.unembed, "output_query": w.output_query}
+    for i in (0, 5, 6):
+        lw = w.layers[i]
+        for name in ("wq", "wk", "wr", "sink", "wo", "router", "w13", "w2", "rel_proj"):
+            params[f"layers.{i}.{name}"] = getattr(lw, name)
+        params[f"layers.{i}.mlp_norm"] = lw.mlp_norm
+        params[f"layers.{i}.mlp_sconv"] = lw.mlp_sconv
+    params["layers.6.controllers.k.down"] = w.layers[6].controllers["k"].down
+    params["layers.5.k_sconv_proj"] = w.layers[5].k_sconv_proj
+    docs = [_doc(40, 90), _doc(41, 50)]
+    tokens = torch.cat(docs)
+    positions = torch.cat([torch.arange(len(d), device="cuda") for d in docs])
+    targets = torch.cat([_targets(d) for d in docs])
+    grads = []
+    try:
+        for p in params.values():
+            p.requires_grad_(True)
+        for _ in range(2):
+            for p in params.values():
+                p.grad = None
+            out = model.forward_full(tokens, positions, targets=targets)
+            out.logprob.sum().backward()
+            grads.append({k: p.grad.clone() for k, p in params.items()})
+    finally:
+        for p in params.values():
+            p.requires_grad_(False)
+            p.grad = None
+    differing = [
+        k
+        for k in params
+        if not torch.equal(
+            grads[0][k].view(-1).view(torch.uint8), grads[1][k].view(-1).view(torch.uint8)
+        )
+    ]
+    assert not differing, f"v2 backward not deterministic for: {differing}"
