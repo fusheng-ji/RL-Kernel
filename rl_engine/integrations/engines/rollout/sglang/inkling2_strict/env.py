@@ -47,6 +47,7 @@ SGLANG_MODE = PREFIX + "SGLANG_MODE"
 VERIFY_WEIGHTS = PREFIX + "SGLANG_VERIFY_WEIGHTS"
 ROUTES_DIR = PREFIX + "SGLANG_ROUTES_DIR"
 DECODE_GRAPH = PREFIX + "SGLANG_DECODE_GRAPH"
+CAPTURE_DIR = PREFIX + "SGLANG_CAPTURE_DIR"  # diagnostics: per-visit residuals of eager forwards
 PACKAGE = "rl_engine.integrations.engines.rollout.sglang.inkling2_strict"
 MODES = ("passthrough", "strict")
 DEFAULT_ARITH = "v2"
@@ -118,3 +119,37 @@ def decode_graph(env=None) -> bool:
         if names["arith"] == "v1" or names["overrides"]:
             raise ValueError(f"{DECODE_GRAPH}=1 needs {ARITH}=v2 or v3 without per-op overrides")
     return value == "1"
+
+
+PTXAS_BLACKWELL = "TRITON_PTXAS_BLACKWELL_PATH"
+
+
+def pin_ptxas(env=None) -> str | None:
+    """Fix the ptxas Triton uses for Blackwell before any strict kernel compiles.
+
+    The strict kernels' bits depend on the ptxas that assembles them (B200, ARITH v3:
+    Triton's bundled ptxas vs CUDA 13.0's differ from the first message-gated visit).
+    ``flashinfer.triton`` sets ``TRITON_PTXAS_BLACKWELL_PATH`` to the system ptxas
+    (CUDA >= 13) when it is imported, so a process's choice would depend on its imports.
+    Apply the same rule up front, unless the variable is already set, so the engine,
+    the trainer and an offline recompute assemble the same code.
+    """
+    import re
+    import shutil
+    import subprocess
+
+    env = os.environ if env is None else env
+    if env.get(PTXAS_BLACKWELL):
+        return env[PTXAS_BLACKWELL]
+    ptxas = shutil.which("ptxas")
+    if not ptxas:
+        return None
+    try:
+        out = subprocess.check_output([ptxas, "--version"], stderr=subprocess.STDOUT).decode()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    m = re.search(r"release (\d+)\.", out)
+    if m and int(m.group(1)) >= 13:
+        env[PTXAS_BLACKWELL] = ptxas
+        return ptxas
+    return None

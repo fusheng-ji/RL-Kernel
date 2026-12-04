@@ -364,6 +364,9 @@ def compare(a) -> None:
 
 def _strict_model(model: str, updated: bool):
     """The shared strict model on the checkpoint (optionally after the probe's update)."""
+    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict.env import pin_ptxas
+
+    pin_ptxas()  # assemble the strict kernels with the ptxas the engine uses
     from safetensors import safe_open
 
     from rl_engine.integrations.engines.rollout.sglang.inkling2_strict.weights import (

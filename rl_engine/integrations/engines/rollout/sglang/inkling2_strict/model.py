@@ -15,6 +15,7 @@ the strict head (``logprob.py``). Decode CUDA graphs are switched off in this
 mode (the reference kernels are not capturable yet).
 """
 
+import itertools
 import json
 import logging
 import os
@@ -41,6 +42,81 @@ def _restrict_cuda_graphs(keep_decode: bool) -> None:
         "strict Inkling2: prefill CUDA graphs disabled, decode CUDA graphs %s",
         "kept (graph-safe decode)" if keep_decode else "disabled",
     )
+
+
+def _save_captures(directory: str, input_ids, positions, out, full=None) -> None:
+    os.makedirs(directory, exist_ok=True)
+    n = next(_CAPTURE_COUNTER)
+    torch.save(
+        {
+            "input_ids": input_ids.cpu(),
+            "positions": positions.cpu(),
+            "hidden": out.hidden.cpu(),
+            "captures": {v: t.cpu() for v, t in out.captures.items()},
+            "full_captures": (
+                None if full is None else {v: t.cpu() for v, t in full.captures.items()}
+            ),
+        },
+        os.path.join(directory, f"capture-{os.getpid()}-{n:06d}.pt"),
+    )
+
+
+_CAPTURE_COUNTER = itertools.count()
+VERIFY_ENV_NAME = "RL_KERNEL_INKLING2_SGLANG_VERIFY_WEIGHTS"
+
+
+def _save_weight_layout(directory: str, views) -> None:
+    """Diagnostics: how each weight view the strict model reads is laid out."""
+    path = os.path.join(directory, "weight_layout.json")
+    if os.path.exists(path):
+        return
+    rows = []
+    for t in views.handed:
+        rows.append(
+            {
+                "shape": list(t.shape),
+                "dtype": str(t.dtype),
+                "stride": list(t.stride()),
+                "offset": t.storage_offset(),
+                "align": t.data_ptr() % 256,
+                "inference": t.is_inference(),
+                "contiguous": t.is_contiguous(),
+            }
+        )
+    flags = {
+        "float32_matmul_precision": torch.get_float32_matmul_precision(),
+        "matmul_allow_tf32": torch.backends.cuda.matmul.allow_tf32,
+        "cudnn_allow_tf32": torch.backends.cudnn.allow_tf32,
+        "bf16_reduced": torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction,
+        "fp16_reduced": torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction,
+        "deterministic": torch.are_deterministic_algorithms_enabled(),
+        "default_dtype": str(torch.get_default_dtype()),
+        "env": {
+            k: v
+            for k, v in os.environ.items()
+            if k.startswith(("TRITON", "CUDA", "TORCH", "NVIDIA", "PYTORCH", "NCCL", "OMP"))
+        },
+    }
+    try:
+        import triton.knobs as knobs
+
+        for group in ("compilation", "runtime", "nvidia", "language"):
+            obj = getattr(knobs, group, None)
+            if obj is not None:
+                flags[f"knobs.{group}"] = {
+                    k: repr(getattr(obj, k))[:120]
+                    for k in dir(obj)
+                    if not k.startswith("_") and not callable(getattr(obj, k, None))
+                }
+    except Exception as exc:  # diagnostics only
+        flags["knobs_error"] = repr(exc)
+    recheck = None
+    if os.environ.get(VERIFY_ENV_NAME):  # do the views still hold the checkpoint bits now?
+        from .weights import verify_against_checkpoint
+
+        recheck = verify_against_checkpoint(views, os.environ[VERIFY_ENV_NAME])
+    with open(path, "w") as f:
+        json.dump({"flags": flags, "views": rows, "recheck": recheck}, f)
 
 
 def _checkpoint_config(config):
@@ -81,6 +157,7 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
             if env.decode_graph() and os.environ.get(CHECK_SLOTS) == "1":
                 raise RuntimeError(f"{CHECK_SLOTS}=1 syncs the host: not with decode graphs")
             env.pin_arith()
+            logger.info("strict Inkling2 ptxas (Blackwell): %s", env.pin_ptxas())
             install_sampler_hook()
             _restrict_cuda_graphs(keep_decode=env.decode_graph())
 
@@ -171,7 +248,34 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
         else:
             cache = SGLangStrictCache(forward_batch, self.text_config)
             # forward_cached checks that positions are prefix_len + 0, 1, ... per request
-            out = self.rlk_strict.forward_cached(input_ids, positions, cache)
+            capture_dir = os.environ.get(env.CAPTURE_DIR)
+            out = self.rlk_strict.forward_cached(
+                input_ids, positions, cache, capture=bool(capture_dir)
+            )
+            if capture_dir:  # diagnostics: per-visit partial residuals of eager forwards
+                full = None
+                if len(cache.requests) == 1 and cache.requests[0].prefix_len == 0:
+                    # the same rows through forward_full on the engine's own weight views
+                    full = self.rlk_strict.forward_full(input_ids, positions, capture=True)
+                _save_captures(capture_dir, input_ids, positions, out, full)
+                if full is not None:  # and on cloned (fresh, contiguous) copies of the weights
+                    from rl_engine.models.inkling2.strict import StrictInkling2Model
+
+                    from .weights import strict_weights_from
+
+                    views = self.rlk_views
+                    clone = StrictInkling2Model(
+                        strict_weights_from(
+                            self.rlk_config, lambda n: views.get("model.llm." + n).clone()
+                        )
+                    )
+                    cloned = clone.forward_full(input_ids, positions, capture=True)
+                    torch.save(
+                        {v: t.cpu() for v, t in cloned.captures.items()},
+                        os.path.join(capture_dir, "cloned_weights_full.pt"),
+                    )
+                    del clone, cloned
+                _save_weight_layout(capture_dir, self.rlk_views)
         # evidence is checked when the forward runs in Python (eager, or at capture); a
         # replay emits its readback line from the sampler hook, outside the graph
         record_forward(forward_batch, cache, out, emit=not capturing)

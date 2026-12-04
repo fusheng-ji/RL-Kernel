@@ -290,3 +290,13 @@ def test_mode_follows_the_shared_switch():
         env.decode_graph({env.DECODE_GRAPH: "1", env.ARITH: "v2", env.MOE_BACKEND: "reference"})
     with pytest.raises(ValueError):
         env.selected_mode({env.STRICT: "yes"})
+
+
+def test_pin_ptxas_keeps_an_explicit_choice(monkeypatch):
+    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import env
+
+    chosen = {env.PTXAS_BLACKWELL: "/some/ptxas"}
+    assert env.pin_ptxas(chosen) == "/some/ptxas"
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    empty: dict = {}
+    assert env.pin_ptxas(empty) is None and env.PTXAS_BLACKWELL not in empty
