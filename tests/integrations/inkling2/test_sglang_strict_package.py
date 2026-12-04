@@ -248,10 +248,6 @@ def test_mode_follows_the_shared_switch():
     )
     diag = env.backend_names({env.ATTENTION_BACKEND: "triton"})
     assert diag["attention"] == "triton" and diag["overrides"] == ["attention=triton"]
-    assert env.backends({env.ARITH: "v2"}) == {
-        "attention_backend": "triton",
-        "moe_backend": "triton",
-    }
     with pytest.raises(ValueError):
         env.arith({env.ARITH: "v3"})
     with pytest.raises(ValueError):

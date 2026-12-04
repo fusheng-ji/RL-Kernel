@@ -47,7 +47,8 @@ ROUTES_DIR = PREFIX + "SGLANG_ROUTES_DIR"
 PACKAGE = "rl_engine.integrations.engines.rollout.sglang.inkling2_strict"
 MODES = ("passthrough", "strict")
 DEFAULT_ARITH = "v1"
-# same table as rl_engine.integrations.common.inkling2_strict_env (trainer side)
+# same table as rl_engine.integrations.common.inkling2_strict_env (trainer side); used for
+# readback lines only: the strict model selects its own backends from the same variables
 ARITH_BACKENDS: dict[str, dict[str, str]] = {
     "v1": {"gemm": "det", "attention": "reference", "moe": "reference"},
     "v2": {"gemm": "tc", "attention": "triton", "moe": "triton"},
@@ -89,17 +90,3 @@ def backend_names(env=None) -> dict:
             names[op] = value
             overrides.append(f"{op}={value}")
     return {"arith": version, **names, "overrides": overrides}
-
-
-def backends(env=None) -> dict[str, str]:
-    """Strict model constructor arguments for the selected contract."""
-    names = backend_names(env)
-    return {"attention_backend": names["attention"], "moe_backend": names["moe"]}
-
-
-def select_gemm_backend(env=None) -> str:
-    """The strict model reads its dense-GEMM backend from ``GEMM_BACKEND`` at every call;
-    pin it to the contract's choice for this process (an explicit value is an override)."""
-    name = backend_names(env)["gemm"]
-    os.environ[GEMM_BACKEND] = name
-    return name

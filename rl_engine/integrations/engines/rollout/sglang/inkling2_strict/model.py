@@ -100,10 +100,10 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
             return
         views = self.rlk_views = SGLangWeightViews(self)
         strict_weights = strict_weights_from(self.rlk_config, lambda n: views.get("model.llm." + n))
-        names = env.backend_names()
-        env.select_gemm_backend()
-        self.rlk_strict = StrictInkling2Model(strict_weights, **env.backends())
-        logger.info("strict Inkling2 arithmetic: %s", json.dumps(names))
+        # the strict model follows RL_KERNEL_INKLING2_ARITH (and its per-op overrides) at
+        # every forward, exactly as the trainer does; nothing is pinned here
+        self.rlk_strict = StrictInkling2Model(strict_weights)
+        logger.info("strict Inkling2 arithmetic: %s", json.dumps(env.backend_names()))
         self.rlk_builds = getattr(self, "rlk_builds", 0) + 1
         logger.info(
             "strict Inkling2: weight views built (load %d, build %d)",
