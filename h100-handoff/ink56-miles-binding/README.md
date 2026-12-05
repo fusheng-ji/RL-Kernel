@@ -10,8 +10,8 @@ H100 what was run on B200, as supplementary proof that the implementation is not
 | Stage | Proves | B200 |
 |---|---|---|
 | **M0** preflight | image, Miles revision, RL-Kernel checkout; the bootstrap seam and the strict package import on SM90; unit tests | n/a (identities recorded in the B200 jobs) |
-| **M1** binding check (1 GPU) | Miles model built through the RL-Kernel package in strict mode == `forward_full`, bit for bit (tiny model with backward under v1; real checkpoint under v1 and v2) | code of this branch: 0 bit mismatches on tiny (192 tokens, v1) and on real (8,616 tokens, 2 packed samples, with backward) for v1 (116 s) and v2 (85 s); 670 finite gradients each |
-| **M2** EP8 / FSDP2 (2 x 4) | the passthrough package is inert (bitwise equal to native); the strict arm trains under EP8/FSDP2 across two nodes with 48 visits and no fallback per forward; its trainer `old_log_probs` == `forward_full` | one node x 8 B200, `ARITH=v1`, all gates true: passthrough = native on 720,971 selected tokens; strict replay and one real step: 32 forwards on ranks 0-7, 48 visits, no fallback; trainer `old_log_probs` = `forward_full` on all 16 samples (46,592 tokens); `v2` pending |
+| **M1** binding check (1 GPU) | Miles model built through the RL-Kernel package in strict mode == `forward_full`, bit for bit (tiny model with backward under v1; real checkpoint under v1, v2 and v3) | 0 bit mismatches on tiny (192 tokens, v1) and on real (8,616 tokens, 2 packed samples, with backward) for v1, v2 and v3 (v3: 670 finite gradients, ~135 s) |
+| **M2** EP8 / FSDP2 (2 x 4) | the passthrough package is inert (bitwise equal to native); the strict arm trains under EP8/FSDP2 across two nodes with 48 visits and no fallback per forward; its trainer `old_log_probs` == `forward_full` | one node x 8 B200, `ARITH=v1`, all gates true: passthrough = native on 720,971 selected tokens; strict replay and one real step: 32 forwards on ranks 0-7, 48 visits, no fallback; trainer `old_log_probs` = `forward_full` on all 16 samples (46,592 tokens). Same gates true under `ARITH=v2` and under `ARITH=v3` (code of this revision: 32 forwards per strict arm, 48 visits, no fallback; parity 0 / 46,592; 23 min) |
 
 How strict is turned on (`rl_engine/integrations/common/inkling2_strict_env.py`): both arms run the unchanged
 Miles `scripts/run_inkling2_mini.py` with the same arguments; only the environment differs:
@@ -32,11 +32,12 @@ reference, so no timing is a performance result).
   `<WORK>/runs/h0/image_digest.txt`, `<WORK>/models/Inkling-2-Mini-bf16` (BF16 conversion, `bf16 tensors: 1116`),
   `<WORK>/datasets/dapo-math-17k`. Nothing is downloaded or installed by this handoff. Outputs go to `<WORK>/ink56/runs/`.
 - `<RLK>`: a clean checkout of `handoff/h100-ink56-miles-binding-20261204` (this branch). It holds this folder, the
-  Miles binding (up to `346f5bdab`) and the strict model package `rl_engine/models/inkling2/strict` (merged from the
-  strict-model branch at `22e79b61e`, which pins the rounding of its bit-identical Triton ops so they no longer depend
-  on the Triton version). M0 checks that the code is exactly what the B200 dry run below ran:
-  `git rev-parse HEAD:rl_engine` = `651bc1ff5e0ad2411e1aa7b96f451df24a807311` and `git rev-parse HEAD:tests` =
-  `aecc05256e5db0190482ff723fc5fa6acc22d448` (later commits touch only this folder). Do not edit
+  Miles binding (up to `c59bbeb09`: ARITH v3, Blackwell ptxas pin, v3 scoring of Miles' CUDA layout) and the strict
+  model package `rl_engine/models/inkling2/strict` (merged from the strict-model branch at `3dfba9344`: ARITH v3,
+  strict ops independent of the Triton version and of the ptxas build). M0 checks that the code is exactly what the
+  B200 runs below ran: `git rev-parse HEAD:rl_engine` = `b4e3e8986729e239da2752fff806c89cbab10261` and
+  `git rev-parse HEAD:tests` = `6d48a9207a85d69bb621451897cf56d4c83c2940` (later commits touch only this folder;
+  the same trees as the green 8 x B200 v3 run). Do not edit
   `<RLK>` while a stage runs.
 - `<THIS_DIR>`: `<RLK>/h100-handoff/ink56-miles-binding`.
 - `<PART>`, `<ACCOUNT>`: your Slurm partition and account. Job names stay `exp`.
@@ -49,8 +50,15 @@ mkdir -p <WORK>/ink56/jobs
 Arithmetic contract: `RL_KERNEL_INKLING2_ARITH=v2` by default (`scripts/strict_env.sh`): row-independent BF16
 tensor-core GEMM, Triton relative attention, Triton MoE with the INK-28 FP32 slot-order merge, WS1 packed
 convolution and fused softcap logprob. M1 also checks `v1` (FP32-FFMA det GEMM tile, PyTorch reference attention and
-MoE). v1 and v2 give different bits; each must match `forward_full` of the same version bit for bit. The v2 kernels
-need the released geometry (head_dim 128, d_rel 16), so the tiny random model runs under v1 only.
+MoE) and `v3` (v2 plus the fused tree-RMSNorm attention residual and message gate, and the fused tensor-core LM head
+logprob `lm_head_logprob_tc` over the full stored table: the model returns hidden rows and the head scores the
+response rows of each microbatch in one call). v1, v2 and v3 give different bits; each must match `forward_full` of
+the same version bit for bit. The v2/v3 kernels need the released geometry (head_dim 128, d_rel 16), so the tiny
+random model runs under v1 only.
+
+ptxas: set no `TRITON_PTXAS_*` variable. On Blackwell the binding pins `TRITON_PTXAS_BLACKWELL_PATH` the way SGLang's
+flashinfer import does; that variable does not apply to Hopper. M0 records the ptxas on `PATH` and any
+`TRITON_PTXAS_*` variable (`ptxas_on_path`, `ptxas_env`, expected `ptxas_env []`); strict readback lines record it too.
 
 No `pip install` anywhere: everything runs in the Miles image with `<RLK>` on `PYTHONPATH`. `rl_engine._C` is not
 needed (all strict operators are Triton or PyTorch); the log line `Core binary extension (_C) unavailable` is
@@ -74,8 +82,8 @@ No `--overlap` step is needed, and several stages may run in parallel, one per G
 two stages on one GPU). Inside the container, with `<WORK>`, `<THIS_DIR>` and `<RLK>` mounted:
 
 ```bash
-WORK=<WORK> THIS=<THIS_DIR> RLK=<RLK> TAG=r1 bash <THIS_DIR>/scripts/in_step.sh 1 <THIS_DIR>/scripts/m0_preflight.sh
-WORK=<WORK> THIS=<THIS_DIR> RLK=<RLK> TAG=r1 bash <THIS_DIR>/scripts/in_step.sh 2 <THIS_DIR>/scripts/m1_binding.sh
+WORK=<WORK> THIS=<THIS_DIR> RLK=<RLK> TAG=v3 bash <THIS_DIR>/scripts/in_step.sh 1 <THIS_DIR>/scripts/m0_preflight.sh
+WORK=<WORK> THIS=<THIS_DIR> RLK=<RLK> TAG=v3 bash <THIS_DIR>/scripts/in_step.sh 2 <THIS_DIR>/scripts/m1_binding.sh
 ```
 
 The first argument is the physical GPU index as `nvidia-smi` numbers it. `in_step.sh` sets
@@ -86,21 +94,23 @@ and rerun with a new `TAG`. The other GPUs of the step may be busy. Outputs, gat
 as with `run_1gpu.sbatch`. M2 still needs its own exclusive 2 x 4 allocation (`run_stage.sbatch`).
 
 B200 dry run of this path (2026-12-04, Miles image, fresh clone of this branch at `d588d12ee`): one 2-GPU step, M0
-then M1 pinned to GPU 1 with `in_step.sh`. torch saw one device, the same card as `nvidia-smi -i 1` (PCI bus
-`D1:00.0`), idle before each stage; M0 all lines as expected, `pytest rc=0`; M1 tiny 0 / 192 tokens, real 0 / 8,616
+then M1 pinned to GPU 1 with `in_step.sh`. torch saw one device, the same card as `nvidia-smi -i 1` (same
+PCI bus id), idle before each stage; M0 all lines as expected, `pytest rc=0`; M1 tiny 0 / 192 tokens, real 0 / 8,616
 tokens under v1 and v2, peaks 58.4 GiB (Miles phase) and 51.3 / 50.5 GiB (strict phase, v1 / v2).
 
-## M0. Preflight (1 GPU, ~10 min, ask 30 min)
+## M0. Preflight (1 GPU, ~6 min, ask 30 min)
 
 ```bash
-$SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK>,TAG=r1 --time=00:30:00 <THIS_DIR>/scripts/run_1gpu.sbatch <THIS_DIR>/scripts/m0_preflight.sh
+$SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK>,TAG=v3 --time=00:30:00 <THIS_DIR>/scripts/run_1gpu.sbatch <THIS_DIR>/scripts/m0_preflight.sh
 ```
 
 Pass (`<WORK>/ink56/runs/m0_preflight-<TAG>/`):
 - `identity.txt`: `image_digest` equals `image_digest_expected`; `miles` equals `miles_expected`
   (`1e1d3fe833fcd79c072c35149a56937536492559`); `miles_status []` and `rlk_status []`; `gpu NVIDIA H100 ... sm90`;
   `b200-rollout0.pt` sha256 `fcc7356b809b16261c58fcaaf16855549f8611f7bef821ed07a6984787415eff`;
-  `rlk_rl_engine_tree` and `rlk_tests_tree` equal their `_expected` lines. Report the SGLang status line as it is.
+  `rlk_rl_engine_tree` and `rlk_tests_tree` equal their `_expected` lines; `ptxas_env []`. Report the SGLang status
+  line as it is (expected: `sglang 99f0be56153d55b79b08301543ab046583890ccc`, `sglang_status [ M
+  python/sglang/srt/models/inkling2.py ]`, a change that is part of the image).
   (The git calls on `<RLK>` pass `-c safe.directory=<RLK>` for that command only: the container's remapped root
   does not own the mounted checkout. No global or node setting changes.)
 - `seam.txt`: roots start with `rl_engine.integrations.orchestrators.miles.titan_models`; package
@@ -110,17 +120,19 @@ Pass (`<WORK>/ink56/runs/m0_preflight-<TAG>/`):
 
 Stop and report if any line differs.
 
-## M1. Binding check (1 GPU, ~45 min, ask 1 h 30 min)
+## M1. Binding check (1 GPU, ~10 min, ask 1 h)
 
 ```bash
-$SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK>,TAG=r1 --time=01:30:00 <THIS_DIR>/scripts/run_1gpu.sbatch <THIS_DIR>/scripts/m1_binding.sh
+$SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK>,TAG=v3 --time=01:00:00 <THIS_DIR>/scripts/run_1gpu.sbatch <THIS_DIR>/scripts/m1_binding.sh
 ```
 
 Pass (`<WORK>/ink56/runs/m1_binding-<TAG>/`), same gates as B200:
 - `tiny.json` (v1): `bit_mismatches` 0; every call `grad_mode_bit_mismatches` 0 and `grad_nonfinite` 0.
-- `real_v1.json` and `real_v2.json`: `bit_mismatches` 0 over the 2 calls (2 x 4,308 scored tokens); `nonfinite` 0;
-  `ops` has no value starting with `native:`; in `real_v2.json` the `dense_linear`, `attention` and `experts` ops
-  are the Triton tensor-core kernels (`inkling2_rowwise_tc_gemm`, `inkling2_attention`, `moe_triton.grouped`).
+- `real_v1.json`, `real_v2.json` and `real_v3.json`: `bit_mismatches` 0 over the 2 calls (2 x 4,308 scored tokens);
+  `nonfinite` 0; `ops` has no value starting with `native:`; in `real_v2.json` and `real_v3.json` the
+  `dense_linear`, `attention` and `experts` ops are the Triton tensor-core kernels (`inkling2_rowwise_tc_gemm`,
+  `inkling2_attention`, `moe_triton.grouped`); in `real_v3.json` `norm` is `inkling_rmsnorm_tree_strict`,
+  `attn_res` ends in `[rmsnorm fused]` and `message_controller` is `blend_cross_pass_message_rmsnorm_strict`.
 
 H100 difference: B200 ran the real check in one process, with backward. Both 50 GB models plus gradients do not
 fit 80 GB, so M1 runs the Miles model and the strict model in two processes (`m1_two_phase.py`), one sample per
@@ -134,18 +146,39 @@ report both peaks of each real check (`real_v1.json`, `real_v2.json`: `miles_pea
 
 ## M2. EP8 / FSDP2 on two nodes (2 x 4 H100, ~2 h, ask 5 h)
 
-Runs under `ARITH=v2`. The B200 single-node version of these stages passed under v1 (all gates; table above; code
-of the first revision of this branch, with the corrected `miles_strict_parity` for the parity row); under v2 it had
-not finished when this revision was written. Report M2 as it comes out.
+This revision runs M2 under `ARITH=v3` (`ARITH` on the sbatch line; without it `m2_ep8.sh` runs v2). The B200
+single-node version of these stages, with these scripts' stage logic and this revision's code trees, passed all
+gates under v3 (table above, 23 min on 8 x B200), as it did under v1 and v2 with earlier revisions.
 
-**Not run anywhere in this two-node form.** The launch layer is the native Miles H100 one (which ran H2 to H5 on
-these nodes); the stage logic is the one of the B200 single-node EP8 run.
+**Not yet green in this two-node form.** The launch layer is the native Miles H100 one (which ran H2 to H5 on these
+nodes); the stage logic is the one of the B200 single-node EP8 run. The first H100 attempt (v2, previous revision)
+did not pass; it stays in `not-green-attempts/`.
 
 Same NCCL setting as the native Miles H100 runs (`NCCL_P2P_PXN_LEVEL=0`, found in that handoff's round 4):
 
 ```bash
-$SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK>,TAG=r1,NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0 --time=05:00:00 <THIS_DIR>/scripts/run_stage.sbatch <THIS_DIR>/scripts/m2_ep8.sh
+$SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK>,TAG=v3,ARITH=v3,NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0 --time=05:00:00 <THIS_DIR>/scripts/run_stage.sbatch <THIS_DIR>/scripts/m2_ep8.sh
 ```
+
+Inside an existing exclusive 2 x 4 allocation instead of its own sbatch (allowed once every earlier step of that
+allocation has ended; nothing else may run on the two nodes):
+- Before starting, on both nodes (one `srun --overlap -N2 --ntasks-per-node=1` step): no GPU compute process, no
+  `ray` / `raylet` / `gcs_server` / `sglang` / `redis` process, and no `sglang_loads_*` file in `/dev/shm`. Leftovers
+  of earlier steps of the same allocation (for example `sglang_loads_*.shm` of an earlier Miles stage) may be
+  removed; anything else: stop and report. `node_entry.sh` itself removes the `sglang_loads_*` files its own run
+  creates (`shm_before_node*.txt`, `shm_after_node*.txt`, `shm_removed_node*.txt`).
+- From the allocation's batch shell:
+  `export WORK=<WORK> RLK=<RLK> THIS=<THIS_DIR> TAG=v3 ARITH=v3 NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, then
+  `bash <THIS_DIR>/scripts/run_stage.sbatch <THIS_DIR>/scripts/m2_ep8.sh 2>&1 | tee <WORK>/ink56/jobs/exp-<alloc>-m2_ep8-v3.out`
+  (the `#SBATCH` lines are ignored; `srun` inherits the two nodes). Record `squeue -s -j <alloc>` first.
+- From a login node instead (`srun --jobid` style): additionally
+  `export SLURM_JOB_ID=<alloc> SLURM_JOB_NODELIST=<nodes> SLURM_NNODES=2 SLURM_JOB_NUM_NODES=2` and
+  `unset SLURM_NTASKS SLURM_NPROCS SLURM_NTASKS_PER_NODE` (`run_stage.sbatch` runs under `set -u` and reads
+  `SLURM_JOB_NUM_NODES`). `run_stage.sbatch` resolves `MASTER_ADDR` on the calling host, so first check that
+  `getent ahostsv4 <first node>` gives the same first IPv4 on the login host as on that node
+  (`srun --jobid=<alloc> --overlap -N1 -n1 -w <first node> getent ahostsv4 <first node>`); if they differ, run from
+  the batch shell. Keep the client alive (tmux / screen / `setsid nohup`): the step ends with it. `<WORK>` must
+  have the same path on the login host and the nodes.
 
 Six runs in one allocation (`m2_ep8.sh` header); all trainer-only replays use the B200 rollout
 `reference/b200-rollout0.pt` (256 samples) or its first 16 samples. The script ends with `m2_gates.py`, which writes
@@ -158,6 +191,7 @@ Six runs in one allocation (`m2_ep8.sh` header); all trainer-only replays use th
 | `bound_real_ok` | the same for one real GRPO step (rollout by native SGLang) |
 | `bound16_finite` | no NaN in the strict arm's dumped logprobs |
 | `parity_bitwise` | `parity_bound16.json`: trainer `old_log_probs` vs `forward_full`, 0 bit mismatches (16 samples) |
+| `contract_ok` | every strict readback line and the parity report carry the run's `ARITH` (`arith.txt`), with no per-op override |
 
 `all_gates True` is green. `native16_vs_bound16` (native vs strict logprob gap) is informational, as on B200.
 
@@ -172,10 +206,27 @@ H100 differences, and why the comparison is still valid:
   --sglang-mem-fraction-static 0.80` through `extra_args` (last flag wins). Every arm of M2 gets the same
   deviations (`launch_env.txt` in each run), so each comparison is within one configuration. These are deviations
   from the recipe; the formal INK-66 gate stays 8 x B200.
-- **The 16-sample slice** (`--rollout-batch-size 2 --global-batch-size 16`) is the same as on B200: the reference
-  strict attention is slow, so the strict arms use 16 samples.
-- **Memory.** The strict reference attention needs more activation memory than flex attention. An OOM in `bound16`
-  or `bound_real` on 80 GB is a result; report it with `gpu_mem_node*.csv`.
+- **The 16-sample slice** (`--rollout-batch-size 2 --global-batch-size 16`) is the same as on B200.
+- **Memory.** An OOM in `bound16` or `bound_real` on 80 GB is a result; report it with `gpu_mem_node*.csv`.
+
+## M2p. Parity only, on the 12-05 v2 run (1 GPU, ~5 min, ask 30 min)
+
+The first H100 M2 (`m2_ep8-r1`, v2, previous revision) passed every trainer gate (`pass_bitwise_equal_native`,
+`bound16_ok`, `bound_real_ok`, `bound16_finite`) and failed only `parity_bitwise` (31,133 / 46,592 tokens). Its
+parity report shows why: `attention_backend: reference`, `moe_backend: reference`. That revision's
+`miles_strict_parity` pinned the reference backends whatever `ARITH` said, so it compared the v2 trainer with a
+different contract (the same tool error gave 31,245 / 46,592 on 8 x B200 before the fix, 0 / 46,592 after it). This
+revision's parity follows `ARITH`. M2p reruns only that row on the run's kept `bound16` dump:
+
+```bash
+$SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK>,TAG=v2fix,SRC=<WORK>/ink56/runs/m2_ep8-r1 --time=00:30:00 <THIS_DIR>/scripts/run_1gpu.sbatch <THIS_DIR>/scripts/m2p_parity.sh
+```
+
+(or inside a step: `SRC=... WORK=... THIS=... RLK=... TAG=v2fix bash <THIS_DIR>/scripts/in_step.sh <gpu> <THIS_DIR>/scripts/m2p_parity.sh`).
+`SRC` must still hold `bound16/dump/rollout_data/` and `bound16/dump/policy_loss_debug/` (the files the return keeps);
+`source.txt` records their sha256. Pass (`<WORK>/ink56/runs/m2p_parity-<TAG>/parity_gate.txt`): `parity_bitwise True`,
+`contract_ok True` (contract `arith` v2, no override, no pinned backend), `evidence_ok True`, `m2p_ok True`. Return it
+as `results/miles-binding/M2p/`; `m2_ep8-r1` stays in `not-green-attempts/` unchanged.
 
 ## E. Strict end-to-end (reserved: enable only after the 8 x B200 end-to-end pair passes)
 
@@ -235,8 +286,9 @@ Before pushing:
   `inkling2_recipe.py`), `rl_engine/integrations/common/inkling2_strict_env.py`,
   `rl_engine/validation/models/inkling2/{miles_binding_check,miles_strict_parity,miles_run_report}.py`, on top of
   `test/inkling2-miles-native-strict` (`cab48e08a`).
-- Strict model (ink56-strict-model session), merged at `22e79b61e`: `rl_engine/models/inkling2/strict/` and what
-  it merges itself: the ops-kernels Triton ops (`3e65c4ccc`), WS1 kernels (`23d87e89a`), the moe-kernels MoE and
+- Strict model (ink56-strict-model session), merged at `3dfba9344`: `rl_engine/models/inkling2/strict/` and what
+  it merges itself: the ops-kernels Triton ops (`f98adf1e8`, ptxas-independent), WS1 kernels (`28741eca8`, the
+  fused LM head with entropy output used by v3), the moe-kernels MoE and
   dense GEMM (`fdaac3df7`, used by v2 as `moe_triton` and the `tc` GEMM) and the attention kernel (`466948762`).
 - Not needed for M0-M2: the SGLang strict package and WS2 (the bootstrap leaves SGLang native and does not touch the
   actor when they are absent).
