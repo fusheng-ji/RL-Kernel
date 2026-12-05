@@ -45,7 +45,11 @@ def update_ok(probe):
 
 def strict_common(server_log):
     gate("strict package active", "model package active, mode=strict" in server_log)
-    gate("CUDA graphs disabled", "decode and prefill CUDA graphs disabled" in server_log)
+    gate(
+        "CUDA graphs as configured",
+        "decode and prefill CUDA graphs disabled" in server_log  # binding before the decode graph
+        or "prefill CUDA graphs disabled, decode CUDA graphs" in server_log,
+    )
     m = re.search(r"weight views vs checkpoint: (\{.*\})", server_log)
     views = json.loads(m.group(1)) if m else {}
     gate(
@@ -60,6 +64,9 @@ def strict_common(server_log):
         for x in open(f)
         if x.strip()
     ]
+    if "decode CUDA graphs kept" in server_log:
+        replays = sum(1 for x in lines if x.get("graph_replay"))
+        gate("decode CUDA graphs replayed", replays > 0, f"{replays} replays")
     gate(
         "readback: every forward 48 visits, fallback_free",
         lines

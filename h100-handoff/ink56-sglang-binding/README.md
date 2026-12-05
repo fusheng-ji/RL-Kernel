@@ -28,6 +28,8 @@ All bitwise checks compare H100 with H100.
 | **S1** | native vs passthrough, same flags | 1 H100 | about 10 min | 1 h |
 | **S2** | strict probe (16 prompts × 64 tokens) + `forward_full` recompute | 1 H100 | 40 min | 3 h |
 | **S3** | strict with 512-token prefill chunks (4 prompts × 16 tokens) + recompute | 1 H100 | 10 min | 1 h |
+| **S4** | as S2 under `ARITH=v2` (tensor-core GEMM, Triton attention and MoE) | 1 H100 | S4_TIME | 1 h |
+| **S5** | as S4 with SGLang's decode CUDA graphs (`RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=1`) | 1 H100 | S5_TIME | 1 h |
 
 One idle H100 per stage, nothing else on that GPU. No 1×4 or 2×4 allocation is needed. S2 and S3 run the
 strict model's v1 kernels (correct, slow: about 120× below native throughput on B200). Speed is reported, not
@@ -35,12 +37,11 @@ gated. The faster `ARITH=v2` contract is validated separately and will come as a
 
 ## Tree
 
-Code under test: `feat/ink56-sglang-binding` (`6fd194038`); the commits after it change only this folder. It is
-linear on top of
-the strict model of session ink56-strict-model at `ac9d8e39d` (strict model `42b804117` + the selectable GEMM
-backend `13d46f599` + the bit-identical Triton ops of ink56-ops-kernels `3e65c4ccc`, merged), followed by this
-binding's commits. Arithmetic: `RL_KERNEL_INKLING2_ARITH` unset = `v1` (det GEMM, reference attention and
-MoE), the contract validated below. The trainer side (Miles FSDP2 + EP8) is another handoff; the runbook loads
+Code under test: `feat/ink56-sglang-binding` (`80c718850`); the commits after it change only this folder. It
+carries the strict model of session ink56-strict-model at `22e79b61e` (pushed `feat/ink56-strict-model`: strict
+model + tensor-core GEMM + Triton attention and MoE + graph-capturable decode). Every strict stage sets
+`RL_KERNEL_INKLING2_ARITH` explicitly (S2/S3 `v1`, S4/S5 `v2`) for the engine and the recompute alike; the
+contract's default is `v2`. The trainer side (Miles FSDP2 + EP8) is another handoff; the runbook loads
 this package with `SGLANG_EXTERNAL_MODEL_PACKAGE` directly and does not need the trainer's bootstrap.
 
 **B200 reference** (same probe, same tree, `ARITH` v1, memory fraction 0.55 instead of 0.80), inside the Miles
@@ -104,7 +105,7 @@ Each stage needs one GPU. Two ways to run them (both use the same `scripts/stage
 
 - **One GPU per job**: `$SB --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_stage_1gpu.sbatch <stage>`.
 - **Several stages in one multi-GPU step** (a 1×4 or 2×4 allocation; no `--overlap`):
-  `$SB --gres=gpu:4 --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_parallel.sbatch S0+S1:0 S2:1 S3:2`.
+  `$SB --gres=gpu:4 --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_parallel.sbatch S0+S1:0 S2:1 S3+S4:2 S5:3`.
   `<stages>:<slot>` runs those stages one after another on the slot-th GPU of the step (`+` chains them); the
   slots run in parallel. `run_parallel.sh` pins each stage with `CUDA_VISIBLE_DEVICES=<physical index>`
   (`CUDA_DEVICE_ORDER=PCI_BUS_ID`), so SGLang, the probe and the recompute use only that GPU, and gives each GPU
@@ -163,6 +164,20 @@ five rescaled tensors for the post-update sets) and counts FP32 bit mismatches a
 
 Information only: throughput and per-phase seconds (`INFO` lines), peak memory (the closing `nvidia-smi` line).
 
+## S4, S5: ARITH v2, eager and with decode CUDA graphs
+
+The S2 probe and recompute under `ARITH=v2`. S5 also keeps SGLang's decode CUDA graphs
+(the Miles flags capture them; the strict decode is graph-capturable), so most decode
+steps are graph replays whose readback lines are written outside the graph.
+
+**Pass**: as S2, plus for S5 `decode CUDA graphs replayed` (readback lines with
+`graph_replay`). Information: throughput (B200 on this workload: v2 eager about 94 tok/s,
+decode graph about 367 tok/s, native about 908 tok/s).
+
+Nothing extra is pinned on H100: the binding's ptxas pin concerns Blackwell
+(`TRITON_PTXAS_BLACKWELL_PATH`) only; the engine and the recompute both use Triton's own
+ptxas for SM90.
+
 ## S3: chunked prefill
 
 Strict, 4 prompts × 16 tokens, with `--chunked-prefill-size 512` appended, so every prompt runs as several
@@ -185,6 +200,7 @@ binary files byte for byte and check that they still load (`torch.load`). `git a
   `server_strict.log`, `readback/`, `routes/` (if over 200 MB, send the first and last 20 files and the count).
 - `results/ink56-sglang/S3/`: `stage.log`, `gate.txt`, `recompute.json`, `strict.pt`, `server_strict.log`,
   `readback/`.
+- `results/ink56-sglang/S4/`, `results/ink56-sglang/S5/`: as S2.
 - Never send `triton-cache/` or `tmp/`. With `run_parallel.sbatch`, also send each stage's
   `ink56-sglang-<stage>-<TAG>.console` next to its `stage.log`.
 - `results/ink56-sglang/not-green-attempts/<stage>-<TAG>/`: any failed run, unchanged apart from redaction.
@@ -204,4 +220,5 @@ binary files byte for byte and check that they still load (`torch.load`). `git a
 - Pinned run in a 2-GPU allocation (`run_parallel.sbatch S0+S1:1`, i.e. `CUDA_VISIBLE_DEVICES` = the second GPU):
   both stages ran on that GPU only (`gpu.txt` lists one card, torch saw one device, port 31211), S0
   `CHECKPOINT_IDENTICAL`, S1 `ALL_PASS`.
-- Not run anywhere yet: anything on SM90.
+- Dry run of S4 and S5 on this tree (B200, `MEM=0.80`): DRYRUN_V2
+- H100 with the previous handoff head `76337b693` (same S0/S1 code path): S0 and S1 green.
