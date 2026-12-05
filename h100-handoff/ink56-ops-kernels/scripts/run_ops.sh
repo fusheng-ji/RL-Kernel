@@ -1,6 +1,6 @@
 #!/bin/bash
 # INK-56 ops kernels on one H100. Usage (from any directory):
-#   W=<W> PY=<PY> WORK=<WORK> TAG=<TAG> bash <THIS_DIR>/scripts/run_ops.sh K0 K1 K2 K3 K4 K5
+#   W=<W> PY=<PY> WORK=<WORK> TAG=<TAG> bash <THIS_DIR>/scripts/run_ops.sh K0 K1 K2 K3 K4 K5 K6
 # W    : detached worktree at the code commit below (clean)
 # PY   : python inside the Miles image (torch 2.14.1+cu130, Triton 3.8.0); see run_image_1gpu.sbatch
 # WORK : scratch directory; outputs go to $WORK/ink56-ops-$TAG/<stage>/
@@ -8,12 +8,12 @@
 # Exactly one GPU must be visible: CUDA_VISIBLE_DEVICES=<one index> (pin it inside a multi-GPU step;
 # a 1-GPU job gets it from Slurm). Indices follow nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
 set -uo pipefail
-EXPECTED_HEAD=8b851de73d8e4d4c4636fed1e0731803a4217695
+EXPECTED_HEAD=b9af22851596e945dd8ffbf6034a14f98d430e34
 EXPECTED_CAP=${EXPECTED_CAP:-9.0}
 EXPECTED_TORCH=${EXPECTED_TORCH:-2.14.1+cu130}
 EXPECTED_TRITON=${EXPECTED_TRITON:-3.8.0}
 V1_COMMIT=3e65c4ccc82f2412d3964c9f20857eb531d37ddc  # kernels before INK-56 O3 (K5 baseline)
-EXPECTED_TREE=9185a4fb008bf55b2436a64a5065c3e4830d2569
+EXPECTED_TREE=5eef3af38da36f1912780c8dec1ca3dd8f670ac7
 THIS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 : "${W:?set W}" "${PY:?set PY}" "${WORK:?set WORK}" "${TAG:?set TAG}"
 ROOT=$WORK/ink56-ops-$TAG
@@ -131,8 +131,26 @@ stage_K5() {  # INK-56 O3 before/after (v1 kernels of 3e65c4ccc vs current), no 
   [ $rc = 0 ] && echo PASS || echo FAIL
 }
 
+stage_K6() {  # same bits under Triton's bundled ptxas and the image's CUDA ptxas
+  "$PY" - > "$D/ptxas.txt" 2>&1 <<'EOF'
+import subprocess, torch
+from triton.backends.nvidia.compiler import get_ptxas
+major, minor = torch.cuda.get_device_capability()
+for name, path in (("bundled", get_ptxas(major * 10 + minor).path), ("alt", "/usr/local/cuda/bin/ptxas")):
+    try:
+        out = subprocess.run([path, "--version"], capture_output=True, text=True).stdout
+        print(name, out.strip().splitlines()[-1])
+    except OSError as exc:
+        print(name, "missing", type(exc).__name__)
+EOF
+  "$PY" -m pytest -q -p no:cacheprovider -rfEs tests/models/inkling2/test_strict_triton_ptxas.py \
+    > "$D/pytest.txt" 2>&1
+  echo "rc=$?" >> "$D/pytest.txt"
+  grep -qE '^1 passed in' "$D/pytest.txt" && echo PASS || echo FAIL
+}
+
 for s in "$@"; do
-  case $s in K0|K1|K2|K3|K4|K5) ;; *) echo "unknown stage $s"; exit 2 ;; esac
+  case $s in K0|K1|K2|K3|K4|K5|K6) ;; *) echo "unknown stage $s"; exit 2 ;; esac
   D=$ROOT/$s
   if [ -e "$D" ]; then echo "$D exists: use a new TAG"; exit 2; fi
   mkdir -p "$D"

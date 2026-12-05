@@ -8,7 +8,7 @@
 #SBATCH --time=01:30:00
 # INK-56 ops kernel stages inside the Miles image on one GPU.
 #   sbatch -p <PART> -A <ACCOUNT> --output=<WORK>/jobs/exp-%j.out \
-#     --export=ALL,WORK=<WORK>,W=<W>,THIS=<THIS_DIR>,TAG=<TAG> run_image_1gpu.sbatch K0 K1 K2 K3 K4 K5
+#     --export=ALL,WORK=<WORK>,W=<W>,THIS=<THIS_DIR>,TAG=<TAG> run_image_1gpu.sbatch K0 K1 K2 K3 K4 K5 K6
 # WORK holds images/miles-inkling2-mini.sqsh; outputs go to $WORK/ink56-ops-$TAG/.
 : "${WORK:?}" "${W:?}" "${THIS:?}" "${TAG:?}"
 # A worktree's .git points into the clone's git directory: mount that too.
