@@ -9,6 +9,10 @@
 #  e bound_real: one real GRPO step (SGLang rollout of 16 samples) strict   -> finishes, finite loss, readback
 #  f parity   : bound16 trainer old_log_probs vs forward_full, 1 GPU      -> bitwise equal
 set -x
+# ARITH (v2 or v3) is passed on the sbatch line; strict_env.sh defaults to v2. m2_gates.py checks that every strict
+# readback line and the parity report carry it.
+export ARITH=${ARITH:-v2}
+echo "ARITH=$ARITH" > $RUN/arith.txt
 source $THIS/scripts/lib_train.sh
 mkdir -p $RUN/data $RUN/data16
 cp $THIS/reference/b200-rollout0.pt $RUN/data/0.pt

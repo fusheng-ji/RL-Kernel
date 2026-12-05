@@ -15,10 +15,12 @@ MILES_REV=1e1d3fe833fcd79c072c35149a56937536492559
   echo "rlk $(git -c safe.directory=$RLK -C $RLK rev-parse HEAD)"
   echo "rlk_status [$(git -c safe.directory=$RLK -C $RLK status --porcelain -uno | tr '\n' ' ')]"
   echo "rlk_rl_engine_tree $(git -c safe.directory=$RLK -C $RLK rev-parse HEAD:rl_engine)"
-  echo "rlk_rl_engine_tree_expected 651bc1ff5e0ad2411e1aa7b96f451df24a807311"
+  echo "rlk_rl_engine_tree_expected b4e3e8986729e239da2752fff806c89cbab10261"
   echo "rlk_tests_tree $(git -c safe.directory=$RLK -C $RLK rev-parse HEAD:tests)"
-  echo "rlk_tests_tree_expected aecc05256e5db0190482ff723fc5fa6acc22d448"
+  echo "rlk_tests_tree_expected 6d48a9207a85d69bb621451897cf56d4c83c2940"
   python3 -c "import sys,torch,triton;print('python',sys.version.split()[0]);print('torch',torch.__version__);print('triton',triton.__version__);p=torch.cuda.get_device_properties(0);print('gpu',p.name,f'sm{p.major}{p.minor}',p.total_memory>>30,'GiB')"
+  echo "ptxas_on_path $(command -v ptxas) $(ptxas --version 2>/dev/null | grep -o 'release [0-9.]*')"
+  echo "ptxas_env [$(env | grep -E '^TRITON_PTXAS' | tr '\n' ' ')]"
   (cd $WORK/models/Inkling-2-Mini-bf16 && sha256sum config.json model.safetensors.index.json)
   sha256sum $THIS/reference/b200-rollout0.pt
 } > $RUN/identity.txt 2>&1

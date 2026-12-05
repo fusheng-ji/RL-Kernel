@@ -26,6 +26,8 @@ env | grep -E "^NCCL_" | sort > "$RUN/nccl_env_node$N.txt"
 env | grep -E "^RL_KERNEL_INKLING2_" > "$RUN/strict_env_at_ray_start_node$N.txt"
 unset $(env | grep -oE "^RL_KERNEL_INKLING2_[A-Z_]+") 2>/dev/null
 nvidia-smi > "$RUN/nvidia-smi-start-node$N.txt" 2>&1
+# SGLang leaves sglang_loads_*.shm in /dev/shm after its engines exit; record the state, remove only this run's
+ls -1 /dev/shm > "$RUN/shm_before_node$N.txt" 2>&1
 if [ "$N" = 0 ]; then
   rm -f "$RUN/.done"
   ray stop --force >/dev/null 2>&1
@@ -58,4 +60,10 @@ else
 fi
 sleep 5; kill $MON 2>/dev/null
 ray stop --force >/dev/null 2>&1
+for f in /dev/shm/sglang_loads_*; do
+  [ -e "$f" ] || continue
+  grep -qxF "$(basename "$f")" "$RUN/shm_before_node$N.txt" && continue
+  rm -f "$f" && echo "$f" >> "$RUN/shm_removed_node$N.txt"
+done
+ls -1 /dev/shm > "$RUN/shm_after_node$N.txt" 2>&1
 exit $rc

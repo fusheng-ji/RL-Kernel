@@ -79,7 +79,27 @@ g["bound16_finite"] = bool(c16) and all(
 g["native16_vs_bound16"] = c16 and {
     k: {x: v[x] for x in ("tokens", "bit", "mean_abs", "max_abs")} for k, v in c16["fields"].items()
 }
+ARITH = os.environ.get("ARITH", "v2")
+lines = [
+    json.loads(x)
+    for sub in ("bound16", "bound_real")
+    for p in glob.glob(os.path.join(RUN, sub, "readback", "*.jsonl"))
+    for x in open(p)
+    if x.strip()
+]
 par = cmp("parity_bound16.json")
+g["contract"] = {
+    "expected_arith": ARITH,
+    "readback_arith": sorted({str(x.get("arith")) for x in lines}),
+    "parity_contract": par and par.get("contract"),
+}
+g["contract_ok"] = (
+    bool(lines)
+    and g["contract"]["readback_arith"] == [ARITH]
+    and bool(par)
+    and (par.get("contract") or {}).get("arith") == ARITH
+    and not (par.get("contract") or {}).get("overrides")
+)
 g["parity_bitwise"] = (
     bool(par) and par["total"]["tokens"] > 0 and par["total"]["bit_mismatches"] == 0
 )
@@ -92,6 +112,7 @@ g["all_gates"] = all(
         "bound_real_ok",
         "bound16_finite",
         "parity_bitwise",
+        "contract_ok",
     )
 )
 json.dump(g, open(os.path.join(RUN, "gates.json"), "w"), indent=1)
@@ -101,6 +122,7 @@ for k in (
     "bound_real_ok",
     "bound16_finite",
     "parity_bitwise",
+    "contract_ok",
     "all_gates",
 ):
     print(k, g[k])
