@@ -28,8 +28,10 @@ All bitwise checks compare H100 with H100.
 | **S1** | native vs passthrough, same flags | 1 H100 | about 10 min | 1 h |
 | **S2** | strict probe (16 prompts × 64 tokens) + `forward_full` recompute | 1 H100 | 40 min | 3 h |
 | **S3** | strict with 512-token prefill chunks (4 prompts × 16 tokens) + recompute | 1 H100 | 10 min | 1 h |
-| **S4** | as S2 under `ARITH=v2` (tensor-core GEMM, Triton attention and MoE) | 1 H100 | S4_TIME | 1 h |
-| **S5** | as S4 with SGLang's decode CUDA graphs (`RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=1`) | 1 H100 | S5_TIME | 1 h |
+| **S4** | as S2 under `ARITH=v2` (tensor-core GEMM, Triton attention and MoE) | 1 H100 | 10 min | 1 h |
+| **S5** | as S4 with SGLang's decode CUDA graphs (`RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=1`) | 1 H100 | 6 min | 1 h |
+| **S6** | as S2 under `ARITH=v3` (v2 + fused tree norms, full-table LM-head logprob) | 1 H100 | 10 min | 1 h |
+| **S7** | as S6 with decode CUDA graphs | 1 H100 | 6 min | 1 h |
 
 One idle H100 per stage, nothing else on that GPU. No 1×4 or 2×4 allocation is needed. S2 and S3 run the
 strict model's v1 kernels (correct, slow: about 120× below native throughput on B200). Speed is reported, not
@@ -37,11 +39,11 @@ gated. The faster `ARITH=v2` contract is validated separately and will come as a
 
 ## Tree
 
-Code under test: `feat/ink56-sglang-binding` (`80c718850`); the commits after it change only this folder. It
-carries the strict model of session ink56-strict-model at `22e79b61e` (pushed `feat/ink56-strict-model`: strict
-model + tensor-core GEMM + Triton attention and MoE + graph-capturable decode). Every strict stage sets
-`RL_KERNEL_INKLING2_ARITH` explicitly (S2/S3 `v1`, S4/S5 `v2`) for the engine and the recompute alike; the
-contract's default is `v2`. The trainer side (Miles FSDP2 + EP8) is another handoff; the runbook loads
+Code under test: `feat/ink56-sglang-binding` (`08f7506c8`); the commits after it change only this folder. It
+carries the strict model of session ink56-strict-model at `2fbdf156c` (pushed `feat/ink56-strict-model`: strict
+model with the v1, v2 and v3 arithmetic, graph-capturable decode, the ptxas build in the kernel id). Every strict
+stage sets `RL_KERNEL_INKLING2_ARITH` explicitly (S2/S3 `v1`, S4/S5 `v2`, S6/S7 `v3`) for the engine and the
+recompute alike; the contract's default is `v2`. The trainer side (Miles FSDP2 + EP8) is another handoff; the runbook loads
 this package with `SGLANG_EXTERNAL_MODEL_PACKAGE` directly and does not need the trainer's bootstrap.
 
 **B200 reference** (same probe, same tree, `ARITH` v1, memory fraction 0.55 instead of 0.80), inside the Miles
@@ -105,7 +107,7 @@ Each stage needs one GPU. Two ways to run them (both use the same `scripts/stage
 
 - **One GPU per job**: `$SB --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_stage_1gpu.sbatch <stage>`.
 - **Several stages in one multi-GPU step** (a 1×4 or 2×4 allocation; no `--overlap`):
-  `$SB --gres=gpu:4 --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_parallel.sbatch S0+S1:0 S2:1 S3+S4:2 S5:3`.
+  `$SB --gres=gpu:4 --export=ALL,W=<W>,WORK=<WORK>,TAG=r1 <THIS_DIR>/scripts/run_parallel.sbatch S0+S1+S6:0 S2+S7:1 S3+S4:2 S5:3`.
   `<stages>:<slot>` runs those stages one after another on the slot-th GPU of the step (`+` chains them); the
   slots run in parallel. `run_parallel.sh` pins each stage with `CUDA_VISIBLE_DEVICES=<physical index>`
   (`CUDA_DEVICE_ORDER=PCI_BUS_ID`), so SGLang, the probe and the recompute use only that GPU, and gives each GPU
@@ -172,11 +174,18 @@ steps are graph replays whose readback lines are written outside the graph.
 
 **Pass**: as S2, plus for S5 `decode CUDA graphs replayed` (readback lines with
 `graph_replay`). Information: throughput (B200 on this workload: v2 eager about 94 tok/s,
-decode graph about 367 tok/s, native about 908 tok/s).
+decode graph about 315-367 tok/s, native about 900 tok/s).
 
 Nothing extra is pinned on H100: the binding's ptxas pin concerns Blackwell
 (`TRITON_PTXAS_BLACKWELL_PATH`) only; the engine and the recompute both use Triton's own
 ptxas for SM90.
+
+## S6, S7: ARITH v3, eager and with decode CUDA graphs
+
+As S4/S5 under `ARITH=v3`. **Pass**: as S4/S5. The v3 message gate's output norm is
+ptxas-sensitive (an ops-kernels hardening is pending): within this stage the engine and
+the recompute use the same ptxas (on SM90 Triton's own for both), which is all the gate
+needs. Report the kernel id's `ptxas=` build from `server_strict.log` / `readback/`.
 
 ## S3: chunked prefill
 
@@ -200,7 +209,7 @@ binary files byte for byte and check that they still load (`torch.load`). `git a
   `server_strict.log`, `readback/`, `routes/` (if over 200 MB, send the first and last 20 files and the count).
 - `results/ink56-sglang/S3/`: `stage.log`, `gate.txt`, `recompute.json`, `strict.pt`, `server_strict.log`,
   `readback/`.
-- `results/ink56-sglang/S4/`, `results/ink56-sglang/S5/`: as S2.
+- `results/ink56-sglang/S4/` … `results/ink56-sglang/S7/`: as S2.
 - Never send `triton-cache/` or `tmp/`. With `run_parallel.sbatch`, also send each stage's
   `ink56-sglang-<stage>-<TAG>.console` next to its `stage.log`.
 - `results/ink56-sglang/not-green-attempts/<stage>-<TAG>/`: any failed run, unchanged apart from redaction.
@@ -220,5 +229,9 @@ binary files byte for byte and check that they still load (`torch.load`). `git a
 - Pinned run in a 2-GPU allocation (`run_parallel.sbatch S0+S1:1`, i.e. `CUDA_VISIBLE_DEVICES` = the second GPU):
   both stages ran on that GPU only (`gpu.txt` lists one card, torch saw one device, port 31211), S0
   `CHECKPOINT_IDENTICAL`, S1 `ALL_PASS`.
-- Dry run of S4 and S5 on this tree (B200, `MEM=0.80`): DRYRUN_V2
+- Dry run of S0-S7 on this tree in one 4-GPU step (B200, `MEM=0.80`,
+  `run_parallel.sbatch S0+S1+S6:0 S2+S7:1 S3+S4:2 S5:3`, 41 min in all): every stage `ALL_PASS`. Generated
+  tok/s on the 16 × 64 workload: native 895, v1 8.0, v2 99 (eager) / 315 (decode graph), v3 112 / 415;
+  2,205 graph replays in each of S5 and S7, all fallback-free. On B200 the binding pins CUDA 13.0's ptxas for
+  the engine and the recompute.
 - H100 with the previous handoff head `76337b693` (same S0/S1 code path): S0 and S1 green.

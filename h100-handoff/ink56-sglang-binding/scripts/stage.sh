@@ -7,7 +7,7 @@
 #   MEM    SGLang --mem-fraction-static (default 0.80; the Miles flag 0.55 does not fit 80 GB)
 #   CUDA_VISIBLE_DEVICES  one physical GPU index (nvidia-smi / PCI order) when several GPUs are in
 #          the step (run_parallel.sh sets it); the stage then checks and uses only that GPU
-# Usage: stage.sh S0|S1|S2|S3|S4|S5
+# Usage: stage.sh S0|S1|S2|S3|S4|S5|S6|S7
 set -u
 STAGE=$1
 : "${W:?}" "${WORK:?}" "${THIS:?}" "${TAG:?}"
@@ -71,13 +71,16 @@ S1)
   $CHECK compare "$OUT/native.pt" "$OUT/passthrough.pt" > "$OUT/compare.json"; cat "$OUT/compare.json"
   python3 "$THIS/scripts/gate.py" S1 "$OUT" | tee "$OUT/gate.txt"
   ;;
-S2|S4|S5)
-  # S2: ARITH v1, eager. S4: ARITH v2, eager. S5: ARITH v2 with SGLang's decode CUDA graphs.
+S2|S4|S5|S6|S7)
+  # S2: ARITH v1, eager. S4/S5: ARITH v2, eager / with SGLang's decode CUDA graphs.
+  # S6/S7: ARITH v3, eager / with decode CUDA graphs.
   # The engine and the recompute run the same contract (exported here).
   case $STAGE in
     S2) export RL_KERNEL_INKLING2_ARITH=v1 RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=0;;
     S4) export RL_KERNEL_INKLING2_ARITH=v2 RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=0;;
     S5) export RL_KERNEL_INKLING2_ARITH=v2 RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=1;;
+    S6) export RL_KERNEL_INKLING2_ARITH=v3 RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=0;;
+    S7) export RL_KERNEL_INKLING2_ARITH=v3 RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=1;;
   esac
   echo "arith=$RL_KERNEL_INKLING2_ARITH decode_graph=$RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH"
   RL_KERNEL_INKLING2_SGLANG_VERIFY_WEIGHTS=$CKPT RL_KERNEL_INKLING2_SGLANG_ROUTES_DIR=$OUT/routes RL_KERNEL_INKLING2_READBACK_DIR=$OUT/readback \
