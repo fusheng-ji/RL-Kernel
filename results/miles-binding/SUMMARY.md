@@ -9,7 +9,7 @@ Code identity is in `M0/identity.txt` (image digest `sha256:0a106222...` = expec
 |---|---|---|
 | **M0** | node-b card 1 (`in_step.sh`), 12-05 03:38-03:44 | rc 0, green: identities as above, `gpu NVIDIA H100 sm90 93 GiB`, seam roots from `rl_engine.integrations.orchestrators.miles.titan_models`, `train_env_vars forwards strict env: True`, `pytest` 49 passed, `pytest rc=0` |
 | **M1** | node-b card 1, 03:44-03:49 | rc 0, green: tiny and real (v1, v2) `bit_mismatches` 0; real 4,308 tokens each, `max_abs` 0, nonfinite 0; tiny gradients finite |
-| **M2** | both nodes (EP8 / FSDP2, arithmetic v2 = `strict_env.sh` default), 04:38-05:22 | **not green**, not a timeout: every arm ran (native, pass, native16, bound16, bound_real, parity; all rc 0), `stage rc=0`, `pipe rc=0`; `m2_gates.py`: `pass_bitwise_equal_native True`, `bound16_ok True`, `bound_real_ok True`, `bound16_finite True`, **`parity_bitwise False`**, `all_gates False`. Parity (`parity_bound16.json`, 16 samples, pack 1): 31,133 of 46,592 tokens bit-mismatched, `max_abs` 1.61, no nonfinite; it records `attention_backend reference`, `moe_backend reference`, `strict_evidence fallback_free False`. Whole run directory in `../../not-green-attempts/m2_ep8-r1/` (`job.out` = the job's output) |
+| **M2** | both nodes (EP8 / FSDP2, arithmetic v2 = `strict_env.sh` default), 04:38-05:22 | not green: parity only. The first revision's miles_strict_parity pinned the reference backends; trainer gates all true. Parity-only rerun M2p with the same checkout pending. |
 
 Binary files (`*.pt`) copied byte for byte: sha256 equal to the originals, each loads with `torch.load`.
 M2 was run from a login shell with the allocation's variables (`SLURM_JOB_ID`, `SLURM_JOB_NODELIST`, `SLURM_NNODES=2`,
