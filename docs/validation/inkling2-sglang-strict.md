@@ -93,8 +93,8 @@ torch 2.14.1+cu130, the Miles engine flags.
 Each row: 16 prompts (49,285 scored positions), sampled continuations of 64 tokens
 solo, 16 concurrent and in a 16-request throughput batch, before and after a Miles-style
 weight update; every set compared with the strict model's `forward_full` recompute.
-v1/v2 rows: strict model `22e79b61e` or earlier; v3 rows: strict model `ecf684089` (v3 is
-not in the strict model this branch carries yet), with ptxas pinned on both sides.
+v1/v2 rows: strict model `22e79b61e` or earlier; v3 rows: strict model `ecf684089` (the v3
+arithmetic of `2fbdf156c`, which this branch carries), with ptxas pinned on both sides.
 
 | Strict arithmetic | Engine | FP32 bit mismatches vs `forward_full` (8 sets) | Generated tok/s, 16 × 64 |
 | --- | --- | --- | --- |

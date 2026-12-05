@@ -24,7 +24,7 @@ def _tiny():
         sliding_window=40,
         num_experts=16,
         moe_hidden=128,
-        gate_rank=16,
+        gate_rank=64,  # the fused v3 message gate is rank 64, as released
     )
 
 
@@ -235,18 +235,23 @@ def test_gemm_backend_switch(model, monkeypatch):
             model.forward_full(doc, pos, targets=_targets(doc))
 
 
-def test_arith_v2_modes_bitwise(model, monkeypatch):
-    """ARITH=v2 (tensor-core GEMM, Triton attention/MoE/conv/logprob): own bits, same invariance."""
+@pytest.mark.parametrize("arith", ["v2", "v3"])
+def test_arith_v2_modes_bitwise(model, monkeypatch, arith):
+    """ARITH v2/v3 (tensor-core arithmetic, v3 with fused norms): own bits, same invariance."""
     from rl_engine.models.inkling2.strict import StrictKVPool
 
     docs = [_doc(20 + i, n) for i, n in enumerate((130, 41, 77))]
     monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v1")
     _, v1 = _full(model, docs[:1])
     monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    _, v2 = _full(model, docs[:1])
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", arith)
     out, (alone,) = _full(model, docs[:1])
-    assert out.evidence["arith"] == "v2" and out.evidence["fallback_free"]
-    assert out.evidence["records"][0]["kernel"].startswith("arith=v2;")
+    assert out.evidence["arith"] == arith and out.evidence["fallback_free"]
+    assert out.evidence["records"][0]["kernel"].startswith(f"arith={arith};")
     assert not torch.equal(_bits(alone), _bits(v1[0]))  # the switch took effect
+    if arith == "v3":
+        assert not torch.equal(_bits(alone), _bits(v2[0]))
     _, packed = _full(model, docs[::-1])
     assert torch.equal(_bits(packed[-1]), _bits(alone))
     doc, targets = docs[0], _targets(docs[0])
@@ -307,9 +312,10 @@ def test_arith_v2_moe_routed_equals_grouped(model, layout):
     assert torch.equal(routed.view(torch.int16), grouped.view(torch.int16))
 
 
-def test_arith_v2_backward_is_deterministic(model, monkeypatch):
+@pytest.mark.parametrize("arith", ["v2", "v3"])
+def test_arith_v2_backward_is_deterministic(model, monkeypatch, arith):
     """Not a gate (WS2 relies on it): two v2 backward passes give identical gradient bits."""
-    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", arith)
     w = model.weights
     params = {"embed": w.embed, "unembed": w.unembed, "output_query": w.output_query}
     for i in (0, 5, 6):
@@ -382,9 +388,10 @@ class _StaticCache:
         self.conv[name][visit].copy_(value)
 
 
-def test_arith_v2_decode_cuda_graph_replay(model, monkeypatch):
+@pytest.mark.parametrize("arith", ["v2", "v3"])
+def test_arith_v2_decode_cuda_graph_replay(model, monkeypatch, arith):
     """v2 decode=True captures in a CUDA graph; replays equal eager decode bit for bit."""
-    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", arith)
     cfg = model.config
     docs = [_doc(50 + i, n) for i, n in enumerate((70, 45, 90))]
     prompts = [40, 20, 61]
@@ -441,9 +448,10 @@ def test_arith_v2_decode_cuda_graph_replay(model, monkeypatch):
         assert torch.equal(_bits(eager[i]), _bits(expected)), i
 
 
-def test_arith_v2_sees_in_place_weight_updates(model, monkeypatch):
+@pytest.mark.parametrize("arith", ["v2", "v3"])
+def test_arith_v2_sees_in_place_weight_updates(model, monkeypatch, arith):
     """Engines update weights via ``param.data.copy_`` (a different tensor object): never stale."""
-    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", arith)
     doc = _doc(61, 40)
     lw = model.weights.layers[3]
     saved = {name: getattr(lw, name).clone() for name in ("gate", "wr", "mlp_norm")}
@@ -459,3 +467,35 @@ def test_arith_v2_sees_in_place_weight_updates(model, monkeypatch):
         _, (restored,) = _full(model, [doc])
     assert not torch.equal(_bits(updated), _bits(before))
     assert torch.equal(_bits(restored), _bits(before))
+
+
+def test_default_arith_is_v2(model, monkeypatch):
+    """With no RL_KERNEL_INKLING2_ARITH the contract default (v2) applies."""
+    from rl_engine.models.inkling2.strict.arith import arith_version
+
+    monkeypatch.delenv("RL_KERNEL_INKLING2_ARITH", raising=False)
+    assert arith_version() == "v2"
+    doc = _doc(71, 20)
+    with torch.no_grad():
+        out = model.forward_full(doc, torch.arange(20, device="cuda"), targets=_targets(doc))
+    assert out.evidence["arith"] == "v2"
+    assert out.evidence["records"][0]["kernel"].startswith("arith=v2;")
+
+
+def test_kernel_id_records_ptxas_build(model, monkeypatch, tmp_path):
+    """The ptxas build Triton would use is part of the kernel id (no path)."""
+    major, _ = torch.cuda.get_device_capability()
+    var = "TRITON_PTXAS_BLACKWELL_PATH" if major >= 10 else "TRITON_PTXAS_PATH"
+    monkeypatch.delenv(var, raising=False)
+    default = model.kernel_id
+    ptxas = [f for f in default.split(";") if f.startswith("ptxas=")]
+    assert len(ptxas) == 1 and ptxas[0] not in ("ptxas=unknown", "ptxas=none")
+    assert str(tmp_path) not in default
+    fake = tmp_path / "ptxas-fake"
+    fake.write_text(
+        "#!/bin/sh\necho 'Cuda compilation tools, release 99.9, V99.9.1'\n"
+        "echo 'Build fake_99.9/compiler.1_0'\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv(var, str(fake))
+    assert "ptxas=fake_99.9/compiler.1_0;" in model.kernel_id
