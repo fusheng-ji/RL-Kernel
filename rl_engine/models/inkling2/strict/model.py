@@ -37,6 +37,8 @@ k_sconv_proj,v_sconv_proj,wo}``, ``conv_history.{k,v,attn,mlp}``,
 
 from __future__ import annotations
 
+import functools
+import subprocess
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -139,6 +141,40 @@ def _triton_version() -> str:
     return str(triton.__version__)
 
 
+@functools.lru_cache(maxsize=None)
+def _ptxas_build(path: str) -> str:
+    """The ``Build`` line of ``ptxas --version``, e.g. ``cuda_13.0.r13.0/compiler.36424714_0``."""
+    try:
+        out = subprocess.check_output([path, "--version"], stderr=subprocess.STDOUT, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    lines = [ln.strip() for ln in out.decode("utf-8", "replace").splitlines() if ln.strip()]
+    build = [ln for ln in lines if ln.startswith("Build ")]
+    return build[-1][len("Build ") :] if build else (lines[-1] if lines else "unknown")
+
+
+def _ptxas_version(device: torch.device) -> str:
+    """The ptxas build Triton assembles with for ``device``, read at every forward.
+
+    The same PTX assembles to different bits under two ptxas builds (Triton's
+    bundled ``ptxas-blackwell`` vs CUDA's, which ``flashinfer.triton`` selects
+    through ``TRITON_PTXAS_BLACKWELL_PATH``), so the build is part of the
+    kernel id. Only the build string is recorded, never the path.
+    """
+    if device.type != "cuda" or torch.version.hip is not None:
+        return "none"
+    try:
+        from triton.backends.nvidia.compiler import get_ptxas
+    except ImportError:
+        return "unknown"
+    major, minor = torch.cuda.get_device_capability(device)
+    try:
+        path = get_ptxas(major * 10 + minor).path
+    except Exception:  # noqa: BLE001 - a missing tool is recorded, not raised
+        return "unknown"
+    return _ptxas_build(path)
+
+
 class StrictInkling2Model:
     """Framework-free strict Inkling 2 Mini text decoder."""
 
@@ -177,10 +213,11 @@ class StrictInkling2Model:
         kernel_id = ";".join(
             (
                 f"arith={version}",
-                # Compiled arithmetic depends on the Triton version (and the GPU
-                # architecture, recorded in the evidence topology): runs on two
-                # toolchains are not bit-comparable.
+                # Compiled arithmetic depends on the Triton version and the ptxas
+                # build (and the GPU architecture, recorded in the evidence
+                # topology): runs on two toolchains are not bit-comparable.
                 f"triton={_triton_version()}",
+                f"ptxas={_ptxas_version(self.device)}",
                 f"attention={attention.kernel_id}",  # type: ignore[attr-defined]
                 f"moe={moe.kernel_id}",  # type: ignore[attr-defined]
                 f"gemm={gemm_kernel_id()}",

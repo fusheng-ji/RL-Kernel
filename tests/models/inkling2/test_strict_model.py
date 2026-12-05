@@ -480,3 +480,22 @@ def test_default_arith_is_v2(model, monkeypatch):
         out = model.forward_full(doc, torch.arange(20, device="cuda"), targets=_targets(doc))
     assert out.evidence["arith"] == "v2"
     assert out.evidence["records"][0]["kernel"].startswith("arith=v2;")
+
+
+def test_kernel_id_records_ptxas_build(model, monkeypatch, tmp_path):
+    """The ptxas build Triton would use is part of the kernel id (no path)."""
+    major, _ = torch.cuda.get_device_capability()
+    var = "TRITON_PTXAS_BLACKWELL_PATH" if major >= 10 else "TRITON_PTXAS_PATH"
+    monkeypatch.delenv(var, raising=False)
+    default = model.kernel_id
+    ptxas = [f for f in default.split(";") if f.startswith("ptxas=")]
+    assert len(ptxas) == 1 and ptxas[0] not in ("ptxas=unknown", "ptxas=none")
+    assert str(tmp_path) not in default
+    fake = tmp_path / "ptxas-fake"
+    fake.write_text(
+        "#!/bin/sh\necho 'Cuda compilation tools, release 99.9, V99.9.1'\n"
+        "echo 'Build fake_99.9/compiler.1_0'\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv(var, str(fake))
+    assert "ptxas=fake_99.9/compiler.1_0;" in model.kernel_id
