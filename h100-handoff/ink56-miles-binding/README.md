@@ -138,13 +138,15 @@ H100 difference: B200 ran the real check in one process, with backward. Both 50 
 fit 80 GB, so M1 runs the Miles model and the strict model in two processes (`m1_two_phase.py`), one sample per
 call, without autograd; the gradient path is checked on the tiny model and under training in M2.
 
-B200 dry run of exactly these scripts, from a fresh clone of this branch at `68cd65419` (2026-12-04, one B200,
-stand-in `<WORK>`, inside the Miles image: torch 2.14.1+cu130, Triton 3.8.0): M0 all lines as expected, including
-both tree pins, `pytest rc=0` (49 passed); M1 tiny 0 / 192 tokens (v1); real 0 / 8,616 tokens under v1 and under v2,
-no `native:` group; peak GPU memory 58.4 GiB (Miles phase) and 51.3 / 50.5 GiB (strict phase, v1 / v2). On H100
-report both peaks of each real check (`real_v1.json`, `real_v2.json`: `miles_peak_gib`, `strict_peak_gib`).
+B200 dry run of exactly these scripts, from a fresh clone of this branch at `ca38dd815` (2026-12-05, one B200,
+stand-in `<WORK>`, inside the Miles image: torch 2.14.1+cu130, Triton 3.8.0; later commits change only this README
+and add `m2p_parity.sh`): M0 all lines as expected, including both tree pins, `ptxas_on_path ... release 13.0` and
+`ptxas_env []`, `pytest rc=0` (65 passed), 5 min; M1 tiny 0 / 192 tokens; real 0 / 8,616 tokens under v1, v2 and
+v3, no `native:` group, 6 min; peak GPU memory (Miles phase / strict phase) 58.4 / 51.3 GiB (v1), 58.4 / 50.5 GiB
+(v2), 49.7 / 49.5 GiB (v3). On H100 report both peaks of each real check (`real_v1.json`, `real_v2.json`,
+`real_v3.json`: `miles_peak_gib`, `strict_peak_gib`).
 
-## M2. EP8 / FSDP2 on two nodes (2 x 4 H100, ~2 h, ask 5 h)
+## M2. EP8 / FSDP2 on two nodes (2 x 4 H100, ~45 min, ask 5 h)
 
 This revision runs M2 under `ARITH=v3` (`ARITH` on the sbatch line; without it `m2_ep8.sh` runs v2). The B200
 single-node version of these stages, with these scripts' stage logic and this revision's code trees, passed all
@@ -233,6 +235,13 @@ sha256 and the checkout. Pass (`<WORK>/ink56/runs/m2p_parity-<TAG>/parity_gate.t
 `contract_ok True` (backends `triton` / `triton`), `evidence_ok True` (48 visits, `fallback_free`), `code_ok True`
 (clean checkout with the expected tree), `m2p_ok True`. Return it as `results/miles-binding/M2p/`; `m2_ep8-r1` stays
 in `not-green-attempts/` unchanged.
+
+B200 dry run (2026-12-05, fresh clone of this branch at `5d0275e87` as `THIS`, a clean `bc351bbec` checkout as
+`RLK`, one B200): first the 8 x B200 single-node M2 again with exactly `bc351bbec`'s code, to get a dump like
+`m2_ep8-r1`. It reproduced the H100 result: every trainer gate true, in-job parity false with the reference
+backends (31,245 / 46,592 tokens; H100: 31,133). M2p on that run's `bound16` dump: `parity_bitwise True` (0 / 46,592
+tokens, max abs 0), `contract_ok True` (`triton` / `triton`; that revision's report has no `contract`),
+`evidence_ok True`, `code_ok True` (tree `651bc1ff5...`, clean), `m2p_ok True`, 1.5 min.
 
 ## E. Strict end-to-end (reserved: enable only after the 8 x B200 end-to-end pair passes)
 
