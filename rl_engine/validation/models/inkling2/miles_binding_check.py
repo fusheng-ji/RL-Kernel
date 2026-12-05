@@ -9,7 +9,8 @@ residual queries), and the framework-free strict model from the same
 checkpoint. For packed token sequences it compares
 
 * the trainer path: Miles model logits -> the strict selected logprob that
-  Miles' scoring layouts are re-pointed at, against
+  Miles' scoring layouts are re-pointed at (``ARITH=v3``: hidden rows -> the head's
+  fused ``lm_head_logprob_tc``), against
 * ``StrictInkling2Model.forward_full(..., targets=...)``.
 
 With ``--grad`` it also runs the trainer path with autograd and Miles'
@@ -110,12 +111,19 @@ def build_miles_strict(checkpoint: str, seq_len: int):
 
 
 def trainer_logprob(model, tokens, positions, targets):
+    """The trainer's selected logprob; under ``ARITH=v3`` the model returns hidden rows and
+    the head module scores them (``lm_head_logprob_tc``), as the patched ``PaddedRows.score``
+    does for its response rows."""
     from rl_engine.integrations.orchestrators.miles.titan_models.inkling2.strict import (
+        fused_head_active,
         strict_selected_logprob,
     )
 
-    logits = model(tokens, positions)
-    return strict_selected_logprob(logits.reshape(-1, logits.shape[-1]), targets)
+    out = model(tokens, positions)
+    rows = out.reshape(-1, out.shape[-1])
+    if fused_head_active():
+        return model.lm_head(rows, targets=targets)
+    return strict_selected_logprob(rows, targets)
 
 
 def sequences(args, vocab: int):
@@ -141,6 +149,9 @@ def main():
     p.add_argument("--out", required=True)
     a = p.parse_args()
     os.makedirs(a.workdir, exist_ok=True)
+    from rl_engine.integrations.common.inkling2_strict_env import pin_ptxas
+
+    pin_ptxas()  # before the first kernel compiles: both models use the trainer's ptxas
     checkpoint = _tiny_checkpoint(a.workdir) if a.tiny else a.checkpoint
 
     from rl_engine.integrations.orchestrators.miles.titan_models.inkling2 import strict as binding
@@ -152,7 +163,12 @@ def main():
     )
     miles = build_miles_strict(checkpoint, seq_len)
     reference = StrictInkling2Model(load_hf_weights(checkpoint, device="cuda"))
-    report = {"checkpoint": checkpoint, "ops": dict(binding.STRICT_OPS), "calls": []}
+    report = {
+        "checkpoint": checkpoint,
+        "ops": dict(binding.STRICT_OPS),
+        "ptxas": dict(binding.PTXAS),
+        "calls": [],
+    }
     t0 = time.time()
     for start in range(0, len(seqs_all), a.pack):
         seqs = seqs_all[start : start + a.pack]

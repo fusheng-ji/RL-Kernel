@@ -202,20 +202,29 @@ def test_ws2_actor_hook(tmp_path, with_module, extra_env, result):
 
 
 def test_arith_selects_all_backends_together():
-    assert strict_env.backend_names({}) == {
+    assert strict_env.backend_names({strict_env.ARITH: "v1"}) == {
         "arith": "v1",
         "gemm": "det",
         "attention": "reference",
         "moe": "reference",
+        "logprob": "unembed",
         "overrides": [],
     }
     v2 = strict_env.backend_names({strict_env.ARITH: "v2"})
+    assert strict_env.backend_names({}) == v2  # the default contract
     assert (v2["gemm"], v2["attention"], v2["moe"], v2["overrides"]) == (
         "tc",
         "triton",
         "triton",
         [],
     )
+    assert v2["logprob"] == "unembed"
+    # v3 = v2's layer backends + the fused tensor-core LM head logprob
+    v3 = strict_env.backend_names({strict_env.ARITH: "v3"})
+    assert {k: v3[k] for k in ("gemm", "attention", "moe")} == {
+        k: v2[k] for k in ("gemm", "attention", "moe")
+    }
+    assert v3["logprob"] == "lm_head_tc" and v3["overrides"] == []
     # a diagnostic override is recorded, so it can never pass as a gate run
     mixed = strict_env.backend_names({strict_env.ARITH: "v2", strict_env.GEMM_BACKEND: "det"})
     assert mixed["gemm"] == "det" and mixed["overrides"] == ["gemm=det"]
@@ -226,3 +235,31 @@ def test_arith_selects_all_backends_together():
     env = strict_env.strict_launch_env(arith_version="v2")
     assert env[strict_env.ARITH] == "v2"
     assert strict_env.recorded(env) == {strict_env.STRICT: "1", strict_env.ARITH: "v2"}
+
+
+def _fake_ptxas(tmp_path, release: str) -> str:
+    tool = tmp_path / "ptxas"
+    tool.write_text(f"#!/bin/sh\necho 'Cuda compilation tools, release {release}, V{release}.88'\n")
+    tool.chmod(0o755)
+    return str(tool)
+
+
+def test_pin_ptxas_follows_flashinfer_rule(tmp_path):
+    tool = _fake_ptxas(tmp_path, "13.0")
+    env = {"PATH": str(tmp_path)}
+    assert strict_env.pin_ptxas(env) == tool
+    assert env[strict_env.PTXAS_BLACKWELL] == tool
+    assert strict_env.ptxas_record(env)[strict_env.PTXAS_BLACKWELL] == {
+        "path": tool,
+        "release": "13.0",
+    }
+    assert strict_env.recorded(env) == {strict_env.PTXAS_BLACKWELL: tool}
+
+
+def test_pin_ptxas_keeps_explicit_choice_and_old_ptxas(tmp_path):
+    explicit = {"PATH": str(tmp_path), strict_env.PTXAS_BLACKWELL: "/some/ptxas"}
+    assert strict_env.pin_ptxas(explicit) == "/some/ptxas"
+    _fake_ptxas(tmp_path, "12.8")
+    old = {"PATH": str(tmp_path)}
+    assert strict_env.pin_ptxas(old) is None and strict_env.PTXAS_BLACKWELL not in old
+    assert strict_env.pin_ptxas({"PATH": str(tmp_path / "missing")}) is None
