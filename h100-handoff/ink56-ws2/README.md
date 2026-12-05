@@ -35,6 +35,11 @@ Toolchain: the Miles image only (torch 2.14.1+cu130, Triton 3.8.0, SGLang 99f0be
 results depend on the Triton version, so nothing here runs outside the image. Later strict-model changes (arithmetic
 v2, AttnRes PTX hardening) are not in this branch; W0 records the checkout's HEAD and tree.
 
+## Arithmetic contract
+
+This branch's strict model (`42b804117`) and binding (`d4582d602`) predate the `RL_KERNEL_INKLING2_ARITH` switch:
+they run the v1 strict arithmetic only. Leave `WS2_ARITH` unset (or `v1`); do not pass `v2` here.
+
 ## Placeholders and prerequisites
 
 - `<WORK>`: the work directory of the native Miles H100 handoff, shared by both nodes; its H0/H1 must have passed
@@ -67,6 +72,38 @@ Ray is external (started by `node_entry.sh` without any `RL_KERNEL_INKLING2_*`; 
 the bootstrap copies them into that job's runtime_env). Recipe deviations, identical in every arm (`launch_env.txt`):
 `ScriptArgs(num_nodes=2, num_gpus_per_node=4)` plus `--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1
 --sglang-mem-fraction-static 0.80`.
+
+## Inside an allocation you already hold (no job submission)
+
+The stages below are written as `sbatch` commands, but every one of them also runs inside an existing 2 x 4 H100
+allocation (`--exclusive`), from that allocation's shell (outside any container), without submitting anything.
+
+```bash
+export WORK=<WORK> THIS=<THIS_DIR> RLK=<RLK> NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0
+scontrol show hostnames "$SLURM_JOB_NODELIST"      # node-a, node-b
+
+# W0 and W3: one node each (the node's 4 GPUs), here in parallel, one per node
+TAG=r1 bash $THIS/scripts/in_alloc_1node.sh <node-a> $THIS/scripts/w0_preflight.sh   > w0-r1.log 2>&1 &
+TAG=r1 bash $THIS/scripts/in_alloc_1node.sh <node-b> $THIS/scripts/w3_tp_readback.sh > w3-r1.log 2>&1 &
+wait
+
+# W1 and W2: both nodes; one at a time, after W0 / W3 have finished
+TAG=r1 bash $THIS/scripts/run_stage.sbatch $THIS/scripts/w1_repro.sh
+TAG=r1 bash $THIS/scripts/run_stage.sbatch $THIS/scripts/w2_sync.sh
+```
+
+- `in_alloc_1node.sh <node> <stage>` starts one job step on that node (`srun -N1 -n1 -w <node> --gres=gpu:4`, Miles
+  image, the same mounts and run directory as `run_1node.sbatch`). W0 and W3 need the whole node idle, all 4 GPUs:
+  never share the node with another stage (for example the single-GPU INK-56 stages). `gpu_idle_check.sh` checks all
+  4 GPUs (pyxis may expose every GPU of the node, `NVIDIA_VISIBLE_DEVICES=all`): exactly 4 visible, none above 1 GiB,
+  otherwise rc 96 and nothing runs.
+- `run_stage.sbatch` run with `bash` (its `#SBATCH` lines are then comments) starts one step on both nodes of the
+  allocation (`srun --ntasks-per-node=1`), and `node_entry.sh` does the same as in a submitted job: idle check on
+  each node (rc 96), external Ray, `NCCL_EXTRA`.
+- Run directories, gates and the return layout are the same as with the `sbatch` commands.
+- Status: these in-allocation commands are written from the same scripts as the B200 dry run below but were not yet
+  run themselves when this commit was made (a 2 x 4 B200 run of exactly the block above was queued). If
+  `in_alloc_1node.sh` or `run_stage.sbatch` fails before a stage starts, report its output and stop.
 
 ## W0. Preflight and unit tests (1 node x 4 H100, ask 1 h)
 
@@ -182,7 +219,8 @@ byte for byte (record `sha256sum` before and after). `git add -f` the logs; `git
 ## Files
 
 - `scripts/run_stage.sbatch`, `node_entry.sh`, `gpu_idle_check.sh`, `lib_train.sh`: launch layer (2 x 4, external Ray);
-  `scripts/run_1node.sbatch`: one node x 4 for W3.
+  `scripts/run_1node.sbatch`: one node x 4 for W0 / W3; `scripts/in_alloc_1node.sh`: W0 / W3 on one chosen node of an
+  allocation already held.
 - `scripts/ws2_env.sh`: the WS2 / strict switches for one launch.
 - `scripts/w0_preflight.sh`, `w1_repro.sh`, `w2_sync.sh`, `w3_tp_readback.sh`: stages. `cmp_digests.py`, `gates.py`,
   `slice_rollout.py`, `bench_rs.py`: checks.

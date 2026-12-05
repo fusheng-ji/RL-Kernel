@@ -8,9 +8,9 @@ cd $RLK
 export PYTHONPATH=$RLK${PYTHONPATH:+:$PYTHONPATH}
 N=$(nvidia-smi -L | wc -l)
 {
-  echo "rlk_head $(git -C $RLK rev-parse HEAD 2>/dev/null || cat $RLK/SNAP_BASE)"
-  echo "rlk_tree $(git -C $RLK rev-parse HEAD^{tree} 2>/dev/null)"
-  echo "rlk_status [$(git -C $RLK status --porcelain 2>/dev/null | tr '\n' ' ')]"
+  echo "rlk_head $(git -c safe.directory=$RLK -C $RLK rev-parse HEAD 2>/dev/null || cat $RLK/SNAP_BASE)"
+  echo "rlk_tree $(git -c safe.directory=$RLK -C $RLK rev-parse HEAD^{tree} 2>/dev/null)"
+  echo "rlk_status [$(git -c safe.directory=$RLK -C $RLK status --porcelain 2>/dev/null | tr '\n' ' ')]"
   echo "miles $(git -C /root/miles rev-parse HEAD 2>/dev/null)"
   python3 -c "import torch, sglang; print('torch', torch.__version__, 'sglang', sglang.__version__)"
   nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv,noheader | sort | uniq -c
