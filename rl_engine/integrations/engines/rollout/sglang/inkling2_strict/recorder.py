@@ -53,6 +53,7 @@ def _readback_line(directory: str, evidence: dict, *, rows: int) -> None:
         "t": time.time(),
         "side": "sglang",
         "arith": names["arith"],
+        "ptxas": env.ptxas_record(),
         "backends": {k: names[k] for k in ("gemm", "attention", "moe")},
         "logical_visits": evidence.get("logical_visits"),
         "complete": evidence.get("complete"),

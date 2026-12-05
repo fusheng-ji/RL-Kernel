@@ -153,3 +153,31 @@ def pin_ptxas(env=None) -> str | None:
         env[PTXAS_BLACKWELL] = ptxas
         return ptxas
     return None
+
+
+PTXAS_VARS = ("TRITON_PTXAS_PATH", PTXAS_BLACKWELL)
+_RELEASES: dict[str, str | None] = {}
+
+
+def _ptxas_release(path: str) -> str | None:
+    """``"13.0"``-style release of a ptxas binary (cached: readback lines are per forward)."""
+    if path not in _RELEASES:
+        import re
+        import subprocess
+
+        try:
+            out = subprocess.check_output([path, "--version"], stderr=subprocess.STDOUT).decode()
+        except (OSError, subprocess.CalledProcessError):
+            out = ""
+        m = re.search(r"release (\d+\.\d+)", out)
+        _RELEASES[path] = m.group(1) if m else None
+    return _RELEASES[path]
+
+
+def ptxas_record(env=None) -> dict:
+    """``{var: {"path", "release"} or None}`` for ``TRITON_PTXAS_*``, as the trainer records."""
+    env = os.environ if env is None else env
+    return {
+        var: {"path": env[var], "release": _ptxas_release(env[var])} if env.get(var) else None
+        for var in PTXAS_VARS
+    }

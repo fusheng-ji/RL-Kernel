@@ -240,6 +240,7 @@ def test_recorder_routes_readback_and_evidence(monkeypatch, tmp_path):
     row = json.loads(line)
     assert row["side"] == "sglang" and row["logical_visits"] == 48 and row["fallback_free"]
     assert row["fallbacks"] == [] and row["arith"] == "v2" and row["backends"]["gemm"] == "tc"
+    assert set(row["ptxas"]) == {"TRITON_PTXAS_PATH", "TRITON_PTXAS_BLACKWELL_PATH"}
     monkeypatch.setenv(env.MOE_BACKEND, "reference")  # diagnostic override: not a gate run
     recorder.record_forward(fb, cache, good)
     row = json.loads(next((tmp_path / "readback").iterdir()).read_text().splitlines()[-1])
@@ -297,6 +298,9 @@ def test_pin_ptxas_keeps_an_explicit_choice(monkeypatch):
 
     chosen = {env.PTXAS_BLACKWELL: "/some/ptxas"}
     assert env.pin_ptxas(chosen) == "/some/ptxas"
+    record = env.ptxas_record(chosen)
+    assert record["TRITON_PTXAS_PATH"] is None
+    assert record["TRITON_PTXAS_BLACKWELL_PATH"] == {"path": "/some/ptxas", "release": None}
     monkeypatch.setattr("shutil.which", lambda name: None)
     empty: dict = {}
     assert env.pin_ptxas(empty) is None and env.PTXAS_BLACKWELL not in empty
