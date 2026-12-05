@@ -1,0 +1,30 @@
+NVIDIA H100 (sm90), torch 2.14.1+cu130, median ms
+
+- **ink06_embedding/T1**: native_sm90_available False, torch_fwd 0.005856, torch_fwd_bwd 0.3994, triton_fwd 0.005184, triton_fwd_bwd 0.4066
+- **ink06_embedding/T16384**: native_sm90_available False, torch_fwd 0.0833, torch_fwd_bwd 1.118, triton_fwd 0.0824, triton_fwd_bwd 0.6537
+- **ink06_embedding/T4096**: native_sm90_available False, torch_fwd 0.02566, torch_fwd_bwd 0.619, triton_fwd 0.02582, triton_fwd_bwd 0.4909
+- **ink06_embedding/T64**: native_sm90_available False, torch_fwd 0.006112, torch_fwd_bwd 0.4014, triton_fwd 0.005792, triton_fwd_bwd 0.5046
+- **ink10_short_conv_c1024/T1**: miles_fwd 0.231, miles_fwd_bwd 1.609, triton_fwd 0.008288, triton_fwd_bwd 0.6991
+- **ink10_short_conv_c1024/T16384**: miles_fwd 1.483, miles_fwd_bwd 3.827, triton_fwd 0.06064, triton_fwd_bwd 0.629
+- **ink10_short_conv_c1024/T4096**: miles_fwd 0.3211, miles_fwd_bwd 1.737, triton_fwd 0.02301, triton_fwd_bwd 0.7203
+- **ink10_short_conv_c1024/T64**: miles_fwd 0.2376, miles_fwd_bwd 1.651, triton_fwd 0.009408, triton_fwd_bwd 0.7147
+- **ink10_short_conv_c2304/T1**: miles_fwd 0.236, miles_fwd_bwd 1.357, triton_fwd 0.008384, triton_fwd_bwd 0.6124
+- **ink10_short_conv_c2304/T16384**: miles_fwd 3.19, miles_fwd_bwd 8.059, triton_fwd 0.1241, triton_fwd_bwd 0.7639
+- **ink10_short_conv_c2304/T4096**: miles_fwd 0.8579, miles_fwd_bwd 2.18, triton_fwd 0.03987, triton_fwd_bwd 0.7198
+- **ink10_short_conv_c2304/T64**: miles_fwd 0.2371, miles_fwd_bwd 1.662, triton_fwd 0.009824, triton_fwd_bwd 0.7152
+- **ink16_dynamic_kv_conv/T1**: miles_fwd 0.4372, miles_fwd_bwd 1.653, triton_fwd 0.09475, triton_fwd_bwd 1.084
+- **ink16_dynamic_kv_conv/T16384**: miles_fwd 2.103, miles_fwd_bwd 4.803, triton_fwd 0.2012, triton_fwd_bwd 1.384
+- **ink16_dynamic_kv_conv/T4096**: miles_fwd 0.4486, miles_fwd_bwd 2.691, triton_fwd 0.1106, triton_fwd_bwd 1.109
+- **ink16_dynamic_kv_conv/T64**: miles_fwd 0.452, miles_fwd_bwd 2.617, triton_fwd 0.09741, triton_fwd_bwd 1.092
+- **ink17_o_residual/T1**: cublas_fwd 0.01942, cublas_fwd_bwd 0.1887, triton_fwd 0.1599, triton_fwd_bwd 0.4838
+- **ink17_o_residual/T16384**: cublas_fwd 0.3967, cublas_fwd_bwd 1.086, triton_fwd 5.732, triton_fwd_bwd 17.56
+- **ink17_o_residual/T4096**: cublas_fwd 0.1008, cublas_fwd_bwd 0.3128, triton_fwd 1.506, triton_fwd_bwd 4.52
+- **ink17_o_residual/T64**: cublas_fwd 0.01898, cublas_fwd_bwd 0.2839, triton_fwd 0.1615, triton_fwd_bwd 0.622
+- **ink32_40_logprob/T1**: ink32_fused_fwd 0.3612, ink32_fused_fwd_bwd 0.4238, ink32_unfused_fwd 0.2586, ink32_unfused_fwd_bwd 0.8036, ink40_fused_fwd 0.3974, ink40_fused_fwd_bwd 1.363, ink40_unfused_fwd 0.8468, ink40_unfused_fwd_bwd 1.542
+- **ink32_40_logprob/T1024**: ink32_fused_fwd 0.5455, ink32_fused_fwd_bwd 1.35, ink32_unfused_fwd 2.89, ink32_unfused_fwd_bwd 6.401, ink40_fused_fwd 0.7676, ink40_fused_fwd_bwd 1.567, ink40_unfused_fwd 4.305, ink40_unfused_fwd_bwd 9.275
+- **ink32_40_logprob/T4096**: ink32_fused_fwd 1.726, ink32_fused_fwd_bwd 5.117, ink32_unfused_fwd 10.91, ink32_unfused_fwd_bwd 24.96, ink40_fused_fwd 2.764, ink40_fused_fwd_bwd 5.95, ink40_unfused_fwd 15.33, ink40_unfused_fwd_bwd 33.58
+- **ink32_40_logprob/T64**: ink32_fused_fwd 0.3836, ink32_fused_fwd_bwd 0.4281, ink32_unfused_fwd 0.5924, ink32_unfused_fwd_bwd 0.8643, ink40_fused_fwd 0.405, ink40_fused_fwd_bwd 1.106, ink40_unfused_fwd 0.9828, ink40_unfused_fwd_bwd 1.873
+- **ink32_lm_head/T1**: cublas_fwd 0.5249, cublas_fwd_bwd 3.083, ffma_fused_fwd 6.201, ffma_fused_fwd_bwd 18.66, ffma_fwd 6.208, ffma_fwd_bwd 19.35, tc_fwd 0.7336, tc_fwd_bwd 4.212
+- **ink32_lm_head/T1024**: cublas_fwd 8.014, cublas_fwd_bwd 21.52, ffma_fused_fwd 28.89, ffma_fused_fwd_bwd 88.22, ffma_fwd 31.02, ffma_fwd_bwd 93.75, tc_fwd 2.422, tc_fwd_bwd 11.1
+- **ink32_lm_head/T4096**: cublas_fwd 31.76, cublas_fwd_bwd 81.15, ffma_fused_fwd 101.8, ffma_fused_fwd_bwd 310.6, ffma_fwd 111.3, ffma_fwd_bwd 330.8, tc_fwd 9.45, tc_fwd_bwd 39.09
+- **ink32_lm_head/T64**: cublas_fwd 0.8431, cublas_fwd_bwd 3.637, ffma_fused_fwd 6.225, ffma_fused_fwd_bwd 20.5, ffma_fwd 6.51, ffma_fwd_bwd 21.23, tc_fwd 0.7398, tc_fwd_bwd 4.379

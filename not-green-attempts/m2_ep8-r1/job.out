@@ -1,0 +1,359 @@
+nodes=2 head_ip_set=yes
+ray GPUs=8
++ source <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/scripts/lib_train.sh
+++ SG_TP=1
+++ SG_MEM=0.80
++ mkdir -p <WORK>/miles/ink56/runs/m2_ep8-r1/data <WORK>/miles/ink56/runs/m2_ep8-r1/data16
++ cp <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/reference/b200-rollout0.pt <WORK>/miles/ink56/runs/m2_ep8-r1/data/0.pt
++ python3 <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/scripts/slice_rollout.py <WORK>/miles/ink56/runs/m2_ep8-r1/data/0.pt <WORK>/miles/ink56/runs/m2_ep8-r1/data16/0.pt 16
+16 samples -> <WORK>/miles/ink56/runs/m2_ep8-r1/data16/0.pt
++ EXTRA='--load-debug-rollout-data <WORK>/miles/ink56/runs/m2_ep8-r1/data/{rollout_id}.pt'
++ SLICE='--rollout-batch-size 2 --global-batch-size 16'
++ run_miles 1 '--load-debug-rollout-data <WORK>/miles/ink56/runs/m2_ep8-r1/data/{rollout_id}.pt --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/native/dump' native
++ local O=<WORK>/miles/ink56/runs/m2_ep8-r1/native
++ mkdir -p <WORK>/miles/ink56/runs/m2_ep8-r1/native
++ cd /root/miles
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ echo 'SG_TP=1 SG_MEM=0.80'
++ env
++ grep -E '^RL_KERNEL_INKLING2_'
++ sort
++ echo PYTHONPATH=/opt/harbor-deps
+++ h100_args
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ timeout --kill-after=60 0 python3 -c '
+import sys
+from scripts.run_inkling2_mini import ScriptArgs, execute
+execute(ScriptArgs(num_nodes=2, num_gpus_per_node=4, num_rollout=int(sys.argv[1]), model_dir=sys.argv[2], data_dir=sys.argv[3], output_dir=sys.argv[4], extra_args=sys.argv[5]))
+' 1 <WORK>/miles/models <WORK>/miles/datasets <WORK>/miles/ink56/runs/m2_ep8-r1/native/out '--load-debug-rollout-data <WORK>/miles/ink56/runs/m2_ep8-r1/data/{rollout_id}.pt --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/native/dump --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ local rc=0
++ echo 'train rc=0'
++ tee -a <WORK>/miles/ink56/runs/m2_ep8-r1/native/train.log
+train rc=0
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ return 0
++ echo 'native rc=0'
+native rc=0
++ source <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/scripts/strict_env.sh passthrough
+++ export PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ export RL_KERNEL_INKLING2_STRICT=1 RL_KERNEL_INKLING2_TRAIN_MODE=passthrough RL_KERNEL_INKLING2_ARITH=v2
+++ RL_KERNEL_INKLING2_STRICT=1
+++ RL_KERNEL_INKLING2_TRAIN_MODE=passthrough
+++ RL_KERNEL_INKLING2_ARITH=v2
+++ '[' -n '' ']'
+++ true
++ run_miles 1 '--load-debug-rollout-data <WORK>/miles/ink56/runs/m2_ep8-r1/data/{rollout_id}.pt --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/pass/dump' pass
++ local O=<WORK>/miles/ink56/runs/m2_ep8-r1/pass
++ mkdir -p <WORK>/miles/ink56/runs/m2_ep8-r1/pass
++ cd /root/miles
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ echo 'SG_TP=1 SG_MEM=0.80'
++ env
++ grep -E '^RL_KERNEL_INKLING2_'
++ sort
++ echo PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ h100_args
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ timeout --kill-after=60 0 python3 -c '
+import sys
+from scripts.run_inkling2_mini import ScriptArgs, execute
+execute(ScriptArgs(num_nodes=2, num_gpus_per_node=4, num_rollout=int(sys.argv[1]), model_dir=sys.argv[2], data_dir=sys.argv[3], output_dir=sys.argv[4], extra_args=sys.argv[5]))
+' 1 <WORK>/miles/models <WORK>/miles/datasets <WORK>/miles/ink56/runs/m2_ep8-r1/pass/out '--load-debug-rollout-data <WORK>/miles/ink56/runs/m2_ep8-r1/data/{rollout_id}.pt --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/pass/dump --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ local rc=0
++ echo 'train rc=0'
++ tee -a <WORK>/miles/ink56/runs/m2_ep8-r1/pass/train.log
+train rc=0
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ return 0
+pass rc=0
++ echo 'pass rc=0'
++ python3 <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/scripts/cmp_dumps.py <WORK>/miles/ink56/runs/m2_ep8-r1/native/dump <WORK>/miles/ink56/runs/m2_ep8-r1/pass/dump <WORK>/miles/ink56/runs/m2_ep8-r1/cmp_native_pass.json
+{
+ "files_a": 256,
+ "files_b": 256,
+ "common": 256,
+ "fields": {
+  "old_log_probs": {
+   "tokens": 720971,
+   "bit": 0,
+   "value": 0,
+   "nan_a": 0,
+   "nan_b": 0,
+   "sum_abs": 0.0,
+   "max_abs": 0.0,
+   "mean_abs": 0.0
+  },
+  "train_log_probs": {
+   "tokens": 720971,
+   "bit": 0,
+   "value": 0,
+   "nan_a": 0,
+   "nan_b": 0,
+   "sum_abs": 0.0,
+   "max_abs": 0.0,
+   "mean_abs": 0.0
+  },
+  "rollout_log_probs": {
+   "tokens": 720971,
+   "bit": 0,
+   "value": 0,
+   "nan_a": 0,
+   "nan_b": 0,
+   "sum_abs": 0.0,
+   "max_abs": 0.0,
+   "mean_abs": 0.0
+  },
+  "advantages": {
+   "tokens": 720971,
+   "bit": 0,
+   "value": 0,
+   "nan_a": 0,
+   "nan_b": 0,
+   "sum_abs": 0.0,
+   "max_abs": 0.0,
+   "mean_abs": 0.0
+  }
+ }
+}
++ run_miles 1 '--load-debug-rollout-data <WORK>/miles/ink56/runs/m2_ep8-r1/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16 --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/native16/dump' native16
++ local O=<WORK>/miles/ink56/runs/m2_ep8-r1/native16
++ mkdir -p <WORK>/miles/ink56/runs/m2_ep8-r1/native16
++ cd /root/miles
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ echo 'SG_TP=1 SG_MEM=0.80'
++ env
++ grep -E '^RL_KERNEL_INKLING2_'
++ sort
++ echo PYTHONPATH=/opt/harbor-deps
+++ h100_args
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ timeout --kill-after=60 0 python3 -c '
+import sys
+from scripts.run_inkling2_mini import ScriptArgs, execute
+execute(ScriptArgs(num_nodes=2, num_gpus_per_node=4, num_rollout=int(sys.argv[1]), model_dir=sys.argv[2], data_dir=sys.argv[3], output_dir=sys.argv[4], extra_args=sys.argv[5]))
+' 1 <WORK>/miles/models <WORK>/miles/datasets <WORK>/miles/ink56/runs/m2_ep8-r1/native16/out '--load-debug-rollout-data <WORK>/miles/ink56/runs/m2_ep8-r1/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16 --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/native16/dump --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ local rc=0
++ echo 'train rc=0'
++ tee -a <WORK>/miles/ink56/runs/m2_ep8-r1/native16/train.log
+train rc=0
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ return 0
+native16 rc=0
++ echo 'native16 rc=0'
++ READBACK=<WORK>/miles/ink56/runs/m2_ep8-r1/bound16/readback
++ source <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/scripts/strict_env.sh strict
+++ export PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ export RL_KERNEL_INKLING2_STRICT=1 RL_KERNEL_INKLING2_TRAIN_MODE=strict RL_KERNEL_INKLING2_ARITH=v2
+++ RL_KERNEL_INKLING2_STRICT=1
+++ RL_KERNEL_INKLING2_TRAIN_MODE=strict
+++ RL_KERNEL_INKLING2_ARITH=v2
+++ '[' -n <WORK>/miles/ink56/runs/m2_ep8-r1/bound16/readback ']'
+++ export RL_KERNEL_INKLING2_READBACK_DIR=<WORK>/miles/ink56/runs/m2_ep8-r1/bound16/readback
+++ RL_KERNEL_INKLING2_READBACK_DIR=<WORK>/miles/ink56/runs/m2_ep8-r1/bound16/readback
+++ true
++ run_miles 1 '--load-debug-rollout-data <WORK>/miles/ink56/runs/m2_ep8-r1/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16 --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/bound16/dump' bound16
++ local O=<WORK>/miles/ink56/runs/m2_ep8-r1/bound16
++ mkdir -p <WORK>/miles/ink56/runs/m2_ep8-r1/bound16
++ cd /root/miles
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ echo 'SG_TP=1 SG_MEM=0.80'
++ env
++ grep -E '^RL_KERNEL_INKLING2_'
++ sort
++ echo PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ h100_args
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ timeout --kill-after=60 0 python3 -c '
+import sys
+from scripts.run_inkling2_mini import ScriptArgs, execute
+execute(ScriptArgs(num_nodes=2, num_gpus_per_node=4, num_rollout=int(sys.argv[1]), model_dir=sys.argv[2], data_dir=sys.argv[3], output_dir=sys.argv[4], extra_args=sys.argv[5]))
+' 1 <WORK>/miles/models <WORK>/miles/datasets <WORK>/miles/ink56/runs/m2_ep8-r1/bound16/out '--load-debug-rollout-data <WORK>/miles/ink56/runs/m2_ep8-r1/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16 --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/bound16/dump --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ local rc=0
++ echo 'train rc=0'
++ tee -a <WORK>/miles/ink56/runs/m2_ep8-r1/bound16/train.log
+train rc=0
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ return 0
+bound16 rc=0
++ echo 'bound16 rc=0'
++ python3 <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/scripts/cmp_dumps.py <WORK>/miles/ink56/runs/m2_ep8-r1/native16/dump <WORK>/miles/ink56/runs/m2_ep8-r1/bound16/dump <WORK>/miles/ink56/runs/m2_ep8-r1/cmp_native16_bound16.json
+{
+ "files_a": 16,
+ "files_b": 16,
+ "common": 16,
+ "fields": {
+  "old_log_probs": {
+   "tokens": 46592,
+   "bit": 46592,
+   "value": 39536,
+   "nan_a": 0,
+   "nan_b": 0,
+   "sum_abs": 581.2700777053833,
+   "max_abs": 1.093611240386963,
+   "mean_abs": 0.01247574857712447
+  },
+  "train_log_probs": {
+   "tokens": 46592,
+   "bit": 46592,
+   "value": 39536,
+   "nan_a": 0,
+   "nan_b": 0,
+   "sum_abs": 581.2700777053833,
+   "max_abs": 1.093611240386963,
+   "mean_abs": 0.01247574857712447
+  },
+  "rollout_log_probs": {
+   "tokens": 46592,
+   "bit": 0,
+   "value": 0,
+   "nan_a": 0,
+   "nan_b": 0,
+   "sum_abs": 0.0,
+   "max_abs": 0.0,
+   "mean_abs": 0.0
+  },
+  "advantages": {
+   "tokens": 46592,
+   "bit": 0,
+   "value": 0,
+   "nan_a": 0,
+   "nan_b": 0,
+   "sum_abs": 0.0,
+   "max_abs": 0.0,
+   "mean_abs": 0.0
+  }
+ }
+}
++ READBACK=<WORK>/miles/ink56/runs/m2_ep8-r1/bound_real/readback
++ source <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/scripts/strict_env.sh strict
+++ export PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ export RL_KERNEL_INKLING2_STRICT=1 RL_KERNEL_INKLING2_TRAIN_MODE=strict RL_KERNEL_INKLING2_ARITH=v2
+++ RL_KERNEL_INKLING2_STRICT=1
+++ RL_KERNEL_INKLING2_TRAIN_MODE=strict
+++ RL_KERNEL_INKLING2_ARITH=v2
+++ '[' -n <WORK>/miles/ink56/runs/m2_ep8-r1/bound_real/readback ']'
+++ export RL_KERNEL_INKLING2_READBACK_DIR=<WORK>/miles/ink56/runs/m2_ep8-r1/bound_real/readback
+++ RL_KERNEL_INKLING2_READBACK_DIR=<WORK>/miles/ink56/runs/m2_ep8-r1/bound_real/readback
+++ true
++ run_miles 1 '--rollout-batch-size 2 --global-batch-size 16 --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/bound_real/dump' bound_real
++ local O=<WORK>/miles/ink56/runs/m2_ep8-r1/bound_real
++ mkdir -p <WORK>/miles/ink56/runs/m2_ep8-r1/bound_real
++ cd /root/miles
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ echo 'SG_TP=1 SG_MEM=0.80'
++ env
++ grep -E '^RL_KERNEL_INKLING2_'
++ sort
++ echo PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ h100_args
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ timeout --kill-after=60 0 python3 -c '
+import sys
+from scripts.run_inkling2_mini import ScriptArgs, execute
+execute(ScriptArgs(num_nodes=2, num_gpus_per_node=4, num_rollout=int(sys.argv[1]), model_dir=sys.argv[2], data_dir=sys.argv[3], output_dir=sys.argv[4], extra_args=sys.argv[5]))
+' 1 <WORK>/miles/models <WORK>/miles/datasets <WORK>/miles/ink56/runs/m2_ep8-r1/bound_real/out '--rollout-batch-size 2 --global-batch-size 16 --dump-details <WORK>/miles/ink56/runs/m2_ep8-r1/bound_real/dump --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ local rc=0
++ echo 'train rc=0'
++ tee -a <WORK>/miles/ink56/runs/m2_ep8-r1/bound_real/train.log
+train rc=0
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ return 0
+bound_real rc=0
++ echo 'bound_real rc=0'
++ source <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/scripts/strict_env.sh strict
+++ export PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ PYTHONPATH=<WORK>/ink56/clone-mb/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-mb:/opt/harbor-deps
+++ export RL_KERNEL_INKLING2_STRICT=1 RL_KERNEL_INKLING2_TRAIN_MODE=strict RL_KERNEL_INKLING2_ARITH=v2
+++ RL_KERNEL_INKLING2_STRICT=1
+++ RL_KERNEL_INKLING2_TRAIN_MODE=strict
+++ RL_KERNEL_INKLING2_ARITH=v2
+++ '[' -n '' ']'
+++ true
++ cd /root/miles
++ CUDA_VISIBLE_DEVICES=0
++ python3 -m rl_engine.validation.models.inkling2.miles_strict_parity --dump <WORK>/miles/ink56/runs/m2_ep8-r1/bound16/dump --checkpoint <WORK>/miles/models/Inkling-2-Mini-bf16 --samples 16 --pack 1 --out <WORK>/miles/ink56/runs/m2_ep8-r1/parity_bound16.json
+parity rc=0
++ echo 'parity rc=0'
++ python3 <WORK>/ink56/clone-mb/h100-handoff/ink56-miles-binding/scripts/m2_gates.py <WORK>/miles/ink56/runs/m2_ep8-r1
++ tee <WORK>/miles/ink56/runs/m2_ep8-r1/gates.txt
+pass_bitwise_equal_native True
+bound16_ok True
+bound_real_ok True
+bound16_finite True
+parity_bitwise False
+all_gates False
+stage rc=0
+pipe rc=0
