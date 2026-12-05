@@ -37,6 +37,8 @@ k_sconv_proj,v_sconv_proj,wo}``, ``conv_history.{k,v,attn,mlp}``,
 
 from __future__ import annotations
 
+import functools
+import subprocess
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -44,17 +46,25 @@ import torch
 
 # Fused Triton kernels of ink56-ops-kernels, forward bit-identical to the eager references.
 from rl_engine.models.inkling2.attn_res_mix import (
+    block_attention_residual_multi_strict as block_attention_residual_multi,
+)
+from rl_engine.models.inkling2.attn_res_mix import (
     block_attention_residual_strict as block_attention_residual,
 )
 from rl_engine.models.inkling2.expert_merge import (
     update_block_residual_strict as update_block_residual,
 )
+from rl_engine.models.inkling2.message_gates import GateWeights
+from rl_engine.models.inkling2.message_gates import (
+    blend_cross_pass_message_rmsnorm_strict as blend_rmsnorm,
+)
+from rl_engine.models.inkling2.norm_clip import inkling_rmsnorm_tree_strict as rmsnorm_tree
 from rl_engine.models.inkling2.sink_gate import (
     apply_attention_sink_gate_strict as apply_attention_sink_gate,
 )
 from rl_engine.runtime.provenance.inkling2 import VisitEvidence, read_topology
 
-from .arith import backend_names, is_v2
+from .arith import arith_version, backend_names
 from .attention import get_attention_backend
 from .cache import PagedSequenceCache, StrictCache, StrictKVPool, StrictSequenceState
 from .config import StrictInkling2Config, Visit
@@ -111,6 +121,7 @@ class _ForwardContext:
         self.captures: dict[int, torch.Tensor] = {}
         self.slots: dict[int, tuple[torch.Tensor, int, torch.Tensor]] = {}
         self.v2 = False
+        self.v3 = False
         self.attention: Callable[..., Any] = None  # type: ignore[assignment]
         self.moe: Callable[..., Any] = None  # type: ignore[assignment]
         self.kernel_id = ""
@@ -122,6 +133,46 @@ class _ForwardContext:
         if self.mutation is None:
             return fn(*args, **kwargs)
         return self.mutation(site, visit, fn, *args, **kwargs)
+
+
+def _triton_version() -> str:
+    import triton
+
+    return str(triton.__version__)
+
+
+@functools.lru_cache(maxsize=None)
+def _ptxas_build(path: str) -> str:
+    """The ``Build`` line of ``ptxas --version``, e.g. ``cuda_13.0.r13.0/compiler.36424714_0``."""
+    try:
+        out = subprocess.check_output([path, "--version"], stderr=subprocess.STDOUT, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    lines = [ln.strip() for ln in out.decode("utf-8", "replace").splitlines() if ln.strip()]
+    build = [ln for ln in lines if ln.startswith("Build ")]
+    return build[-1][len("Build ") :] if build else (lines[-1] if lines else "unknown")
+
+
+def _ptxas_version(device: torch.device) -> str:
+    """The ptxas build Triton assembles with for ``device``, read at every forward.
+
+    The same PTX assembles to different bits under two ptxas builds (Triton's
+    bundled ``ptxas-blackwell`` vs CUDA's, which ``flashinfer.triton`` selects
+    through ``TRITON_PTXAS_BLACKWELL_PATH``), so the build is part of the
+    kernel id. Only the build string is recorded, never the path.
+    """
+    if device.type != "cuda" or torch.version.hip is not None:
+        return "none"
+    try:
+        from triton.backends.nvidia.compiler import get_ptxas
+    except ImportError:
+        return "unknown"
+    major, minor = torch.cuda.get_device_capability(device)
+    try:
+        path = get_ptxas(major * 10 + minor).path
+    except Exception:  # noqa: BLE001 - a missing tool is recorded, not raised
+        return "unknown"
+    return _ptxas_build(path)
 
 
 class StrictInkling2Model:
@@ -162,6 +213,11 @@ class StrictInkling2Model:
         kernel_id = ";".join(
             (
                 f"arith={version}",
+                # Compiled arithmetic depends on the Triton version and the ptxas
+                # build (and the GPU architecture, recorded in the evidence
+                # topology): runs on two toolchains are not bit-comparable.
+                f"triton={_triton_version()}",
+                f"ptxas={_ptxas_version(self.device)}",
                 f"attention={attention.kernel_id}",  # type: ignore[attr-defined]
                 f"moe={moe.kernel_id}",  # type: ignore[attr-defined]
                 f"gemm={gemm_kernel_id()}",
@@ -287,7 +343,10 @@ class StrictInkling2Model:
             output_scale=tau,
         )
         k = ctx.call("l2_clip.k", j, l2_clip, k.view(n, Hkv, Dh), threshold=cfg.qk_clip)
-        v = ctx.call("rmsnorm.v", j, rmsnorm, v.view(n, Hkv, Dh), None, _V_NORM_EPS)
+        if ctx.v3:
+            v = ctx.call("rmsnorm.v", j, rmsnorm_tree, v.view(n, Hkv, Dh), None, eps=_V_NORM_EPS)
+        else:
+            v = ctx.call("rmsnorm.v", j, rmsnorm, v.view(n, Hkv, Dh), None, _V_NORM_EPS)
         r = ctx.call(
             "l2_clip.r",
             j,
@@ -358,6 +417,24 @@ class StrictInkling2Model:
         )
         return self._conv(ctx, visit, "mlp", y, lw.mlp_sconv)
 
+    def _loop_messages(self, ctx, visit: int, bank, core_index: int) -> dict[str, torch.Tensor]:
+        """The four cross-pass messages of a core visit in one multi-query AttnRes pass.
+
+        Bit-identical to four single-query reads (ink56-ops-kernels multi-query
+        kernel); used by ARITH v2 and v3.
+        """
+        w = self.weights
+        queries = [
+            w.loop_queries[2 * core_index],
+            w.loop_kv_queries[2 * core_index],
+            w.loop_kv_queries[2 * core_index + 1],
+            w.loop_queries[2 * core_index + 1],
+        ]
+        mixes = ctx.call(
+            "attn_res.message", visit, block_attention_residual_multi, bank, None, queries
+        )
+        return dict(zip(("attn", "k", "v", "mlp"), mixes, strict=True))
+
     def _loop_message(self, ctx, visit: int, bank, core_index: int, stream: str):
         w = self.weights
         queries = w.loop_queries if stream in ("attn", "mlp") else w.loop_kv_queries
@@ -371,13 +448,28 @@ class StrictInkling2Model:
         )
 
     def _layer(self, ctx, visit: Visit, blocks, partial, messages):
+        if ctx.v3:
+            return self._layer_v3(ctx, visit, blocks, partial, messages)
         cfg = self.config
         lw = self.weights.layers[visit.physical]
         eps = cfg.norm_eps
         j = visit.logical
         count = 1 if lw.is_local else 3
+        msgs = None
+        if messages is not None and ctx.v2:
+            msgs = self._loop_messages(ctx, j, messages[0], messages[1])
         if not blocks:
             streams = [partial] * count
+        elif ctx.v2 and not lw.is_local:
+            assert lw.attn_query is not None
+            streams = ctx.call(
+                "attn_res.input",
+                j,
+                block_attention_residual_multi,
+                blocks,
+                partial,
+                [lw.attn_query[0], lw.attn_query[1], lw.attn_query[2]],
+            )
         elif lw.is_local:
             streams = [
                 ctx.call(
@@ -413,7 +505,11 @@ class StrictInkling2Model:
                     j,
                     message_controller,
                     stream,
-                    self._loop_message(ctx, j, bank, core_index, name),
+                    (
+                        msgs[name]
+                        if msgs is not None
+                        else self._loop_message(ctx, j, bank, core_index, name)
+                    ),
                     lw.controllers[name],
                     eps,
                 )
@@ -457,11 +553,152 @@ class StrictInkling2Model:
                 j,
                 message_controller,
                 mlp_input,
-                self._loop_message(ctx, j, bank, core_index, "mlp"),
+                (
+                    msgs["mlp"]
+                    if msgs is not None
+                    else self._loop_message(ctx, j, bank, core_index, "mlp")
+                ),
                 lw.controllers["mlp"],
                 eps,
             )
         mlp = self._moe(ctx, visit, lw, rmsnorm(mlp_input, lw.mlp_norm, eps))
+        new_partial = ctx.call(
+            "block_residual",
+            j,
+            update_block_residual,
+            partial,
+            attention,
+            mlp,
+            block_boundary=boundary,
+        )
+        new_blocks = [*blocks, partial] if boundary else blocks
+        self._record(ctx, visit, attention, mlp, new_partial)
+        return new_blocks, new_partial
+
+    def _layer_v3(self, ctx, visit: Visit, blocks, partial, messages):
+        """ARITH v3: the v2 layer with ink56-ops-kernels' fused normalization.
+
+        Every RMSNorm is the fixed pair tree (``inkling_rmsnorm_tree_*``), fused
+        into the AttnRes read (``block_attention_residual_multi_strict(...,
+        rmsnorm=True)``) or into the tensor-core message gate
+        (``blend_cross_pass_message_rmsnorm_strict``). Same Miles semantics as
+        v1/v2, different rounding; trainer and engine must both select v3.
+        """
+        cfg = self.config
+        lw = self.weights.layers[visit.physical]
+        eps = cfg.norm_eps
+        j = visit.logical
+        norms = list(lw.input_norms) if not lw.is_local else [lw.input_norms[0]] * 3
+        msgs = None if messages is None else self._loop_messages(ctx, j, *messages)
+
+        def gate(name):
+            c = lw.controllers[name]  # type: ignore[index]
+            return GateWeights(c.down, c.gain, c.forget)
+
+        if msgs is None:
+            if not blocks:  # layer 0 (local): the raw partial, normalized
+                normed = ctx.call("rmsnorm.input", j, rmsnorm_tree, partial, norms[0], eps=eps)
+                q_in = k_in = v_in = normed
+            elif lw.is_local:
+                (normed,) = ctx.call(
+                    "attn_res.input",
+                    j,
+                    block_attention_residual_multi,
+                    blocks,
+                    partial,
+                    [lw.attn_query],
+                    rmsnorm=True,
+                    rmsnorm_weights=[norms[0]],
+                    rmsnorm_eps=eps,
+                )
+                q_in = k_in = v_in = normed
+            else:
+                assert lw.attn_query is not None
+                q_in, k_in, v_in = ctx.call(
+                    "attn_res.input",
+                    j,
+                    block_attention_residual_multi,
+                    blocks,
+                    partial,
+                    [lw.attn_query[0], lw.attn_query[1], lw.attn_query[2]],
+                    rmsnorm=True,
+                    rmsnorm_weights=norms,
+                    rmsnorm_eps=eps,
+                )
+        else:
+            if lw.is_local:
+                (mix,) = ctx.call(
+                    "attn_res.input",
+                    j,
+                    block_attention_residual_multi,
+                    blocks,
+                    partial,
+                    [lw.attn_query],
+                )
+                streams = [mix, mix, mix]
+            else:
+                assert lw.attn_query is not None
+                streams = ctx.call(
+                    "attn_res.input",
+                    j,
+                    block_attention_residual_multi,
+                    blocks,
+                    partial,
+                    [lw.attn_query[0], lw.attn_query[1], lw.attn_query[2]],
+                )
+            q_in, k_in, v_in = (
+                ctx.call(
+                    f"message_controller.{name}",
+                    j,
+                    blend_rmsnorm,
+                    stream,
+                    msgs[name],
+                    gate(name),
+                    norm_w,
+                    eps=eps,
+                )
+                for name, stream, norm_w in zip(("attn", "k", "v"), streams, norms, strict=True)
+            )
+        attention = self._attention(ctx, visit, lw, q_in, k_in, v_in)
+
+        boundary = lw.layer % cfg.block_size == 0
+        sources, last, addend = (
+            ([*blocks, partial], attention, None) if boundary else (blocks, partial, attention)
+        )
+        if msgs is None:
+            (moe_in,) = ctx.call(
+                "attn_res.mlp",
+                j,
+                block_attention_residual_multi,
+                sources,
+                last,
+                [lw.mlp_query],
+                partial_addend=addend,
+                rmsnorm=True,
+                rmsnorm_weights=[lw.mlp_norm],
+                rmsnorm_eps=eps,
+            )
+        else:
+            (mix,) = ctx.call(
+                "attn_res.mlp",
+                j,
+                block_attention_residual_multi,
+                sources,
+                last,
+                [lw.mlp_query],
+                partial_addend=addend,
+            )
+            moe_in = ctx.call(
+                "message_controller.mlp",
+                j,
+                blend_rmsnorm,
+                mix,
+                msgs["mlp"],
+                gate("mlp"),
+                lw.mlp_norm,
+                eps=eps,
+            )
+        mlp = self._moe(ctx, visit, lw, moe_in)
         new_partial = ctx.call(
             "block_residual",
             j,
@@ -523,7 +760,8 @@ class StrictInkling2Model:
         evidence = VisitEvidence(self._topology)
         ctx = _ForwardContext(layout, cache, trace, capture, recorder, evidence, mutation)
         version, ctx.attention, ctx.moe, ctx.kernel_id, ctx.overrides = self._backends()
-        ctx.v2 = version == "v2"
+        ctx.v2 = version in ("v2", "v3")  # tensor-core GEMM, Triton attention/MoE/conv/embedding
+        ctx.v3 = version == "v3"  # plus fused tree-RMSNorm AttnRes, gate+norm, tc LM head
         tokens = tokens.to(device=self.device, dtype=torch.long)
         if debug_checks() and bool(((tokens < 0) | (tokens >= cfg.vocab_size)).any()):
             raise ValueError("token id outside the embedding table")
@@ -533,7 +771,10 @@ class StrictInkling2Model:
             embedded = token_embedding_triton(tokens, w.embed, validate=debug_checks())
         else:
             embedded = w.embed[tokens]
-        partial = rmsnorm(embedded, w.embed_norm, cfg.norm_eps)
+        if ctx.v3:
+            partial = rmsnorm_tree(embedded, w.embed_norm, eps=cfg.norm_eps)
+        else:
+            partial = rmsnorm(embedded, w.embed_norm, cfg.norm_eps)
         blocks: list[torch.Tensor] = []
         visits = cfg.visits()
         core = cfg.core_start
@@ -566,10 +807,23 @@ class StrictInkling2Model:
                 blocks, partial = layer(visit, blocks, partial, messages)
         for visit in coda:
             blocks, partial = layer(visit, blocks, partial, None)
-        mixed = ctx.call(
-            "attn_res.output", None, block_attention_residual, blocks, partial, w.output_query
-        )
-        hidden = rmsnorm(mixed, w.norm, cfg.norm_eps)
+        if ctx.v3:
+            (hidden,) = ctx.call(
+                "attn_res.output",
+                None,
+                block_attention_residual_multi,
+                blocks,
+                partial,
+                [w.output_query],
+                rmsnorm=True,
+                rmsnorm_weights=[w.norm],
+                rmsnorm_eps=cfg.norm_eps,
+            )
+        else:
+            mixed = ctx.call(
+                "attn_res.output", None, block_attention_residual, blocks, partial, w.output_query
+            )
+            hidden = rmsnorm(mixed, w.norm, cfg.norm_eps)
 
         logprob = logits = None
         if targets is not None:
@@ -605,7 +859,8 @@ class StrictInkling2Model:
 
     def _lm_head(self, hidden: torch.Tensor, mutation: Any) -> torch.Tensor:
         cfg, w = self.config, self.weights
-        if is_v2():
+        if arith_version() in ("v2", "v3"):
+            # v3 samples from these too; its selected logprob uses the fused tc LM head.
             raw = self._raw_logits(hidden, mutation)
             return cfg.logit_softcap * torch.tanh(raw / cfg.logit_softcap)
         args = (hidden, w.unembed, cfg.valid_vocab, cfg.logit_softcap)
@@ -627,13 +882,44 @@ class StrictInkling2Model:
         """FP32 selected-token logprob at temperature 1 (``-100`` rows return 0).
 
         ARITH v2 fuses the softcap into WS1's logprob kernel (same values as the
-        unfused v2 composition); rows are processed 1024 at a time.
+        unfused v2 composition). ARITH v3 uses WS1's fused tensor-core LM head
+        (``lm_head_logprob_tc``: GEMM, softcap and logprob over 64 fixed vocab
+        tiles, no FP32 logits); its bits differ from the v2 path, so the trainer
+        must call this method too. Rows are processed 1024 at a time.
         """
         targets = targets.to(self.device)
+        version = arith_version()
         rows = []
         for i in range(0, hidden.shape[0], _LOGIT_ROWS):
             h, t = hidden[i : i + _LOGIT_ROWS], targets[i : i + _LOGIT_ROWS]
-            if is_v2():
+            if version == "v3":
+                from rl_engine.models.inkling2.lm_head_logprob import lm_head_logprob_tc
+
+                cfg = self.config
+                if mutation is None:
+                    rows.append(
+                        lm_head_logprob_tc(
+                            h,
+                            self.weights.unembed,
+                            t,
+                            valid_vocab_size=cfg.valid_vocab,
+                            validate=debug_checks(),
+                        )
+                    )
+                else:
+                    rows.append(
+                        mutation(
+                            "lm_head",
+                            None,
+                            lm_head_logprob_tc,
+                            h,
+                            self.weights.unembed,
+                            t,
+                            valid_vocab_size=cfg.valid_vocab,
+                            validate=debug_checks(),
+                        )
+                    )
+            elif version == "v2":
                 from rl_engine.models.inkling2.lm_head_logprob import softcap_selected_logprob
 
                 raw = self._raw_logits(h, mutation)

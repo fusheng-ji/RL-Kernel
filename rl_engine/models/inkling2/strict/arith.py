@@ -4,10 +4,14 @@
 ``RL_KERNEL_INKLING2_ARITH`` selects the whole arithmetic contract at once, so a
 trainer and an engine that read the same environment can never mix contracts:
 
-* ``v1`` (default): GEMM ``det`` (FP32-FFMA ``det_gemm`` tile), attention and
+* ``v1``: GEMM ``det`` (FP32-FFMA ``det_gemm`` tile), attention and
   MoE ``reference`` (PyTorch), eager short convolution and LM-head logprob.
   This is the contract the Miles and SGLang bindings validated first.
-* ``v2``: GEMM ``tc`` (ink56-moe-kernels' row-independent BF16 tensor-core
+* ``v3``: v2 plus ink56-ops-kernels' fused normalization (every RMSNorm is the
+  fixed pair tree, fused into the multi-query AttnRes read or into the
+  tensor-core message gate) and WS1's fused tensor-core LM-head logprob.
+* ``v2`` (default since the 8-GPU v2 gates passed): GEMM ``tc``
+  (ink56-moe-kernels' row-independent BF16 tensor-core
   ``fast_gemm_fp32``), attention ``triton`` (ink56-attention-kernel), MoE
   ``triton`` (ink56-moe-kernels + the INK-28 FP32 slot-order merge), WS1's
   packed short convolution, Triton embedding and fused softcap logprob.
@@ -29,9 +33,12 @@ ARITH_ENV = PREFIX + "ARITH"
 GEMM_BACKEND_ENV = PREFIX + "GEMM_BACKEND"
 ATTENTION_BACKEND_ENV = PREFIX + "ATTENTION_BACKEND"
 MOE_BACKEND_ENV = PREFIX + "MOE_BACKEND"
+DEFAULT_ARITH = "v2"  # the env contract's default (inkling2_strict_env.DEFAULT_ARITH)
 ARITH_BACKENDS: dict[str, dict[str, str]] = {
     "v1": {"gemm": "det", "attention": "reference", "moe": "reference"},
     "v2": {"gemm": "tc", "attention": "triton", "moe": "triton"},
+    # v3 = v2's backends + fused tree-RMSNorm AttnRes / message gate and the tc LM head.
+    "v3": {"gemm": "tc", "attention": "triton", "moe": "triton"},
 }
 _OVERRIDES = {"gemm": GEMM_BACKEND_ENV, "attention": ATTENTION_BACKEND_ENV, "moe": MOE_BACKEND_ENV}
 
@@ -56,7 +63,7 @@ def backend_names(env=None) -> dict:
     if contract is not None:
         return contract(env)
     env = os.environ if env is None else env
-    version = env.get(ARITH_ENV) or "v1"
+    version = env.get(ARITH_ENV) or DEFAULT_ARITH
     if version not in ARITH_BACKENDS:
         raise ValueError(f"{ARITH_ENV}={version!r}; expected one of {tuple(ARITH_BACKENDS)}")
     names = dict(ARITH_BACKENDS[version])
@@ -75,4 +82,5 @@ def arith_version() -> str:
 
 
 def is_v2() -> bool:
-    return arith_version() == "v2"
+    """True for the tensor-core contracts (v2 and v3)."""
+    return arith_version() in ("v2", "v3")
