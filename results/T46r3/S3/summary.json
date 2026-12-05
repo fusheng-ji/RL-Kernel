@@ -1,0 +1,507 @@
+{
+ "tp1-partial": {
+  "checks": {
+   "batch_repeat": {
+    "bitwise_equal_rows": 64,
+    "rows": 64
+   },
+   "batch_vs_single": {
+    "bitwise_equal_rows": 0,
+    "rows": 16,
+    "same_tokens": false
+   },
+   "capture_rows": 144,
+   "capture_vs_sglang": {
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.030133724212646484,
+    "rows": 144
+   },
+   "engine_started": true,
+   "forwards": {
+    "rank0": 48
+   },
+   "implementations": {
+    "rank0": {
+     "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+     "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+     "native: GemmaRMSNorm": 11,
+     "native: LogitsProcessor": 1,
+     "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+     "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+     "native: RMSNorm": 3,
+     "native: RadixAttention": 1,
+     "native: RadixLinearAttention": 3,
+     "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+     "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+     "native: SiluAndMul": 4,
+     "native: TopK": 4,
+     "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+     "native: fused_gate_sigmoid_mul_add": 4,
+     "native: fused_sigmoid_mul": 1
+    }
+   },
+   "pass": true,
+   "ranks_reported": true,
+   "readback_clean": {
+    "rank0": true
+   }
+  },
+  "engine_args": {
+   "attention_backend": "triton",
+   "context_length": 4096,
+   "disable_cuda_graph": true,
+   "log_level": "warning",
+   "max_running_requests": 16,
+   "mem_fraction_static": 0.6,
+   "random_seed": 0,
+   "skip_tokenizer_init": true,
+   "tp_size": 1
+  },
+  "fixture": {
+   "diagnostic_topology": true,
+   "fixture": "qwen3_6_35b_a3b_first4_layers",
+   "layer_types": [
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "full_attention"
+   ],
+   "layers": 4,
+   "manifest_id": "qwen3_6_35b_a3b_text_v1",
+   "model_id": "Qwen/Qwen3.6-35B-A3B",
+   "model_safetensors_sha256": "c407f1dfb3d605e5b313c8e066729045eda9ac91fa717c32c4482e06f2b686ab",
+   "revision": "345d467b117d1fd5eda9b879a5988de9ae5f47a7",
+   "source": "rfc642-task46-slice",
+   "tensor_names_sha256": "92509ac7e85dcbf7b7fb4a439205472e6f5ae276fdf7fbe02ec7a0bfe8f209cc",
+   "tensors": 405,
+   "weights_verified": true
+  },
+  "mode": "partial",
+  "ranks": {
+   "rank0": {
+    "capture": {
+     "contract": "sglang-target-logprob-capture-v1",
+     "forwards": 47,
+     "kernel": "triton_deterministic_linear_logp (triton-fused-linear-logp-contract-v1)",
+     "rows": 140,
+     "tp": 1,
+     "vs_sglang_sampler": {
+      "bitwise_equal": 0,
+      "max_abs_diff": 0.030133724212646484,
+      "rows_compared": 140
+     }
+    },
+    "engine_config": {
+     "attention_backend": "triton",
+     "attn_backend_class": "HybridLinearAttnBackend",
+     "bf16_gemm_backend": "auto",
+     "disable_overlap_schedule": false,
+     "enable_deterministic_inference": false,
+     "full_attn_backend_class": "TritonAttnBackend",
+     "gdn_decode_kernel_class": "TritonGDNKernel",
+     "gdn_extend_kernel_class": "FlashInferGDNKernel",
+     "linear_attn_backend": "triton",
+     "linear_attn_backend_class": "GDNAttnBackend",
+     "mamba_ssm_dtype": null,
+     "moe_runner_backend": "auto",
+     "rope_table": {
+      "contract": "qwen3_6-text-rope-table-v1",
+      "positions": 262144,
+      "rotary_dim": 64,
+      "theta": 10000000.0
+     },
+     "sampling_backend": null,
+     "tp_size": 1
+    },
+    "families": {
+     "attention_gate": "unbound",
+     "embedding": "unbound",
+     "experts": "unbound",
+     "full_attention": "unbound",
+     "gdn_conv": "unbound",
+     "gdn_gating": "unbound",
+     "gdn_output_norm": "unbound",
+     "gdn_recurrence": "unbound",
+     "gdn_state": "unbound",
+     "lm_head": "unbound",
+     "moe_combine": "unbound",
+     "projection": "unbound",
+     "qk_norm": "unbound",
+     "residual_norm": "unbound",
+     "rope": "bound",
+     "router": "unbound",
+     "shared_expert": "unbound",
+     "target_logprob": "bound"
+    },
+    "forwards": 48,
+    "overrides": [
+     "model.model.forward + ModelRunner.sample: target-logprob capture",
+     "model.forward: guarded (readback asserted after every forward)"
+    ],
+    "readback": [],
+    "refused": null,
+    "sglang": {
+     "digest": "8a300d058c58b82ce78bcc22d0e307a3b772057e2e3f050b0719b79eeab2aa59",
+     "dist_version": "0.5.24.dev105+g6840aa6",
+     "files": {
+      "srt/layers/attention/hybrid_linear_attn_backend.py": "e6f797a346bf7534026c963188e7383ec5eded10b94a75811ddb7867cc9980ef",
+      "srt/layers/attention/linear/gdn_backend.py": "04f4d78226b0c91e97fe5b1768ccba2719bcf1996faffb32e37ef580d66fab13",
+      "srt/layers/layernorm.py": "dca150fc6e2c469d036633d0abd1b39d95480b8ade6c2f2e5260c6240c49d68e",
+      "srt/layers/linear.py": "2c1031cfaafe329a71ac5faf6215a8eb21206b79f8a5e7d821f21bb810c13afc",
+      "srt/layers/logits_processor.py": "5154d547402a84649e625f3eae4e8e5671f4d3fdf0ef2d255b5a60611c1debb5",
+      "srt/layers/moe/topk.py": "6fe2628a407300021bad7afde5fd21d257eb480e730bcafff5ca9dcac386fb3b",
+      "srt/layers/quantization/unquant.py": "bb993843187c2c7ee12fc88fe74c20c2f0bbcbfd63686a6d40e2911927c696ae",
+      "srt/layers/radix_attention.py": "7d04b60884d94c03cd43aeb04af3e9a57b6a068faf7378311d4ecc960260ac69",
+      "srt/layers/radix_linear_attention.py": "a6c7bbd0ab31990ca282b44a3d9a01ae07148ecd2891dd376f9a132afb2be933",
+      "srt/layers/sampler.py": "b9b0c965731104a5a7a1565bc5927d1ddb6dea278f19e3beb981382c468d63e6",
+      "srt/managers/tp_worker.py": "1e4b9d76c83e640a5d9a774a13e7a546df4537f89511f2ab74410a0ec86c43dd",
+      "srt/model_executor/model_runner.py": "2ef478a3c5093c476e606c46d182184722350dd87e3e84284ef421eb4cf624f0",
+      "srt/models/qwen2_moe.py": "57cf97b5644a5d2db1620c95615ca3d46b5f75eab71ddb0bea3087ecf72470be",
+      "srt/models/qwen3_5.py": "4286f5c06863de826d67f9519611a4803f4ea621c2fc2d13bfdac0a5cc674b19",
+      "srt/models/qwen3_vl.py": "b104ff75c794011e45679493abbbf6b00b8cb3cf972184ff0f17daa582ad7e8d"
+     },
+     "tested": "sglang-miles 297e54fd (SGLang of the miles 65feb4a6 Qwen3.6 recipe)"
+    },
+    "shadow": {
+     "model.layers.3.forward_prepare_cuda_fused": {
+      "gate": {
+       "bitwise_equal": 48,
+       "calls": 48,
+       "max_abs_diff": 0.0
+      },
+      "k": {
+       "bitwise_equal": 46,
+       "calls": 48,
+       "max_abs_diff": 0.00390625
+      },
+      "q": {
+       "bitwise_equal": 39,
+       "calls": 48,
+       "max_abs_diff": 0.00390625
+      }
+     }
+    },
+    "sites": 61
+   }
+  },
+  "seconds": 132.8,
+  "tp": 1
+ },
+ "tp2-partial": {
+  "checks": {
+   "batch_repeat": {
+    "bitwise_equal_rows": 64,
+    "rows": 64
+   },
+   "batch_vs_single": {
+    "bitwise_equal_rows": 16,
+    "rows": 16,
+    "same_tokens": true
+   },
+   "capture_identical_across_ranks": true,
+   "capture_rows": 144,
+   "capture_vs_sglang": {
+    "bitwise_equal": 0,
+    "max_abs_diff": 0.02944469451904297,
+    "rows": 144
+   },
+   "engine_started": true,
+   "forwards": {
+    "rank0": 48,
+    "rank1": 48
+   },
+   "implementations": {
+    "rank0": {
+     "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+     "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+     "native: GemmaRMSNorm": 11,
+     "native: LogitsProcessor": 1,
+     "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+     "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+     "native: RMSNorm": 3,
+     "native: RadixAttention": 1,
+     "native: RadixLinearAttention": 3,
+     "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+     "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+     "native: SiluAndMul": 4,
+     "native: TopK": 4,
+     "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+     "native: fused_gate_sigmoid_mul_add": 4,
+     "native: fused_sigmoid_mul": 1
+    },
+    "rank1": {
+     "TritonQwen3_6PartialRoPEOp (#713) with qwen3_6-text-rope-table-v1": 1,
+     "native: FusedMoE.UnquantizedFusedMoEMethod.apply": 4,
+     "native: GemmaRMSNorm": 11,
+     "native: LogitsProcessor": 1,
+     "native: MergedColumnParallelLinear.UnquantizedLinearMethod.apply": 10,
+     "native: QKVParallelLinear.UnquantizedLinearMethod.apply": 1,
+     "native: RMSNorm": 3,
+     "native: RadixAttention": 1,
+     "native: RadixLinearAttention": 3,
+     "native: ReplicatedLinear.UnquantizedLinearMethod.apply": 4,
+     "native: RowParallelLinear.UnquantizedLinearMethod.apply": 8,
+     "native: SiluAndMul": 4,
+     "native: TopK": 4,
+     "native: VocabParallelEmbedding.UnquantizedEmbeddingMethod.apply": 1,
+     "native: fused_gate_sigmoid_mul_add": 4,
+     "native: fused_sigmoid_mul": 1
+    }
+   },
+   "pass": true,
+   "ranks_reported": true,
+   "readback_clean": {
+    "rank0": true,
+    "rank1": true
+   }
+  },
+  "engine_args": {
+   "attention_backend": "triton",
+   "context_length": 4096,
+   "disable_cuda_graph": true,
+   "enforce_disable_flashinfer_allreduce_fusion": true,
+   "log_level": "warning",
+   "max_running_requests": 16,
+   "mem_fraction_static": 0.6,
+   "random_seed": 0,
+   "skip_tokenizer_init": true,
+   "tp_size": 2
+  },
+  "fixture": {
+   "diagnostic_topology": true,
+   "fixture": "qwen3_6_35b_a3b_first4_layers",
+   "layer_types": [
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "full_attention"
+   ],
+   "layers": 4,
+   "manifest_id": "qwen3_6_35b_a3b_text_v1",
+   "model_id": "Qwen/Qwen3.6-35B-A3B",
+   "model_safetensors_sha256": "c407f1dfb3d605e5b313c8e066729045eda9ac91fa717c32c4482e06f2b686ab",
+   "revision": "345d467b117d1fd5eda9b879a5988de9ae5f47a7",
+   "source": "rfc642-task46-slice",
+   "tensor_names_sha256": "92509ac7e85dcbf7b7fb4a439205472e6f5ae276fdf7fbe02ec7a0bfe8f209cc",
+   "tensors": 405,
+   "weights_verified": false
+  },
+  "mode": "partial",
+  "ranks": {
+   "rank0": {
+    "capture": {
+     "contract": "sglang-target-logprob-capture-v1",
+     "forwards": 47,
+     "kernel": "triton_deterministic_linear_logp_tp (triton-fused-linear-logp-contract-v1)",
+     "rows": 140,
+     "tp": 2,
+     "vs_sglang_sampler": {
+      "bitwise_equal": 0,
+      "max_abs_diff": 0.02944469451904297,
+      "rows_compared": 140
+     }
+    },
+    "engine_config": {
+     "attention_backend": "triton",
+     "attn_backend_class": "HybridLinearAttnBackend",
+     "bf16_gemm_backend": "auto",
+     "disable_overlap_schedule": false,
+     "enable_deterministic_inference": false,
+     "full_attn_backend_class": "TritonAttnBackend",
+     "gdn_decode_kernel_class": "TritonGDNKernel",
+     "gdn_extend_kernel_class": "FlashInferGDNKernel",
+     "linear_attn_backend": "triton",
+     "linear_attn_backend_class": "GDNAttnBackend",
+     "mamba_ssm_dtype": null,
+     "moe_runner_backend": "auto",
+     "rope_table": {
+      "contract": "qwen3_6-text-rope-table-v1",
+      "positions": 262144,
+      "rotary_dim": 64,
+      "theta": 10000000.0
+     },
+     "sampling_backend": null,
+     "tp_size": 2
+    },
+    "families": {
+     "attention_gate": "unbound",
+     "embedding": "unbound",
+     "experts": "unbound",
+     "full_attention": "unbound",
+     "gdn_conv": "unbound",
+     "gdn_gating": "unbound",
+     "gdn_output_norm": "unbound",
+     "gdn_recurrence": "unbound",
+     "gdn_state": "unbound",
+     "lm_head": "unbound",
+     "moe_combine": "unbound",
+     "projection": "unbound",
+     "qk_norm": "unbound",
+     "residual_norm": "unbound",
+     "rope": "bound",
+     "router": "unbound",
+     "shared_expert": "unbound",
+     "target_logprob": "bound",
+     "tp_reduction": "unbound"
+    },
+    "forwards": 48,
+    "overrides": [
+     "model.model.forward + ModelRunner.sample: target-logprob capture",
+     "model.forward: guarded (readback asserted after every forward)"
+    ],
+    "readback": [],
+    "refused": null,
+    "sglang": {
+     "digest": "8a300d058c58b82ce78bcc22d0e307a3b772057e2e3f050b0719b79eeab2aa59",
+     "dist_version": "0.5.24.dev105+g6840aa6",
+     "files": {
+      "srt/layers/attention/hybrid_linear_attn_backend.py": "e6f797a346bf7534026c963188e7383ec5eded10b94a75811ddb7867cc9980ef",
+      "srt/layers/attention/linear/gdn_backend.py": "04f4d78226b0c91e97fe5b1768ccba2719bcf1996faffb32e37ef580d66fab13",
+      "srt/layers/layernorm.py": "dca150fc6e2c469d036633d0abd1b39d95480b8ade6c2f2e5260c6240c49d68e",
+      "srt/layers/linear.py": "2c1031cfaafe329a71ac5faf6215a8eb21206b79f8a5e7d821f21bb810c13afc",
+      "srt/layers/logits_processor.py": "5154d547402a84649e625f3eae4e8e5671f4d3fdf0ef2d255b5a60611c1debb5",
+      "srt/layers/moe/topk.py": "6fe2628a407300021bad7afde5fd21d257eb480e730bcafff5ca9dcac386fb3b",
+      "srt/layers/quantization/unquant.py": "bb993843187c2c7ee12fc88fe74c20c2f0bbcbfd63686a6d40e2911927c696ae",
+      "srt/layers/radix_attention.py": "7d04b60884d94c03cd43aeb04af3e9a57b6a068faf7378311d4ecc960260ac69",
+      "srt/layers/radix_linear_attention.py": "a6c7bbd0ab31990ca282b44a3d9a01ae07148ecd2891dd376f9a132afb2be933",
+      "srt/layers/sampler.py": "b9b0c965731104a5a7a1565bc5927d1ddb6dea278f19e3beb981382c468d63e6",
+      "srt/managers/tp_worker.py": "1e4b9d76c83e640a5d9a774a13e7a546df4537f89511f2ab74410a0ec86c43dd",
+      "srt/model_executor/model_runner.py": "2ef478a3c5093c476e606c46d182184722350dd87e3e84284ef421eb4cf624f0",
+      "srt/models/qwen2_moe.py": "57cf97b5644a5d2db1620c95615ca3d46b5f75eab71ddb0bea3087ecf72470be",
+      "srt/models/qwen3_5.py": "4286f5c06863de826d67f9519611a4803f4ea621c2fc2d13bfdac0a5cc674b19",
+      "srt/models/qwen3_vl.py": "b104ff75c794011e45679493abbbf6b00b8cb3cf972184ff0f17daa582ad7e8d"
+     },
+     "tested": "sglang-miles 297e54fd (SGLang of the miles 65feb4a6 Qwen3.6 recipe)"
+    },
+    "shadow": {
+     "model.layers.3.forward_prepare_cuda_fused": {
+      "gate": {
+       "bitwise_equal": 48,
+       "calls": 48,
+       "max_abs_diff": 0.0
+      },
+      "k": {
+       "bitwise_equal": 48,
+       "calls": 48,
+       "max_abs_diff": 0.0
+      },
+      "q": {
+       "bitwise_equal": 46,
+       "calls": 48,
+       "max_abs_diff": 0.00390625
+      }
+     }
+    },
+    "sites": 61
+   },
+   "rank1": {
+    "capture": {
+     "contract": "sglang-target-logprob-capture-v1",
+     "forwards": 47,
+     "kernel": "triton_deterministic_linear_logp_tp (triton-fused-linear-logp-contract-v1)",
+     "rows": 140,
+     "tp": 2,
+     "vs_sglang_sampler": {
+      "bitwise_equal": 0,
+      "max_abs_diff": 0.02944469451904297,
+      "rows_compared": 140
+     }
+    },
+    "engine_config": {
+     "attention_backend": "triton",
+     "attn_backend_class": "HybridLinearAttnBackend",
+     "bf16_gemm_backend": "auto",
+     "disable_overlap_schedule": false,
+     "enable_deterministic_inference": false,
+     "full_attn_backend_class": "TritonAttnBackend",
+     "gdn_decode_kernel_class": "TritonGDNKernel",
+     "gdn_extend_kernel_class": "FlashInferGDNKernel",
+     "linear_attn_backend": "triton",
+     "linear_attn_backend_class": "GDNAttnBackend",
+     "mamba_ssm_dtype": null,
+     "moe_runner_backend": "auto",
+     "rope_table": {
+      "contract": "qwen3_6-text-rope-table-v1",
+      "positions": 262144,
+      "rotary_dim": 64,
+      "theta": 10000000.0
+     },
+     "sampling_backend": null,
+     "tp_size": 2
+    },
+    "families": {
+     "attention_gate": "unbound",
+     "embedding": "unbound",
+     "experts": "unbound",
+     "full_attention": "unbound",
+     "gdn_conv": "unbound",
+     "gdn_gating": "unbound",
+     "gdn_output_norm": "unbound",
+     "gdn_recurrence": "unbound",
+     "gdn_state": "unbound",
+     "lm_head": "unbound",
+     "moe_combine": "unbound",
+     "projection": "unbound",
+     "qk_norm": "unbound",
+     "residual_norm": "unbound",
+     "rope": "bound",
+     "router": "unbound",
+     "shared_expert": "unbound",
+     "target_logprob": "bound",
+     "tp_reduction": "unbound"
+    },
+    "forwards": 48,
+    "overrides": [
+     "model.model.forward + ModelRunner.sample: target-logprob capture",
+     "model.forward: guarded (readback asserted after every forward)"
+    ],
+    "readback": [],
+    "refused": null,
+    "sglang": {
+     "digest": "8a300d058c58b82ce78bcc22d0e307a3b772057e2e3f050b0719b79eeab2aa59",
+     "dist_version": "0.5.24.dev105+g6840aa6",
+     "files": {
+      "srt/layers/attention/hybrid_linear_attn_backend.py": "e6f797a346bf7534026c963188e7383ec5eded10b94a75811ddb7867cc9980ef",
+      "srt/layers/attention/linear/gdn_backend.py": "04f4d78226b0c91e97fe5b1768ccba2719bcf1996faffb32e37ef580d66fab13",
+      "srt/layers/layernorm.py": "dca150fc6e2c469d036633d0abd1b39d95480b8ade6c2f2e5260c6240c49d68e",
+      "srt/layers/linear.py": "2c1031cfaafe329a71ac5faf6215a8eb21206b79f8a5e7d821f21bb810c13afc",
+      "srt/layers/logits_processor.py": "5154d547402a84649e625f3eae4e8e5671f4d3fdf0ef2d255b5a60611c1debb5",
+      "srt/layers/moe/topk.py": "6fe2628a407300021bad7afde5fd21d257eb480e730bcafff5ca9dcac386fb3b",
+      "srt/layers/quantization/unquant.py": "bb993843187c2c7ee12fc88fe74c20c2f0bbcbfd63686a6d40e2911927c696ae",
+      "srt/layers/radix_attention.py": "7d04b60884d94c03cd43aeb04af3e9a57b6a068faf7378311d4ecc960260ac69",
+      "srt/layers/radix_linear_attention.py": "a6c7bbd0ab31990ca282b44a3d9a01ae07148ecd2891dd376f9a132afb2be933",
+      "srt/layers/sampler.py": "b9b0c965731104a5a7a1565bc5927d1ddb6dea278f19e3beb981382c468d63e6",
+      "srt/managers/tp_worker.py": "1e4b9d76c83e640a5d9a774a13e7a546df4537f89511f2ab74410a0ec86c43dd",
+      "srt/model_executor/model_runner.py": "2ef478a3c5093c476e606c46d182184722350dd87e3e84284ef421eb4cf624f0",
+      "srt/models/qwen2_moe.py": "57cf97b5644a5d2db1620c95615ca3d46b5f75eab71ddb0bea3087ecf72470be",
+      "srt/models/qwen3_5.py": "4286f5c06863de826d67f9519611a4803f4ea621c2fc2d13bfdac0a5cc674b19",
+      "srt/models/qwen3_vl.py": "b104ff75c794011e45679493abbbf6b00b8cb3cf972184ff0f17daa582ad7e8d"
+     },
+     "tested": "sglang-miles 297e54fd (SGLang of the miles 65feb4a6 Qwen3.6 recipe)"
+    },
+    "shadow": {
+     "model.layers.3.forward_prepare_cuda_fused": {
+      "gate": {
+       "bitwise_equal": 48,
+       "calls": 48,
+       "max_abs_diff": 0.0
+      },
+      "k": {
+       "bitwise_equal": 48,
+       "calls": 48,
+       "max_abs_diff": 0.0
+      },
+      "q": {
+       "bitwise_equal": 46,
+       "calls": 48,
+       "max_abs_diff": 0.0078125
+      }
+     }
+    },
+    "sites": 61
+   }
+  },
+  "seconds": 117.4,
+  "tp": 2
+ }
+}
