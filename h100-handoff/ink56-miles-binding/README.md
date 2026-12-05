@@ -214,19 +214,25 @@ H100 differences, and why the comparison is still valid:
 The first H100 M2 (`m2_ep8-r1`, v2, previous revision) passed every trainer gate (`pass_bitwise_equal_native`,
 `bound16_ok`, `bound_real_ok`, `bound16_finite`) and failed only `parity_bitwise` (31,133 / 46,592 tokens). Its
 parity report shows why: `attention_backend: reference`, `moe_backend: reference`. That revision's
-`miles_strict_parity` pinned the reference backends whatever `ARITH` said, so it compared the v2 trainer with a
-different contract (the same tool error gave 31,245 / 46,592 on 8 x B200 before the fix, 0 / 46,592 after it). This
-revision's parity follows `ARITH`. M2p reruns only that row on the run's kept `bound16` dump:
+`miles_strict_parity` pinned the reference backends by default whatever `ARITH` said, so it compared the v2 trainer
+with a different contract and recorded the pins as fallbacks (`fallback_free: False`). M2p reruns only that row on
+the run's kept `bound16` dump.
+
+The recompute must use the code that trained: `RLK` for M2p is the **previous revision's checkout** that ran
+`m2_ep8-r1` (`bc351bbec`, rl_engine tree `651bc1ff5e0ad2411e1aa7b96f451df24a807311`), not this revision (its v2
+arithmetic is newer, so its `forward_full` differs from that trainer by design). M2p names the backends the
+contract selects (`triton` for v2), which that parity accepts without an override. `THIS` is this revision's folder.
 
 ```bash
-$SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK>,TAG=v2fix,SRC=<WORK>/ink56/runs/m2_ep8-r1 --time=00:30:00 <THIS_DIR>/scripts/run_1gpu.sbatch <THIS_DIR>/scripts/m2p_parity.sh
+$SB --export=ALL,WORK=<WORK>,THIS=<THIS_DIR>,RLK=<RLK of bc351bbec>,TAG=v2fix,SRC=<WORK>/ink56/runs/m2_ep8-r1,EXPECT_RLK_TREE=651bc1ff5e0ad2411e1aa7b96f451df24a807311 --time=00:30:00 <THIS_DIR>/scripts/run_1gpu.sbatch <THIS_DIR>/scripts/m2p_parity.sh
 ```
 
-(or inside a step: `SRC=... WORK=... THIS=... RLK=... TAG=v2fix bash <THIS_DIR>/scripts/in_step.sh <gpu> <THIS_DIR>/scripts/m2p_parity.sh`).
-`SRC` must still hold `bound16/dump/rollout_data/` and `bound16/dump/policy_loss_debug/` (the files the return keeps);
-`source.txt` records their sha256. Pass (`<WORK>/ink56/runs/m2p_parity-<TAG>/parity_gate.txt`): `parity_bitwise True`,
-`contract_ok True` (contract `arith` v2, no override, no pinned backend), `evidence_ok True`, `m2p_ok True`. Return it
-as `results/miles-binding/M2p/`; `m2_ep8-r1` stays in `not-green-attempts/` unchanged.
+(or inside a step: the same variables, then `bash <THIS_DIR>/scripts/in_step.sh <gpu> <THIS_DIR>/scripts/m2p_parity.sh`).
+`SRC` must still hold `bound16/dump/rollout_data/` and `bound16/dump/policy_loss_debug/`; `source.txt` records their
+sha256 and the checkout. Pass (`<WORK>/ink56/runs/m2p_parity-<TAG>/parity_gate.txt`): `parity_bitwise True`,
+`contract_ok True` (backends `triton` / `triton`), `evidence_ok True` (48 visits, `fallback_free`), `code_ok True`
+(clean checkout with the expected tree), `m2p_ok True`. Return it as `results/miles-binding/M2p/`; `m2_ep8-r1` stays
+in `not-green-attempts/` unchanged.
 
 ## E. Strict end-to-end (reserved: enable only after the 8 x B200 end-to-end pair passes)
 
