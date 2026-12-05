@@ -3,9 +3,13 @@
 
 For each candidate, LAUNCH_CONFIGS[<this arch>] (and BLOCK_M for the forward candidate
 "bm128") is set in-process, the kernels recompile, and the minimum kernel time per call is
-measured with torch.profiler.  Every candidate's output is checked against the default
-config with an fp32 tolerance (different configs may change bits; within one config all
-call modes stay bitwise equal, which AK1 checks for the default).  Writes one JSON file.
+measured with torch.profiler.  Every candidate's result is compared with the default
+config's: the forward output (max abs, bitwise) and, for dq / dk/dv candidates, the four
+input gradients (max relative L2, bitwise).  Different configs may change bits; within one
+config all call modes stay bitwise equal, which AK1 checks for the default.  The SM90
+backward configs used up to handoff 659b4842f, dq (8, 3) and dk/dv (4, 1), are among the
+candidates, so their rows show whether the new default changed the gradient bits.
+Writes one JSON file.
 """
 
 import json
@@ -20,6 +24,7 @@ HQ, HKV, D, E = 24, 8, 128, 1024
 FWD = [(4, 2), (8, 2), (4, 3), (8, 1), "bm128"]
 DQ = [(8, 3), (8, 2), (4, 2), (4, 1)]
 DKV = [(4, 1), (8, 1), (4, 2), (8, 2)]
+PREVIOUS_SM90 = {"dq": (8, 3), "dkv": (4, 1)}
 
 
 def inputs(lengths, seed=0):
@@ -51,7 +56,13 @@ def main(out_path):
     K.LAUNCH_CONFIGS[arch] = dict(default)
     cases = {"6144": [6144], "13k": [6144, 4096, 2048, 1024]}
     data = {c: inputs(l) for c, l in cases.items()}
-    results = {"gpu": torch.cuda.get_device_name(), "arch": arch, "default": default, "rows": []}
+    results = {
+        "gpu": torch.cuda.get_device_name(),
+        "arch": arch,
+        "default": default,
+        "previous_sm90_backward": PREVIOUS_SM90,
+        "rows": [],
+    }
 
     def run_fwd(case, window):
         q, k, v, rel, cu = data[case]
@@ -73,10 +84,20 @@ def main(out_path):
 
         return leaves, fn
 
+    def grads(case, window):
+        leaves, fn = run_bwd(case, window)
+        fn()
+        return [t.grad.detach().clone() for t in leaves], fn
+
+    def rel_l2(a, b):
+        return ((a.float() - b.float()).norm() / b.float().norm().clamp_min(1e-30)).item()
+
     reference = {}
+    grad_reference = {}
     for case in cases:
         for window in (1023, None):
             reference[(case, window)] = run_fwd(case, window)()[0].clone()
+            grad_reference[(case, window)] = grads(case, window)[0]
     for kernel, cands in (("fwd", FWD), ("dq", DQ), ("dkv", DKV)):
         for cand in cands:
             K.LAUNCH_CONFIGS[arch] = dict(default)
@@ -103,7 +124,14 @@ def main(out_path):
                             row["bitwise_vs_default"] = bool(torch.equal(out, ref))
                             row["ms"] = kernel_min(fn, "fwd_kernel")
                         else:
-                            _, fn = run_bwd(case, window)
+                            got, fn = grads(case, window)
+                            ref_g = grad_reference[(case, window)]
+                            row["grad_rel_l2_vs_default"] = max(
+                                rel_l2(a, b) for a, b in zip(got, ref_g)
+                            )
+                            row["grad_bitwise_vs_default"] = all(
+                                torch.equal(a, b) for a, b in zip(got, ref_g)
+                            )
                             row["ms"] = kernel_min(fn, f"bwd_{kernel}_kernel")
                     except Exception as exc:  # noqa: BLE001 - a failing candidate is a result
                         row["error"] = repr(exc)[:300]

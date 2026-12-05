@@ -4,6 +4,27 @@ Part of the INK-56 strict worker (RFC #736, Inkling-2-Mini train/rollout logprob
 This part covers only the new Triton attention kernel. It needs **one H100**, no second node and no
 miles or SGLang launch.
 
+## Round 2 (2026-12-05): SM90 backward launch config
+
+Round 1 (handoff `659b4842f`) passed all five stages on H100 (results branch
+`handoff/h100-ink56-strict-results-20261204`, `results/AK0` ... `AK4`, `AK-SUMMARY.md`). Its AK4
+sweep found faster SM90 backward configs: dq (4 warps, 2 stages) instead of (8, 3), 29 % less
+time over the four sweep cases, and dk/dv (4, 2) instead of (4, 1), 14 % less. This head sets
+`LAUNCH_CONFIGS[9]` to forward (4, 2), dq (4, 2), dk/dv (4, 2) (code commit `0bbfbf9e8`). Only
+SM90 changes: the SM100 entry, the kernel source and the forward are unchanged, so every B200
+result stays as it was. The SM90 forward is unchanged too (same config).
+
+Rerun **all five stages** on one H100, as in round 1 (same image, same scripts, `TAG=r2`), and
+collect each stage as `<stage>-r2` (`collect.sh <RESULTS> AK1-r2 ...`, giving `results/AK1-r2/`)
+so round 1 stays. What round 2 answers:
+- AK1, AK3: the new backward config keeps every invariance and determinism check (48 tests,
+  byte-identical digests);
+- AK2: backward timings next to round 1's;
+- AK4: the sweep now also compares the gradients of each dq / dk/dv candidate with the default's
+  (`grad_bitwise_vs_default`, `grad_rel_l2_vs_default`). The rows for dq (8, 3) and dk/dv (4, 1)
+  are the round 1 configs: they say whether the new default changed the SM90 gradient bits
+  (reported, not gated; a change only means H100 gradient references from round 1 are replaced).
+
 ## Why
 
 The strict worker runs one attention kernel on both sides: training (packed documents) and
@@ -23,7 +44,7 @@ same claims on SM90, where Triton compiles a different MMA path (wgmma instead o
 5. **Fused sink / gate epilogue** (bf16 output for the O projection) is bitwise the strict
    formula, and the CUDA-graph capture of decode, prefill and training works (AK1 tests).
 6. Single-layer timing on H100 (reported, no gate), and which launch config is fastest on SM90
-   (AK4, reported, no gate).
+   (AK4, reported, no gate; round 2 also reports whether the backward configs change gradient bits).
 
 Code: this branch, implementation commits (files and git blob hashes in
 `reference/code-blobs.txt`; AK0 checks them):
@@ -37,7 +58,9 @@ Code: this branch, implementation commits (files and git blob hashes in
   starts from the SM100 values; AK4 measures the candidates);
 - `ffc840b29` (code branch; the same files are committed here as `5ca8091b1`) optional fused
   relative projection: with `rel_r` / `rel_proj` the bias is computed in the kernel, bitwise
-  equal to `project_relative_logits` (opt-in; it saves memory, not time).
+  equal to `project_relative_logits` (opt-in; it saves memory, not time);
+- `ebbf10913` (code branch; here `0bbfbf9e8`) SM90 backward launch config from the
+  round 1 H100 sweep (round 2 above).
 
 Contiguous and paged K/V are two compilations of the same kernel source (the AK1 tests check
 them bitwise); TMA is used only for contiguous K/V on compute capability >= 9, so the H100 run
@@ -193,11 +216,16 @@ $SB $X --time=00:45:00 <THIS_DIR>/scripts/run_1gpu.sbatch <THIS_DIR>/scripts/ak4
 `config_sweep.py` sets `LAUNCH_CONFIGS[9]` in-process to each candidate (forward (4,2) (8,2)
 (4,3) (8,1) and BLOCK_M 128 with 8 warps; dq (8,3) (8,2) (4,2) (4,1); dk/dv (4,1) (8,1) (4,2)
 (8,2), as (num_warps, num_stages)) and records the minimum kernel time per call for local / full
-layers at 6144 and 13k packed tokens (`config_sweep.json`). Gates: at least one candidate ran,
-and every forward candidate is within 2e-2 of the default (configs may change bits; within one
-config all modes are bitwise equal). A candidate that fails to compile is recorded with its
-error, not a failure. The SM90 entry of `LAUNCH_CONFIGS` is then set from this table (B200:
-`reference/b200-current-miles-image/b200-AK4-config-sweep.json`; the defaults won there).
+layers at 6144 and 13k packed tokens (`config_sweep.json`). Each forward candidate's output and
+each dq / dk/dv candidate's four input gradients (d_q, d_k, d_v, d_rel) are compared with the
+default config's: `max_abs_vs_default` / `bitwise_vs_default` (forward) and
+`grad_rel_l2_vs_default` / `grad_bitwise_vs_default` (backward). Gates: at least one candidate
+ran, every forward candidate is within 2e-2 (max abs) of the default and every backward
+candidate within 1e-2 (relative L2 of each gradient); bits are reported, not gated (configs may
+change bits; within one config all modes are bitwise equal). A candidate that fails to compile
+is recorded with its error, not a failure. B200 sweep:
+`reference/b200-current-miles-image/b200-AK4-config-sweep.json` (the SM100 defaults won there);
+H100 round 1 chose the SM90 entry now in `LAUNCH_CONFIGS`.
 
 ## Failures
 
@@ -230,7 +258,8 @@ copy), `56ed971b7` (`reference/b200-6551eb3f2-miles-image/`), `cc29fe593` (17 te
 `host.txt`). `collect.sh` on those runs: scan clean; on an AK1 run without `host.txt` it stops
 with rc 1 on the GPU node's name in `junit.xml`, as intended.
 
-**Nothing has run on SM90 yet.**
+H100 round 1 (`659b4842f`): all five stages `PASS` (48 passed; decode, chunk and training bitwise;
+digests byte-identical; semantics vs flex / FA4 as on B200; timings about 2x B200's).
 
 ## What to send back
 
@@ -250,7 +279,8 @@ WORK=<WORK> THIS=<THIS_DIR> REPO=<REPO> <THIS_DIR>/scripts/collect.sh <RESULTS> 
 replaces `<WORK>`, `<REPO>`, `<THIS_DIR>`, the host name (`node-a`) and the user name, then scans
 for paths, e-mail, IP addresses, PCI bus ids, UID/GID and job ids and exits 1 if any is left.
 Remove such hits by hand (hosts become `node-a` / `node-b`) and rerun the scan before committing.
-All collected files are text; nothing binary is sent. Also add `SUMMARY.md`: each stage's verdict,
+All collected files are text; nothing binary is sent. Also add `AK-SUMMARY.md` (round 2:
+a section added to it): each stage's verdict,
 the AK2 timing table next to B200's, the AK4 table (fastest config per kernel and layer type),
 the GPU (80 or 94 GB) and driver, and every deviation
 (resource lines, reruns and why). `git add -f` the `*.log` files. Commit with `git commit -s`, no AI

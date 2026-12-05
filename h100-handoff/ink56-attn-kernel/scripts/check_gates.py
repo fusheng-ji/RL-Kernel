@@ -147,6 +147,15 @@ def ak4(run, rows):
     gate(rows, "candidates_measured", len(measured), len(measured) > 0, "> 0 (performance only)")
     worst = max((r.get("max_abs_vs_default", 0.0) for r in measured), default=0.0)
     gate(rows, "fwd_candidates_close_to_default", worst, worst <= 2e-2, "max abs <= 2e-2")
+    bwd = [r for r in measured if r["kernel"] in ("dq", "dkv")]
+    worst = max((r.get("grad_rel_l2_vs_default", 0.0) for r in bwd), default=0.0)
+    gate(
+        rows,
+        "bwd_candidates_close_to_default",
+        worst,
+        worst <= 1e-2,
+        "max grad rel_l2 <= 1e-2 (bits reported, not gated)",
+    )
 
 
 def main(stage, run):
