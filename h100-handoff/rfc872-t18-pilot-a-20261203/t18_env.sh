@@ -19,6 +19,11 @@ T18_KERNEL_PATHS=(csrc setup.py build_tools rl_engine/backends rl_engine/integra
 # The RL-Kernel revision keys that differ between the t17 and t18 trees by construction (the t18 tree
 # only adds files; t18_build.sh proves it and copies t17's built _C, so the _C hash is not among them).
 T18_ALLOWED_REVISION_KEYS=(rl_kernel.git rl_kernel.tree_id)
+# PB's time limit uses this B1/B0 step-time ratio instead of the protocol's prototype estimate (1.27):
+# attempt 1 (2026-12-04) measured 1.40 over updates 1-27 (windows 1.33-1.49), which at 1.27 left B1
+# ~4 % under its limit. The ratio sets only the limit and the fit check, never the run or the report.
+T18_PB_LIMIT_RATIO=${T18_PB_LIMIT_RATIO:-1.6}
+export T18_PB_LIMIT_RATIO
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$T18_OUT/t18.log" >&2; }
 

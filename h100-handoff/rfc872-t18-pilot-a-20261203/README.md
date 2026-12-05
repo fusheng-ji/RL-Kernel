@@ -91,11 +91,11 @@ One 2 x 4 H100 allocation, `--exclusive`, held by this account only (as for task
 |---|---:|---|
 | build + prepare | 5–10 min | no compilation (`_C` copied) |
 | S1 | 30–45 min | strict start-up ~8 min (round 1: 456 s incl. CUDA graph capture), 3 short updates + 3 saves, eval of 3 small checkpoints |
-| PB | **8–15 h** | B0's PA (task 17: 6–12 h) x 1.27, the protocol's `prototype_cost.strict_vs_fused_native.async_step_time`; the queue computes it from B0's own `run_record.json` (+15 %) |
+| PB | **~7 h, limit ~9 h** | B0's PA took 297 min; attempt 1 measured B1/B0 = 1.40 per update (updates 1–27), so ~420 min expected. The limit is B0's own `run_record.json` x `T18_PB_LIMIT_RATIO` (1.6, not the protocol's 1.27) +15 % = 545 min |
 | EB | 1–2 h | 30 models x (2000 MATH500 + 960 AIME + 1319 GSM8K generations) over 8 GPUs |
 | R | < 5 min | |
 
-**Ask for 24 h** (about 10–18 h of use). The queue checks the remaining time before every stage. After
+**Ask for 24 h** (about 9–12 h of use; start the queue only with ≥ 700 min left). The queue checks the remaining time before every stage. After
 `T18_PROJECT_AT` (20) updates, `t18_run.sh` projects the whole run from B1's own steps and stops it if
 the projection exceeds its limit, instead of letting it time out near the end. If PB does not fit
 (B0's PA took near the protocol's 16 h cap, so B1 needs ~20 h), the queue stops before PB (exit 3):

@@ -74,9 +74,9 @@ for stage in $STAGES; do
         ref=-
       fi
       b0rec=$PA/run_record.json; [ -f "$b0rec" ] || b0rec=$T18_B0_RUNS/C0-calibration-B0-s1/run_record.json
-      need=$(python3 "$D/t18_project.py" from-b0 "$b0rec" "$PA_STEPS" "$RATIO") || { log "STOP: no B0 record to project from (task 17 PA or C0)"; exit 1; }
+      need=$(python3 "$D/t18_project.py" from-b0 "$b0rec" "$PA_STEPS" "$T18_PB_LIMIT_RATIO") || { log "STOP: no B0 record to project from (task 17 PA or C0)"; exit 1; }
       left=$(remaining_min "$J")
-      log "pilot_a B1: projected $need min (B0 x $RATIO), plus ~90 min evaluation; $left min left"
+      log "pilot_a B1: limit $need min (B0 x $T18_PB_LIMIT_RATIO; protocol estimate x $RATIO), plus ~90 min evaluation; $left min left"
       [ "$left" -ge $(( need + 105 )) ] || { log "STOP: pilot_a B1 does not fit; report the projection to the owner"; exit 3; }
       train "$PB" "$need" "$ref" --phase pilot_a --seed 1 "${PROTO[@]}"
       ;;
