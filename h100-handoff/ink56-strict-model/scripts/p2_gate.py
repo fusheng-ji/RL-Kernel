@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """H100 P2 gates on report.json (same gates as the B200 run). Prints PASS/FAIL per gate.
 
-Usage: p2_gate.py <report.json> <arith v1|v2>
+Usage: p2_gate.py <report.json> <arith v1|v2|v3>
 """
 import json
 import sys

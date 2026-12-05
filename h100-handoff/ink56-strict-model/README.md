@@ -1,4 +1,4 @@
-# H100 handoff: INK-56 strict Inkling-2-Mini text model, arithmetic v1 and v2, 1 H100
+# H100 handoff: INK-56 strict Inkling-2-Mini text model, arithmetic v1, v2 and v3, 1 H100
 
 ## Why
 
@@ -11,15 +11,17 @@ token row a result that depends only on that row (and its own document prefix). 
 
 `RL_KERNEL_INKLING2_ARITH` selects the arithmetic contract for the trainer and the engine together:
 
-| | v1 (default) | v2 |
-|---|---|---|
-| dense GEMM, router, experts, LM head | `det`: FP32-FFMA `det_gemm` tile | `tc`: row-independent BF16 tensor-core GEMM, FP32 accumulation |
-| attention | `reference`: PyTorch, 64-token tiles aligned to document position | `triton`: batch-invariant Triton relative attention (varlen / paged) |
-| MoE | `reference` + FP32 fold in expert order | `triton` grouped experts + INK-28 FP32 slot-order merge |
-| short conv, embedding, logprob | eager | WS1 packed conv, Triton embedding, fused softcap logprob |
+| | v1 | v2 (default) | v3 |
+|---|---|---|---|
+| dense GEMM, router, experts | `det`: FP32-FFMA `det_gemm` tile | `tc`: row-independent BF16 tensor-core GEMM, FP32 accumulation | as v2 |
+| attention | `reference`: PyTorch, 64-token tiles aligned to document position | `triton`: batch-invariant Triton relative attention (varlen / paged) | as v2 |
+| MoE | `reference` + FP32 fold in expert order | `triton` grouped experts + INK-28 FP32 slot-order merge | as v2 |
+| short conv, embedding | eager | WS1 packed conv, Triton embedding | as v2 |
+| RMSNorm, AttnRes read, message gate | eager | eager norms; multi-query AttnRes read | every RMSNorm a fixed pair tree, fused into the AttnRes read or into the tensor-core message gate |
+| LM head + logprob | eager FP32 | `tc` logits + fused softcap logprob | WS1 fused tensor-core LM head, softcap and logprob |
 
-v1 and v2 give different bits. Each must be batch invariant on its own, and each must stay close to the native Miles
-trainer. This round checks both on Hopper (SM90):
+The three give different bits. Each must be batch invariant on its own, and each must stay close to the native
+Miles trainer. This round checks all three on Hopper (SM90):
 
 - the Triton kernels compile and run there;
 - every bitwise property holds **on the H100 itself**: all bitwise checks compare H100 with H100;
@@ -32,13 +34,26 @@ squashfs from the miles handoff's H0: torch `2.14.1+cu130`, Triton `3.8.0`), bec
 rollout run there. The Triton version changes compiled arithmetic: the same tree gives other bits under Triton
 3.7.1, though both pass every gate. So the gates and the B200 references are from the image.
 
+**ptxas: Triton's bundled one.** The ptxas build can change bits too. On B200, CUDA 13.0's `ptxas` contracted
+packed `mul.rn.f32x2` + `add.rn.f32x2` pairs into FFMA2 in the v3 message gate (and in three backward kernels),
+where Triton's bundled `ptxas-blackwell` does not. SGLang, which imports `flashinfer.triton` and so sets
+`TRITON_PTXAS_BLACKWELL_PATH`, diverged from the trainer from the first message-gated visit. The tree includes the
+ops-kernels fix (`f98adf1e8`): every such product and sum is a scalar inline-PTX `mul.rn` / `add.rn`, which no
+ptxas contracts, and the bundled bits did not change. To keep the H100 round on the references' toolchain anyway,
+`run_stage.sh` unsets `TRITON_PTXAS_PATH` and `TRITON_PTXAS_BLACKWELL_PATH`, so every stage uses the ptxas bundled
+with the image's Triton. The model records the build in every kernel id (`...;triton=3.8.0;ptxas=<build>;...`);
+on H100 it is the bundled `ptxas` for SM90.
+
 Tree: the parent of this README's commit. It holds the strict model with the arithmetic switch, plus the kernels it
 binds, merged or cherry-picked from the owners' commits:
 
 - ops-kernels `3e65c4ccc`, its mypy fix `8810cf213` and the Triton-version-independent hardening `35030657d`;
 - WS1 `23d87e89a`;
 - attention `466948762`;
-- MoE / dense GEMM `fdaac3df7`, with the BF16-epilogue wiring `9d1270ba4`.
+- MoE / dense GEMM `fdaac3df7`, with the BF16-epilogue wiring `9d1270ba4`;
+- for v3: ops-kernels `e205a0666` (multi-query AttnRes, fused tree RMSNorm, message gate + norm) and WS1
+  `33554215f` / `28741eca8` (fused tensor-core LM head, its backward and entropy output);
+- ops-kernels `f98adf1e8`: the strict ops give the same bits under the bundled and CUDA 13.0 ptxas.
 
 Pure Triton + PyTorch: **no `setup.py` build**, `rl_engine._C` is not used. The tree also has the graph-capturable
 decode (`forward_cached(..., decode=True)`), which P1 tests with a CUDA-graph capture and replay.
@@ -48,15 +63,17 @@ Measured on one idle B200 by the dry run through `scripts/in_image.sh` in the Mi
 | Stage | What | Hardware | Time (B200) | Time limit to ask |
 |---|---|---|---|---|
 | **P0** | environment, checkpoint identity, import | 1 H100 | 1 min | 20 min |
-| **P1** | small-config tests, bitwise, under v1 then v2; v2 backward determinism (information) | 1 H100 | 5 min | 45 min |
+| **P1** | small-config tests, bitwise, under v1, v2 and v3; v2/v3 backward determinism (information) | 1 H100 | 10 min | 60 min |
 | **P2 v1** | real weights, v1: semantics vs native, 7 bitwise checks, timing, provenance | 1 H100 | 7 min | 60 min |
 | **P2 v2** | the same under v2 | 1 H100 | 3 min | 45 min |
+| **P2 v3** | the same under v3 | 1 H100 | 3 min | 45 min |
 | **P3** | H100 vs B200 bits, per arith (information only) | CPU | 1 min | 5 min |
 
 Everything fits in one single-GPU slot of about 3 hours, or in separate slots. No 1×4 or 2×4 is needed. The training
 binding (Miles FSDP2+EP8) and the rollout binding (SGLang) are other sessions' handoffs.
 
-Memory: the B200 peak is 51.1 GiB allocated under v1 and 50.1 GiB under v2; the weights are 48 GiB of that. One 80
+Memory: the B200 peak is 51.1 GiB allocated under v1, 50.1 GiB under v2 and 49.8 GiB under v3; the weights are
+48 GiB of that. One 80
 GB H100 holds it, but **nothing else may run on that GPU**. If P2 runs out of memory, that is a result: report it and
 do not change any size.
 
@@ -68,8 +85,9 @@ do not change any size.
 - One process on the GPU at a time. Every stage writes to its own `<WORK>/runs/<stage>[-<arith>]-<TAG>/` and
   refuses to overwrite.
 - `run_stage.sh` unsets the per-operator override variables (`RL_KERNEL_INKLING2_GEMM_BACKEND`,
-  `..._ATTENTION_BACKEND`, `..._MOE_BACKEND`) and `RL_KERNEL_INKLING2_STRICT_DEBUG`, so every run uses the contract's
-  backends. Do not set them.
+  `..._ATTENTION_BACKEND`, `..._MOE_BACKEND`), `RL_KERNEL_INKLING2_STRICT_DEBUG` and the two Triton ptxas paths, so
+  every run uses the contract's backends and the bundled ptxas. Do not set them, and import nothing else (no
+  flashinfer, no SGLang) into a stage.
 - **Report failures as they are.** Change no script, test, bound or size. Move a failed run's directory unchanged
   to `not-green-attempts/<stage>-<TAG>/` in the results, then rerun only with a new `TAG`.
 - Push only the results branch. No PR, no comment.
@@ -97,7 +115,7 @@ the B200 hashes of all 39 files. They are the same as the miles handoff H1 `bf16
 
 ```bash
 cd <REPO>
-git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-ink56-strict-model-20261204
+git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-ink56-strict-model-20261205
 git worktree add --detach <W> FETCH_HEAD          # the commit with this README; the tested code is its parent
 cd <W> && git log -2 --format='%H %s'
 export W=<W> WORK=<WORK> THIS=<W>/h100-handoff/ink56-strict-model IMAGE=<IMAGE>
@@ -129,10 +147,9 @@ export W=<W> WORK=<WORK> THIS=<W>/h100-handoff/ink56-strict-model TAG=r1
 bash $THIS/scripts/in_step.sh 1 P0
 bash $THIS/scripts/in_step.sh 1 P1 &
 ARITH=v1 bash $THIS/scripts/in_step.sh 2 P2 &
-ARITH=v2 bash $THIS/scripts/in_step.sh 3 P2 &
+(ARITH=v2 bash $THIS/scripts/in_step.sh 3 P2; ARITH=v3 bash $THIS/scripts/in_step.sh 3 P2) &
 wait
-ARITH=v1 P2OUT=$WORK/runs/P2-v1-r1 bash $THIS/scripts/in_step.sh 1 P3
-ARITH=v2 P2OUT=$WORK/runs/P2-v2-r1 bash $THIS/scripts/in_step.sh 1 P3
+for a in v1 v2 v3; do ARITH=$a P2OUT=$WORK/runs/P2-$a-r1 bash $THIS/scripts/in_step.sh 1 P3; done
 ```
 
 **B. From a batch shell, one srun step per stage.** Use `scripts/in_image.sh <stage>`, as in the stage
@@ -163,14 +180,14 @@ TAG=r1 bash $THIS/scripts/in_image.sh P0
 
 If the checkpoint differs, **stop and report** `checkpoint.diff`.
 
-## P1: small-config bitwise tests, v1 and v2
+## P1: small-config bitwise tests, v1, v2 and v3
 
 ```bash
 TAG=r1 bash $THIS/scripts/in_image.sh P1
 ```
 
-The stage runs `tests/models/inkling2/test_strict_model.py` twice, once with `RL_KERNEL_INKLING2_ARITH=v1` and
-once with `v2`. The config uses random weights, hidden size 256 and the real head geometry: head_dim 128, d_rel 16,
+The stage runs `tests/models/inkling2/test_strict_model.py` three times, with `RL_KERNEL_INKLING2_ARITH=v1`, `v2`
+and `v3`. The config uses random weights, hidden size 256 and the real head geometry: head_dim 128, d_rel 16,
 extent 1024. Each run deselects one test. Every assertion compares exact bits:
 
 - `forward_full` vs prefill chunks of 150 / 64 / 7 / 1 and decode;
@@ -179,26 +196,30 @@ extent 1024. Each run deselects one test. Every assertion compares exact bits:
 - reference-attention chunking;
 - a separate page table for local (window) visits;
 - the mutation hook (identity) and the GEMM-backend switch;
-- under v2:
+- under v2 and under v3 (these tests set the arith themselves, so they run in all three passes):
   - modes and packing, with page size 128 (paged kernel) and 16 (gathered chunk path);
   - fused logprob vs the logits path the trainer uses;
   - grouped-expert parity for interleaved and stacked `w13`;
   - a decode step captured once in a CUDA graph and replayed 12 times, equal to eager decode and to `forward_full`;
   - in-place weight updates through `param.data.copy_` take effect;
+- the default arith is v2 when the variable is unset;
+- the kernel id records the ptxas build (a fake ptxas set through the environment changes it);
 - the backward runs with finite gradients.
 
-**Pass:** `pytest ARITH=v1 rc=0` and `pytest ARITH=v2 rc=0`, each with `14 passed, 1 deselected`.
+**Pass:** `pytest ARITH=v1 rc=0`, `pytest ARITH=v2 rc=0` and `pytest ARITH=v3 rc=0`, each with
+`19 passed, 2 deselected`.
 
-Then the deselected test, `test_arith_v2_backward_is_deterministic`, runs on its own. It runs two v2 backward passes
-and compares gradient bits for 38 parameters. It prints `V2_BACKWARD_DETERMINISTIC`, or the names of the parameters
-that differ. This is **information, not a gate**; WS2 deterministic training relies on it. B200:
-`V2_BACKWARD_DETERMINISTIC`.
+Then the two deselected tests, `test_arith_v2_backward_is_deterministic[v2]` and `[v3]`, run on their own. Each runs
+two backward passes and compares gradient bits for 38 parameters. The stage prints `V2_V3_BACKWARD_DETERMINISTIC`,
+or the parameters that differ. This is **information, not a gate**; WS2 deterministic training relies on it. B200:
+`V2_V3_BACKWARD_DETERMINISTIC` (`2 passed`).
 
 ## P2: real weights, per arith
 
 ```bash
 ARITH=v1 TAG=r1 bash $THIS/scripts/in_image.sh P2
 ARITH=v2 TAG=r1 bash $THIS/scripts/in_image.sh P2
+ARITH=v3 TAG=r1 bash $THIS/scripts/in_image.sh P2
 ```
 
 Each run first loads the checkpoint, about 30 s on B200. It then runs `scripts/inkling2_strict_p1_check.py` through
@@ -228,8 +249,9 @@ Report these as information, not gates. The B200 values are in `reference/b200-p
 
 | B200 dry run | strict vs native trainer mean \|Δ\| | forward 300 tokens | decode | batch-8 decode |
 |---|---|---|---|---|
-| v1 | 0.0124 | 2.75 s | 0.41 s/step | 0.79 s/step |
-| v2 | 0.0127 | 0.66 s | 0.15 s/step | 0.16 s/step |
+| v1 | 0.0124 | 2.79 s | 0.41 s/step | 0.79 s/step |
+| v2 | 0.0127 | 0.61 s | 0.14 s/step | 0.15 s/step |
+| v3 | 0.0129 | 0.11 s | 0.12 s/step | 0.13 s/step |
 
 For reference, native trainer vs SGLang prefill on the same tokens is 0.0124.
 
@@ -238,6 +260,7 @@ For reference, native trainer vs SGLang prefill on the same tokens is 0.0124.
 ```bash
 ARITH=v1 P2OUT=$WORK/runs/P2-v1-r1 TAG=r1 bash $THIS/scripts/in_image.sh P3
 ARITH=v2 P2OUT=$WORK/runs/P2-v2-r1 TAG=r1 bash $THIS/scripts/in_image.sh P3
+ARITH=v3 P2OUT=$WORK/runs/P2-v3-r1 TAG=r1 bash $THIS/scripts/in_image.sh P3
 ```
 
 Each writes `h100_vs_b200.json`, comparing the run with `reference/b200-export-<arith>.json`:
@@ -250,14 +273,14 @@ Any value is acceptable.
 
 ## What to send back
 
-Results branch `handoff/h100-ink56-strict-results-20261204`, directory `results/<stage>/`, redacted. Copy binary
+Results branch `handoff/h100-ink56-strict-results-20261205`, directory `results/<stage>/`, redacted. Copy binary
 files byte-for-byte and check that they still load.
 
 - `results/P0/`: `stage.log`, `gpu_check.txt`, `gpu.txt`, `env.txt`, `checkpoint.diff` (empty if identical).
-- `results/P1/`: `stage.log`, `gpu_check.txt`, `pytest-v1.log`, `pytest-v2.log`, `determinism.log`.
-- `results/P2-v1/` and `results/P2-v2/`: `stage.log`, `gpu_check.txt`, `run.log`, `report.json`, `gate.txt`, `gpu_before.txt`,
+- `results/P1/`: `stage.log`, `gpu_check.txt`, `pytest-v1.log`, `pytest-v2.log`, `pytest-v3.log`, `determinism.log`.
+- `results/P2-v1/`, `results/P2-v2/` and `results/P2-v3/`: `stage.log`, `gpu_check.txt`, `run.log`, `report.json`, `gate.txt`, `gpu_before.txt`,
   `export.json`, `trace.json`. Do not send `triton-cache/` or `tmp/`.
-- `results/P3-v1/` and `results/P3-v2/`: `stage.log`, `h100_vs_b200.json`.
+- `results/P3-v1/`, `results/P3-v2/` and `results/P3-v3/`: `stage.log`, `h100_vs_b200.json`.
 - `not-green-attempts/<stage>-<TAG>/`: any failed run, unchanged apart from redaction.
 - `SUMMARY.md`:
   - versions;
@@ -269,15 +292,23 @@ files byte-for-byte and check that they still load.
 
 ## What was checked on B200 before handoff
 
-- One idle B200 ran P0, P1, P2 v1 and P2 v2 through `scripts/in_image.sh` in the Miles image (torch
-  `2.14.1+cu130`, Triton `3.8.0`), from a frozen copy of this tree. `<WORK>` was laid out as above, with
-  `EXTRA_MOUNTS` for a symlinked checkpoint. Results:
-  - `CHECKPOINT_IDENTICAL`;
-  - `14 passed, 1 deselected` under v1 and under v2, and `V2_BACKWARD_DETERMINISTIC`;
-  - `ALL_PASS` for both arith values.
-
-  `reference/b200-p2-report-*.json` and `reference/b200-export-*.json` are that run's outputs. P3 against them
-  gives 300/300, by construction.
+- References. One idle B200 ran P1 and P2 v1 / v2 / v3 in the Miles image (torch `2.14.1+cu130`, Triton
+  `3.8.0`, bundled ptxas `cuda_13.3.r13.3/compiler.37862127_0`) on the tested tree without the ptxas fix
+  (`2fbdf156c`): `19 passed, 2 deselected` under each arith, `V2_V3_BACKWARD_DETERMINISTIC`, `ALL_PASS` for all
+  three. `reference/b200-p2-report-*.json` and `reference/b200-export-*.json` are that run's outputs. The v1 and v2
+  exports are bit-identical (300/300, every route and visit) to the previous round's references from the pre-v3
+  tree, so adding v3 changed no v1 or v2 bit. The dry run below reproduces all three exactly with the fix merged.
+- Dry run of this README. One idle B200 then ran P0, P1, P2 v1 / v2 / v3 and P3 v1 / v2 / v3 through
+  `scripts/in_image.sh` exactly as written, from a frozen copy of this commit, with `<WORK>` laid out as above
+  and `EXTRA_MOUNTS` for a symlinked checkpoint. P2 v3 was started with `TRITON_PTXAS_BLACKWELL_PATH` pointing
+  at CUDA's ptxas, to check that `run_stage.sh` drops it. Results:
+  - `CHECKPOINT_IDENTICAL`, `config_matches_default True visits 48`;
+  - `19 passed, 2 deselected` under v1, v2 and v3, and `V2_V3_BACKWARD_DETERMINISTIC`;
+  - `ALL_PASS` for all three arith values;
+  - P3: 300/300 for each arith, no route or visit differing (the P2 v3 kernel id shows the bundled ptxas).
+- ptxas, outside the runbook, in the same image: P2 v3 run directly with CUDA 13.0's ptxas also gives 300/300
+  against the v3 reference, and `tests/models/inkling2/test_strict_triton_ptxas.py` (every strict op, forward and
+  gradients, bundled vs CUDA ptxas in two fresh processes) passes.
 - Triton version. The same tree in the rlkernel environment (torch 2.13 / Triton 3.7.1) also passes every gate,
   with other bits from visit 0 on. Its outputs are not the references.
 - Effect of the Triton-version hardening of the fused AttnRes (ops-kernels `35030657d`), both runs in the image:
@@ -285,4 +316,4 @@ files byte-for-byte and check that they still load.
     eager reference under 3.8.0 only;
   - against the pre-hardening run, only visits 42–47 change; visits 0–41 are bit-identical.
 - `p2_check.py` with the shipped JSON reproduces the `report.json` made from the original dumps.
-- Not run anywhere yet: any SM90 run of this model in the image.
+- Not run anywhere yet: any SM90 run of this model in the image, and v3 on SM90 at all.

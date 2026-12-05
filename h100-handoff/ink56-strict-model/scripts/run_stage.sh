@@ -5,7 +5,7 @@
 #   THIS  this folder (h100-handoff/ink56-strict-model inside W)
 #   PY    the Python of the existing environment (no installs)
 #   TAG   run tag; a rerun always gets a new TAG
-#   ARITH v1 or v2 (P2 and P3 only): RL_KERNEL_INKLING2_ARITH for the run
+#   ARITH v1, v2 or v3 (P2 and P3 only): RL_KERNEL_INKLING2_ARITH for the run
 #   PIN_GPU  optional: the nvidia-smi index of the GPU to use; it becomes CUDA_VISIBLE_DEVICES here, inside
 #            the container (srun resets CUDA_VISIBLE_DEVICES for a step, so pin with PIN_GPU, not with it).
 # Usage: run_stage.sh P0|P1|P2|P3
@@ -18,9 +18,13 @@ if [ -n "${PIN_GPU:-}" ]; then export CUDA_VISIBLE_DEVICES=$PIN_GPU; fi
 # Gate runs use the contract's backends: no per-operator override.
 unset RL_KERNEL_INKLING2_GEMM_BACKEND RL_KERNEL_INKLING2_ATTENTION_BACKEND
 unset RL_KERNEL_INKLING2_MOE_BACKEND RL_KERNEL_INKLING2_STRICT_DEBUG
+# Triton's bundled ptxas, as for the B200 references: another ptxas build (e.g. CUDA's, which
+# flashinfer.triton selects) assembles some v3 kernels to other bits. The kernel id records the build.
+unset TRITON_PTXAS_PATH TRITON_PTXAS_BLACKWELL_PATH
 case $STAGE in
 P2|P3)
-  : "${ARITH:?set ARITH=v1 or ARITH=v2}"
+  : "${ARITH:?set ARITH=v1, v2 or v3}"
+  case $ARITH in v1|v2|v3) ;; *) echo "ARITH must be v1, v2 or v3"; exit 2;; esac
   export RL_KERNEL_INKLING2_ARITH=$ARITH
   OUT=$WORK/runs/$STAGE-$ARITH-$TAG;;
 *) unset RL_KERNEL_INKLING2_ARITH; OUT=$WORK/runs/$STAGE-$TAG;;
@@ -73,16 +77,16 @@ P0)
   "$PY" -c "import rl_engine.models.inkling2.strict as s; c=s.StrictInkling2Config.from_hf('$CKPT'); print('config_matches_default', c == s.StrictInkling2Config(), 'visits', c.num_visits)"
   ;;
 P1)
-  # The whole suite under each arith (the v2 tests set ARITH themselves); the
-  # v2 backward-determinism test is reported separately and is not a gate.
-  for A in v1 v2; do
+  # The whole suite under each arith (the v2/v3 tests set ARITH themselves); the
+  # v2/v3 backward-determinism tests are reported separately and are not a gate.
+  for A in v1 v2 v3; do
     RL_KERNEL_INKLING2_ARITH=$A timeout 3600 "$PY" -m pytest -q -p no:cacheprovider \
       tests/models/inkling2/test_strict_model.py -k "not deterministic" --durations=8 > "$OUT/pytest-$A.log" 2>&1
     echo "pytest ARITH=$A rc=$?"; tail -3 "$OUT/pytest-$A.log"
   done
   timeout 1800 "$PY" -m pytest -q -p no:cacheprovider tests/models/inkling2/test_strict_model.py \
     -k deterministic > "$OUT/determinism.log" 2>&1
-  if [ $? -eq 0 ]; then echo "V2_BACKWARD_DETERMINISTIC"; else echo "V2_BACKWARD_NOT_DETERMINISTIC (information, not a gate)"; grep -E "not deterministic for" "$OUT/determinism.log" | head -3; fi
+  if [ $? -eq 0 ]; then echo "V2_V3_BACKWARD_DETERMINISTIC"; else echo "V2_V3_BACKWARD_NOT_DETERMINISTIC (information, not a gate)"; grep -E "not deterministic for|FAILED" "$OUT/determinism.log" | head -4; fi
   ;;
 P2)
   nvidia-smi -i "$GPU" --query-gpu=memory.used,memory.total --format=csv > "$OUT/gpu_before.txt"; cat "$OUT/gpu_before.txt"
