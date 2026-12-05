@@ -258,6 +258,13 @@ copy), `56ed971b7` (`reference/b200-6551eb3f2-miles-image/`), `cc29fe593` (17 te
 `host.txt`). `collect.sh` on those runs: scan clean; on an AK1 run without `host.txt` it stops
 with rc 1 on the GPU node's name in `junit.xml`, as intended.
 
+Round 2 head (`0763721e5`, SM90 backward configs; B200 code unchanged), one B200 in the miles image
+via `run_in_step.sh`: AK0, AK1 (48 passed), AK4 `PASS`; in the AK4 sweep every dq and dk/dv
+candidate gives gradients bitwise equal to the SM100 default (so on B200, Triton 3.8 and 3.7,
+num_warps / num_stages do not change the backward bits). `reference/b200-current-miles-image/`
+now holds this run's AK0 environment, AK4 sweep and AK0 / AK1 / AK4 verdicts (AK2 / AK3 from the
+previous head: the B200 code is the same).
+
 H100 round 1 (`659b4842f`): all five stages `PASS` (48 passed; decode, chunk and training bitwise;
 digests byte-identical; semantics vs flex / FA4 as on B200; timings about 2x B200's).
 
