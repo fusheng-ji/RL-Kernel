@@ -10,19 +10,21 @@ pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUD
 def _tiny():
     from rl_engine.models.inkling2.strict import StrictInkling2Config
 
+    # Small hidden/expert sizes, real head geometry (head_dim 128, d_rel 16,
+    # extent 1024): the ARITH v2 Triton kernels pin those.
     return StrictInkling2Config(
-        hidden=64,
+        hidden=256,
         vocab_size=512,
         valid_vocab=500,
         n_heads=4,
         n_kv_heads=2,
-        head_dim=16,
-        d_rel=4,
-        rel_extent=24,
+        head_dim=128,
+        d_rel=16,
+        rel_extent=1024,
         sliding_window=40,
         num_experts=16,
-        moe_hidden=32,
-        gate_rank=8,
+        moe_hidden=128,
+        gate_rank=16,
     )
 
 
@@ -219,6 +221,7 @@ def test_gemm_backend_switch(model, monkeypatch):
         return ops.gemm_fp32(a, b)
 
     ops.register_gemm_backend("test-recording-det", recording_det, "test.recording_det")
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v1")
     monkeypatch.delenv(ops.GEMM_BACKEND_ENV, raising=False)
     with torch.no_grad():
         base = model.forward_full(doc, pos, targets=_targets(doc))
@@ -230,3 +233,229 @@ def test_gemm_backend_switch(model, monkeypatch):
         monkeypatch.setenv(ops.GEMM_BACKEND_ENV, "no-such-backend")
         with pytest.raises(KeyError, match="not registered"):
             model.forward_full(doc, pos, targets=_targets(doc))
+
+
+def test_arith_v2_modes_bitwise(model, monkeypatch):
+    """ARITH=v2 (tensor-core GEMM, Triton attention/MoE/conv/logprob): own bits, same invariance."""
+    from rl_engine.models.inkling2.strict import StrictKVPool
+
+    docs = [_doc(20 + i, n) for i, n in enumerate((130, 41, 77))]
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v1")
+    _, v1 = _full(model, docs[:1])
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    out, (alone,) = _full(model, docs[:1])
+    assert out.evidence["arith"] == "v2" and out.evidence["fallback_free"]
+    assert out.evidence["records"][0]["kernel"].startswith("arith=v2;")
+    assert not torch.equal(_bits(alone), _bits(v1[0]))  # the switch took effect
+    _, packed = _full(model, docs[::-1])
+    assert torch.equal(_bits(packed[-1]), _bits(alone))
+    doc, targets = docs[0], _targets(docs[0])
+    for page_size, chunk in ((128, 1), (16, 9)):  # paged kernel / gathered-chunk path
+        pool = StrictKVPool(model.config, num_pages=16, page_size=page_size)
+        state = model.new_sequence(pool)
+        rows = [model.prefill_chunk([state], [doc[:60]], targets=[targets[:60]]).logprob]
+        start = 60
+        while start < len(doc):
+            stop = min(start + chunk, len(doc))
+            step = model.prefill_chunk([state], [doc[start:stop]], targets=[targets[start:stop]])
+            rows.append(step.logprob)
+            start = stop
+        assert torch.equal(_bits(torch.cat(rows)), _bits(alone)), page_size
+
+
+def test_arith_v2_fused_logprob_equals_logits_path(model, monkeypatch):
+    """Trainer contract: v2 selected_logprob == batch-invariant logp of model.logits()."""
+    from rl_engine.backends.shared.triton.logprob.batch_invariant_logp import (
+        TritonBatchInvariantLogpOp,
+    )
+
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    doc = _doc(31, 70)
+    with torch.no_grad():
+        out = model.forward_full(doc, torch.arange(70, device="cuda"), targets=_targets(doc))
+        via_logits = TritonBatchInvariantLogpOp()(
+            model.logits(out.hidden), _targets(doc), ignore_index=-100
+        )
+    assert torch.equal(_bits(out.logprob), _bits(via_logits))
+
+
+@pytest.mark.parametrize("layout", ["interleaved", "stacked"])
+def test_arith_v2_moe_routed_equals_grouped(model, layout):
+    """EP path (grouped_* on gathered rows) == EP1 triton_moe rows, bit for bit."""
+    from rl_engine.models.inkling2.moe_triton import (
+        grouped_down,
+        grouped_gate_up_act,
+        plan_routes,
+        routed_expert_mlp,
+    )
+
+    lw = model.weights.layers[2]
+    x = torch.randn(37, model.config.hidden, device="cuda").bfloat16()
+    ids = torch.stack(
+        [torch.randperm(model.config.num_experts, device="cuda")[:8] for _ in range(37)]
+    )
+    w13 = lw.w13
+    if layout == "stacked":  # TorchTitan [E, 2, F, D] from the interleaved checkpoint rows
+        e, two_f, d = w13.shape
+        w13 = w13.view(e, two_f // 2, 2, d).permute(0, 2, 1, 3).contiguous()
+    with torch.no_grad():
+        routed, plan = routed_expert_mlp(x, ids, w13, lw.w2, w13_layout=layout)
+        again = plan_routes(ids, model.config.num_experts)
+        gathered = x.index_select(0, again.row_token.long())
+        h = grouped_gate_up_act(gathered, w13, again.expert_offsets, w13_layout=layout)
+        grouped = grouped_down(h, lw.w2, again.expert_offsets)
+    assert torch.equal(routed.view(torch.int16), grouped.view(torch.int16))
+
+
+def test_arith_v2_backward_is_deterministic(model, monkeypatch):
+    """Not a gate (WS2 relies on it): two v2 backward passes give identical gradient bits."""
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    w = model.weights
+    params = {"embed": w.embed, "unembed": w.unembed, "output_query": w.output_query}
+    for i in (0, 5, 6):
+        lw = w.layers[i]
+        for name in ("wq", "wk", "wr", "sink", "wo", "router", "w13", "w2", "rel_proj"):
+            params[f"layers.{i}.{name}"] = getattr(lw, name)
+        params[f"layers.{i}.mlp_norm"] = lw.mlp_norm
+        params[f"layers.{i}.mlp_sconv"] = lw.mlp_sconv
+    params["layers.6.controllers.k.down"] = w.layers[6].controllers["k"].down
+    params["layers.5.k_sconv_proj"] = w.layers[5].k_sconv_proj
+    docs = [_doc(40, 90), _doc(41, 50)]
+    tokens = torch.cat(docs)
+    positions = torch.cat([torch.arange(len(d), device="cuda") for d in docs])
+    targets = torch.cat([_targets(d) for d in docs])
+    grads = []
+    try:
+        for p in params.values():
+            p.requires_grad_(True)
+        for _ in range(2):
+            for p in params.values():
+                p.grad = None
+            out = model.forward_full(tokens, positions, targets=targets)
+            out.logprob.sum().backward()
+            grads.append({k: p.grad.clone() for k, p in params.items()})
+    finally:
+        for p in params.values():
+            p.requires_grad_(False)
+            p.grad = None
+    differing = [
+        k
+        for k in params
+        if not torch.equal(
+            grads[0][k].view(-1).view(torch.uint8), grads[1][k].view(-1).view(torch.uint8)
+        )
+    ]
+    assert not differing, f"v2 backward not deterministic for: {differing}"
+
+
+class _StaticCache:
+    """StrictCache with fixed-width GPU tables and per-visit conv rows (graph-friendly)."""
+
+    def __init__(self, cfg, batch: int, pages_per_seq: int, page_size: int = 128):
+        from rl_engine.models.inkling2.strict import StrictKVPool
+
+        self.pool = StrictKVPool(cfg, num_pages=batch * pages_per_seq, page_size=page_size)
+        self.table = torch.arange(batch * pages_per_seq, device="cuda", dtype=torch.int32).view(
+            batch, pages_per_seq
+        )
+        taps = cfg.sconv_kernel - 1
+        self.conv = {
+            n: torch.zeros(
+                (cfg.num_visits, batch, taps, cfg.kv_dim if n in ("k", "v") else cfg.hidden),
+                device="cuda",
+                dtype=torch.bfloat16,
+            )
+            for n in ("k", "v", "attn", "mlp")
+        }
+        self.segments: list = []
+
+    def kv_buffers(self, visit):
+        return self.pool.kv_buffers(visit)
+
+    def block_table(self, visit):
+        return self.table, self.pool.page_size
+
+    def conv_state(self, visit, name):
+        return self.conv[name][visit]
+
+    def set_conv_state(self, visit, name, value):
+        self.conv[name][visit].copy_(value)
+
+
+def test_arith_v2_decode_cuda_graph_replay(model, monkeypatch):
+    """v2 decode=True captures in a CUDA graph; replays equal eager decode bit for bit."""
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    cfg = model.config
+    docs = [_doc(50 + i, n) for i, n in enumerate((70, 45, 90))]
+    prompts = [40, 20, 61]
+    steps = 12
+
+    def prefill(cache):
+        rows, segments = [], []
+        for d, p in zip(docs, prompts, strict=True):
+            segments.append((len(rows), len(rows) + p, 0))
+            rows.extend(d[:p].tolist())
+        cache.segments = segments
+        model.forward_cached(torch.tensor(rows, device="cuda"), None, cache)
+
+    def step_inputs(i):
+        tok = torch.stack([d[p + i] for d, p in zip(docs, prompts, strict=True)])
+        pos = torch.tensor([p + i for p in prompts], device="cuda")
+        tgt = torch.stack([_targets(d)[p + i] for d, p in zip(docs, prompts, strict=True)])
+        return tok, pos, tgt
+
+    eager_cache = _StaticCache(cfg, 3, 2)
+    graph_cache = _StaticCache(cfg, 3, 2)
+    warm_cache = _StaticCache(cfg, 3, 2)
+    with torch.no_grad():
+        prefill(eager_cache)
+        prefill(graph_cache)
+        prefill(warm_cache)
+        eager = []
+        for i in range(steps):
+            tok, pos, tgt = step_inputs(i)
+            out = model.forward_cached(tok, pos, eager_cache, targets=tgt, decode=True)
+            eager.append(out.logprob.clone())
+        tok, pos, tgt = (t.clone() for t in step_inputs(0))
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):  # warm up (compiles, caches) off the captured cache
+            model.forward_cached(tok, pos, warm_cache, targets=tgt, decode=True)
+        torch.cuda.current_stream().wait_stream(side)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            captured = model.forward_cached(tok, pos, graph_cache, targets=tgt, decode=True)
+        replayed = []
+        for i in range(steps):
+            new_tok, new_pos, new_tgt = step_inputs(i)
+            tok.copy_(new_tok)
+            pos.copy_(new_pos)
+            tgt.copy_(new_tgt)
+            graph.replay()
+            replayed.append(captured.logprob.clone())
+    torch.cuda.synchronize()
+    _, full = _full(model, docs)  # decode=True rows equal the training forward too
+    for i in range(steps):
+        assert torch.equal(_bits(replayed[i]), _bits(eager[i])), i
+        expected = torch.stack([f[p + i] for f, p in zip(full, prompts, strict=True)])
+        assert torch.equal(_bits(eager[i]), _bits(expected)), i
+
+
+def test_arith_v2_sees_in_place_weight_updates(model, monkeypatch):
+    """Engines update weights via ``param.data.copy_`` (a different tensor object): never stale."""
+    monkeypatch.setenv("RL_KERNEL_INKLING2_ARITH", "v2")
+    doc = _doc(61, 40)
+    lw = model.weights.layers[3]
+    saved = {name: getattr(lw, name).clone() for name in ("gate", "wr", "mlp_norm")}
+    with torch.no_grad():
+        _, (before,) = _full(model, [doc])
+        try:
+            for name, value in saved.items():
+                getattr(lw, name).data.copy_(value * 1.5)
+            _, (updated,) = _full(model, [doc])
+        finally:
+            for name, value in saved.items():
+                getattr(lw, name).data.copy_(value)
+        _, (restored,) = _full(model, [doc])
+    assert not torch.equal(_bits(updated), _bits(before))
+    assert torch.equal(_bits(restored), _bits(before))

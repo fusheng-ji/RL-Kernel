@@ -9,6 +9,8 @@ Every kernel in this package follows three rules:
   row's inputs.
 * ``enable_fp_fusion=False``. ptxas must not contract a separate multiply and
   add into FFMA, so elementwise arithmetic rounds exactly like eager PyTorch.
+  Bit-critical forward products and folds additionally use ``mul_rn`` /
+  ``add_rn`` (inline PTX), which no Triton version can re-associate.
 * Transcendentals come from libdevice (``expf``, ``tanhf``, ``logf``,
   ``rsqrtf``) and divisions use ``div_rn``. On B200 these are bit-identical to
   the PyTorch CUDA kernels.
@@ -36,6 +38,31 @@ def require_cuda(*tensors: torch.Tensor) -> None:
     for tensor in tensors:
         if not tensor.is_cuda:
             raise RuntimeError("Inkling 2 Triton kernels require CUDA tensors")
+
+
+@triton.jit
+def mul_rn(a, b):
+    """FP32 ``a * b`` as one PTX ``mul.rn.f32`` per element (operands broadcast).
+
+    Inline assembly is opaque to Triton and LLVM: the product cannot be
+    re-associated with a neighbouring multiply or contracted into an FMA.
+    Triton 3.8 rewrites ``p * (v * inv)`` (scalar, vector, scalar) for some
+    unroll counts, which changed AttnRes bits for exactly five sources; every
+    bit-critical forward product goes through this helper instead.
+    """
+    a, b = tl.broadcast(a.to(tl.float32), b.to(tl.float32))
+    return tl.inline_asm_elementwise(
+        "mul.rn.f32 $0, $1, $2;", "=r,r,r", [a, b], dtype=tl.float32, is_pure=True, pack=1
+    )
+
+
+@triton.jit
+def add_rn(a, b):
+    """FP32 ``a + b`` as one PTX ``add.rn.f32`` per element (see ``mul_rn``)."""
+    a, b = tl.broadcast(a.to(tl.float32), b.to(tl.float32))
+    return tl.inline_asm_elementwise(
+        "add.rn.f32 $0, $1, $2;", "=r,r,r", [a, b], dtype=tl.float32, is_pure=True, pack=1
+    )
 
 
 @triton.jit
@@ -110,9 +137,13 @@ def _matmul_partial_kernel(
 def _left_fold_kernel(WS, OUT, S, NUMEL, BLOCK: tl.constexpr):
     offs = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
     mask = offs < NUMEL
-    acc = tl.load(WS + offs, mask=mask, other=0.0)
-    for s in range(1, S):
-        acc = acc + tl.load(WS + s.to(tl.int64) * NUMEL + offs, mask=mask, other=0.0)
+    ptr = WS + offs
+    acc = tl.load(ptr, mask=mask, other=0.0)
+    for _ in range(1, S):
+        # 64-bit pointer step: no int32 overflow, and no Triton-only method on a
+        # range() variable (mypy types it as int).
+        ptr += NUMEL
+        acc = acc + tl.load(ptr, mask=mask, other=0.0)
     tl.store(OUT + offs, acc.to(OUT.dtype.element_ty), mask=mask)
 
 

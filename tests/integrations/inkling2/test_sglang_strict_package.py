@@ -64,6 +64,12 @@ def test_qkvr_shards_are_row_views():
     fused.add_(1)  # an in-place update is seen through the view
     assert torch.equal(views.get("model.llm.layers.0.attn.wk_dv.weight"), fused[4:6])
     assert views.current()
+    view = views.get("model.llm.layers.0.attn.wr_du.weight")
+    before = view._version
+    model.llm.layers[0].attn.qkvr.weight.data.copy_(fused)  # how SGLang's loaders write
+    assert view._version == before  # the view cannot see it ...
+    views.mark_updated()
+    assert view._version > before  # ... until the binding bumps it
     with pytest.raises(KeyError):
         views.get("model.llm.layers.0.attn.missing.weight")
     model.llm.layers[0].attn.qkvr.weight.data = fused.clone()  # new storage: views are stale
@@ -189,6 +195,25 @@ def test_cache_segments_tables_and_conv(monkeypatch):
     assert dec.segments == [(0, 1, 5), (1, 2, 2)] and dec.is_decode
 
 
+def test_graph_safe_decode_cache(monkeypatch):
+    conv = {(v, s): torch.full((8, 3, 6), 9.0) for v in range(3) for s in range(6)}
+    _stub_sglang(monkeypatch, _Backend(conv))
+    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import cache as C
+
+    pool = _Pool()
+    fb = _batch(True, pool)
+    fb.seq_lens_cpu = None  # never read in the graph-safe form
+    dec = C.SGLangStrictCache(fb, _config(), decode_positions=torch.tensor([5, 2]))
+    assert dec.num_rows == 2 and dec.is_decode and dec.width == 4  # req_to_token width 16 / 4
+    full = dec.block_table(2)[0]
+    # seq 6 -> pages 4, 5 then the current page; seq 3 -> page 0 then the current page
+    assert full.tolist() == [[4, 5, 5, 5], [0, 0, 0, 0]]
+    assert dec.block_table(0)[0].tolist() == [[12, 13, 13, 13], [8, 8, 8, 8]]
+    assert bool((dec.conv_state(0, "attn") == 9).all())  # decode rows keep their state
+    with pytest.raises(RuntimeError, match="DECODE only"):
+        C.SGLangStrictCache(_batch(False, pool), _config(), decode_positions=torch.tensor([0]))
+
+
 def test_recorder_routes_readback_and_evidence(monkeypatch, tmp_path):
     from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import env, recorder
 
@@ -214,11 +239,12 @@ def test_recorder_routes_readback_and_evidence(monkeypatch, tmp_path):
     (line,) = next((tmp_path / "readback").iterdir()).read_text().splitlines()
     row = json.loads(line)
     assert row["side"] == "sglang" and row["logical_visits"] == 48 and row["fallback_free"]
-    assert row["fallbacks"] == [] and row["arith"] == "v1" and row["backends"]["gemm"] == "det"
-    monkeypatch.setenv(env.MOE_BACKEND, "triton")  # diagnostic override: not a gate run
+    assert row["fallbacks"] == [] and row["arith"] == "v2" and row["backends"]["gemm"] == "tc"
+    assert set(row["ptxas"]) == {"TRITON_PTXAS_PATH", "TRITON_PTXAS_BLACKWELL_PATH"}
+    monkeypatch.setenv(env.MOE_BACKEND, "reference")  # diagnostic override: not a gate run
     recorder.record_forward(fb, cache, good)
     row = json.loads(next((tmp_path / "readback").iterdir()).read_text().splitlines()[-1])
-    assert not row["fallback_free"] and row["fallbacks"] == ["override:moe=triton"]
+    assert not row["fallback_free"] and row["fallbacks"] == ["override:moe=reference"]
     bad = SimpleNamespace(
         evidence={"fallback_free": False, "logical_visits": 47, "records": []}, routes=good.routes
     )
@@ -233,12 +259,17 @@ def test_mode_follows_the_shared_switch():
     assert env.selected_mode({env.STRICT: "1"}) == "strict"
     assert env.selected_mode({env.STRICT: "1", env.SGLANG_MODE: "passthrough"}) == "passthrough"
     assert env.backend_names({}) == {
-        "arith": "v1",
-        "gemm": "det",
-        "attention": "reference",
-        "moe": "reference",
+        "arith": "v2",
+        "gemm": "tc",
+        "attention": "triton",
+        "moe": "triton",
+        "logprob": "unembed",
         "overrides": [],
     }
+    assert env.backend_names({env.ARITH: "v1"})["gemm"] == "det"
+    assert env.backend_names({env.ARITH: "v3"})["logprob"] == "lm_head_tc"
+    pinned: dict = {}
+    assert env.pin_arith(pinned) == "v2" and pinned[env.ARITH] == "v2"
     v2 = env.backend_names({env.ARITH: "v2"})
     assert (v2["gemm"], v2["attention"], v2["moe"], v2["overrides"]) == (
         "tc",
@@ -246,13 +277,30 @@ def test_mode_follows_the_shared_switch():
         "triton",
         [],
     )
-    diag = env.backend_names({env.ATTENTION_BACKEND: "triton"})
-    assert diag["attention"] == "triton" and diag["overrides"] == ["attention=triton"]
-    assert env.backends({env.ARITH: "v2"}) == {
-        "attention_backend": "triton",
-        "moe_backend": "triton",
-    }
+    diag = env.backend_names({env.ATTENTION_BACKEND: "reference"})
+    assert diag["attention"] == "reference" and diag["overrides"] == ["attention=reference"]
     with pytest.raises(ValueError):
-        env.arith({env.ARITH: "v3"})
+        env.arith({env.ARITH: "v4"})
+    assert not env.decode_graph({})
+    with pytest.raises(ValueError, match="v2"):
+        env.decode_graph({env.DECODE_GRAPH: "1", env.ARITH: "v1"})
+    assert env.decode_graph({env.DECODE_GRAPH: "1", env.ARITH: "v2"})
+    assert env.decode_graph({env.DECODE_GRAPH: "1", env.ARITH: "v3"})
+    assert env.backend_names({env.ARITH: "v3"})["gemm"] == "tc"
+    with pytest.raises(ValueError, match="v2"):
+        env.decode_graph({env.DECODE_GRAPH: "1", env.ARITH: "v2", env.MOE_BACKEND: "reference"})
     with pytest.raises(ValueError):
         env.selected_mode({env.STRICT: "yes"})
+
+
+def test_pin_ptxas_keeps_an_explicit_choice(monkeypatch):
+    from rl_engine.integrations.engines.rollout.sglang.inkling2_strict import env
+
+    chosen = {env.PTXAS_BLACKWELL: "/some/ptxas"}
+    assert env.pin_ptxas(chosen) == "/some/ptxas"
+    record = env.ptxas_record(chosen)
+    assert record["TRITON_PTXAS_PATH"] is None
+    assert record["TRITON_PTXAS_BLACKWELL_PATH"] == {"path": "/some/ptxas", "release": None}
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    empty: dict = {}
+    assert env.pin_ptxas(empty) is None and env.PTXAS_BLACKWELL not in empty

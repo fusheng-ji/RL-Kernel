@@ -43,7 +43,7 @@ def _request_keys(forward_batch, n: int) -> list:
     return [f"slot{int(r)}" for r in forward_batch.req_pool_indices.tolist()]
 
 
-def _readback_line(directory: str, evidence: dict) -> None:
+def _readback_line(directory: str, evidence: dict, *, rows: int) -> None:
     records = evidence.get("records", [])
     names = env.backend_names()
     # a per-op override is a diagnostic run, never a gate run
@@ -53,11 +53,14 @@ def _readback_line(directory: str, evidence: dict) -> None:
         "t": time.time(),
         "side": "sglang",
         "arith": names["arith"],
+        "ptxas": env.ptxas_record(),
         "backends": {k: names[k] for k in ("gemm", "attention", "moe")},
         "logical_visits": evidence.get("logical_visits"),
         "complete": evidence.get("complete"),
         "fallback_free": bool(evidence.get("fallback_free")) and not fallbacks,
         "fallbacks": fallbacks,
+        "rows": rows,
+        "graph_replay": bool(evidence.get("graph_replay")),
     }
     device = torch.cuda.current_device() if torch.cuda.is_available() else "cpu"
     os.makedirs(directory, exist_ok=True)
@@ -66,11 +69,28 @@ def _readback_line(directory: str, evidence: dict) -> None:
         f.write(json.dumps(line) + "\n")
 
 
-def record_forward(forward_batch, cache, out) -> None:
+def replay_emitter(out):
+    """Readback for each replay of a captured decode graph (called by the sampler hook).
+
+    The evidence is the one the strict forward recorded at capture: a replay runs the
+    same kernels on new batch contents. Per-request routes are not dumped for replays.
+    """
+    evidence = dict(out.evidence)
+    evidence["graph_replay"] = True
+
+    def emit(rows: int) -> None:
+        readback = os.environ.get(env.READBACK_DIR)
+        if readback:
+            _readback_line(readback, evidence, rows=rows)
+
+    return emit
+
+
+def record_forward(forward_batch, cache, out, *, emit: bool = True) -> None:
     evidence = out.evidence
     readback = os.environ.get(env.READBACK_DIR)
-    if readback:
-        _readback_line(readback, evidence)
+    if readback and emit:
+        _readback_line(readback, evidence, rows=cache.num_rows)
     if not evidence.get("fallback_free") or evidence.get("logical_visits") != 48:
         raise RuntimeError(
             f"strict forward evidence incomplete: {evidence.get('logical_visits')} visits"
@@ -83,7 +103,7 @@ def record_forward(forward_batch, cache, out) -> None:
         mode="decode" if cache.is_decode else "extend", rows=cache.num_rows, evidence=evidence
     )
     directory = os.environ.get(env.ROUTES_DIR)
-    if not directory:
+    if not directory or torch.cuda.is_current_stream_capturing():
         return
     keys = _request_keys(forward_batch, len(cache.requests))
     requests = []

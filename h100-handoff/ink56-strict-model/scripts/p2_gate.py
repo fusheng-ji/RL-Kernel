@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""H100 P2 gates on report.json (same gates as the B200 run). Prints PASS/FAIL per gate."""
+"""H100 P2 gates on report.json (same gates as the B200 run). Prints PASS/FAIL per gate.
+
+Usage: p2_gate.py <report.json> <arith v1|v2>
+"""
 import json
 import sys
 
 r = json.load(open(sys.argv[1]))
+arith = sys.argv[2]
 gates = {}
 for name, check in r["bitwise"]["checks"].items():
     gates[f"bitwise.{name}"] = check["bit_mismatches"] == 0
@@ -12,6 +16,8 @@ ev = r["evidence"]
 gates["evidence.complete"] = ev["complete"] is True
 gates["evidence.fallback_free"] = ev["fallback_free"] is True
 gates["evidence.logical_visits_48"] = ev["logical_visits"] == 48
+# The run used the contract's backends for this arith (no override counts as a fallback).
+gates[f"evidence.kernel_arith={arith}"] = ev["kernel"].startswith(f"arith={arith};")
 gates["export.routes_48x8"] = r["export"]["routes_shape"][1:] == [48, 8]
 sem = r["semantic"]["strict_vs_trainer"]
 gates["semantic.samples_4"] = len(r["semantic"]["per_sample"]) == 4

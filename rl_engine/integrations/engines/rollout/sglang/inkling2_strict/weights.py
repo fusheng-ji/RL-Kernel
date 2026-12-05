@@ -50,6 +50,22 @@ class SGLangWeightViews:
         self.model = model
         self.params = dict(model.named_parameters())
         self.signature = self.storage_signature()
+        self.handed: list[torch.Tensor] = []
+
+    def mark_updated(self) -> None:
+        """Bump the version counter of every view handed out (no data change).
+
+        SGLang's loaders write ``param.data.copy_(...)``; ``param.data`` is a new tensor
+        object with its own version counter, so the views the strict model holds would
+        keep their version, and caches keyed on it (FP32 norm weights, concatenated
+        projections) would serve the old weights after an online update."""
+        from torch.autograd.graph import increment_version
+
+        for tensor in self.handed:
+            try:
+                increment_version(tensor)
+            except RuntimeError:  # inference tensors have no version counter (and no cache)
+                pass
 
     def storage_signature(self) -> tuple:
         return tuple(
@@ -73,12 +89,13 @@ class SGLangWeightViews:
         if name not in self.params:
             raise KeyError(f"{checkpoint_name}: no SGLang parameter {name}")
         data = self.params[name].data
-        if shard is None:
-            return data
-        if not name.endswith(".weight"):
-            raise KeyError(f"{checkpoint_name}: packed bias shards are not in this profile")
-        start, size = self._qkvr_rows(name, shard)
-        return data.narrow(0, start, size)
+        if shard is not None:
+            if not name.endswith(".weight"):
+                raise KeyError(f"{checkpoint_name}: packed bias shards are not in this profile")
+            start, size = self._qkvr_rows(name, shard)
+            data = data.narrow(0, start, size)
+        self.handed.append(data)
+        return data
 
 
 def strict_weights_from(config, get: Callable[[str], torch.Tensor]):

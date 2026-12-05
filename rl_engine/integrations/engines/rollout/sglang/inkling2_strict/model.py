@@ -15,6 +15,7 @@ the strict head (``logprob.py``). Decode CUDA graphs are switched off in this
 mode (the reference kernels are not capturable yet).
 """
 
+import itertools
 import json
 import logging
 import os
@@ -25,17 +26,97 @@ from sglang.srt.models.inkling2 import Inkling2LoopForConditionalGeneration as _
 logger = logging.getLogger(__name__)
 
 
-def _disable_decode_cuda_graph() -> None:
+def _restrict_cuda_graphs(keep_decode: bool) -> None:
+    """Prefill graphs off always; decode graphs off unless the graph-safe decode is on."""
     from sglang.srt.model_executor.cuda_graph_config import Backend
     from sglang.srt.runtime_context import get_exec
 
     cfg = get_exec().graph.cuda_graph_config
     if cfg is None:
         return
-    for phase in (cfg.decode, cfg.prefill):
+    phases = (cfg.prefill,) if keep_decode else (cfg.decode, cfg.prefill)
+    for phase in phases:
         if phase.backend != Backend.DISABLED:
             phase.backend = Backend.DISABLED
-    logger.info("strict Inkling2: decode and prefill CUDA graphs disabled")
+    logger.info(
+        "strict Inkling2: prefill CUDA graphs disabled, decode CUDA graphs %s",
+        "kept (graph-safe decode)" if keep_decode else "disabled",
+    )
+
+
+def _save_captures(directory: str, input_ids, positions, out, full=None) -> None:
+    os.makedirs(directory, exist_ok=True)
+    n = next(_CAPTURE_COUNTER)
+    torch.save(
+        {
+            "input_ids": input_ids.cpu(),
+            "positions": positions.cpu(),
+            "hidden": out.hidden.cpu(),
+            "captures": {v: t.cpu() for v, t in out.captures.items()},
+            "full_captures": (
+                None if full is None else {v: t.cpu() for v, t in full.captures.items()}
+            ),
+        },
+        os.path.join(directory, f"capture-{os.getpid()}-{n:06d}.pt"),
+    )
+
+
+_CAPTURE_COUNTER = itertools.count()
+VERIFY_ENV_NAME = "RL_KERNEL_INKLING2_SGLANG_VERIFY_WEIGHTS"
+
+
+def _save_weight_layout(directory: str, views) -> None:
+    """Diagnostics: how each weight view the strict model reads is laid out."""
+    path = os.path.join(directory, "weight_layout.json")
+    if os.path.exists(path):
+        return
+    rows = []
+    for t in views.handed:
+        rows.append(
+            {
+                "shape": list(t.shape),
+                "dtype": str(t.dtype),
+                "stride": list(t.stride()),
+                "offset": t.storage_offset(),
+                "align": t.data_ptr() % 256,
+                "inference": t.is_inference(),
+                "contiguous": t.is_contiguous(),
+            }
+        )
+    flags = {
+        "float32_matmul_precision": torch.get_float32_matmul_precision(),
+        "matmul_allow_tf32": torch.backends.cuda.matmul.allow_tf32,
+        "cudnn_allow_tf32": torch.backends.cudnn.allow_tf32,
+        "bf16_reduced": torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction,
+        "fp16_reduced": torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction,
+        "deterministic": torch.are_deterministic_algorithms_enabled(),
+        "default_dtype": str(torch.get_default_dtype()),
+        "env": {
+            k: v
+            for k, v in os.environ.items()
+            if k.startswith(("TRITON", "CUDA", "TORCH", "NVIDIA", "PYTORCH", "NCCL", "OMP"))
+        },
+    }
+    try:
+        import triton.knobs as knobs
+
+        for group in ("compilation", "runtime", "nvidia", "language"):
+            obj = getattr(knobs, group, None)
+            if obj is not None:
+                flags[f"knobs.{group}"] = {
+                    k: repr(getattr(obj, k))[:120]
+                    for k in dir(obj)
+                    if not k.startswith("_") and not callable(getattr(obj, k, None))
+                }
+    except Exception as exc:  # diagnostics only
+        flags["knobs_error"] = repr(exc)
+    recheck = None
+    if os.environ.get(VERIFY_ENV_NAME):  # do the views still hold the checkpoint bits now?
+        from .weights import verify_against_checkpoint
+
+        recheck = verify_against_checkpoint(views, os.environ[VERIFY_ENV_NAME])
+    with open(path, "w") as f:
+        json.dump({"flags": flags, "views": rows, "recheck": recheck}, f)
 
 
 def _checkpoint_config(config):
@@ -62,6 +143,8 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
         if self.rlk_mode == "strict":
             from rl_engine.models.inkling2.strict import StrictInkling2Config
 
+            from . import env
+            from .cache import CHECK_SLOTS
             from .logprob import install_sampler_hook
 
             if self.visual is not None:
@@ -71,8 +154,12 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
             self.rlk_config = StrictInkling2Config.from_hf(_checkpoint_config(config))
             if self.rlk_config.num_visits != config.text_config.num_layer_visits:
                 raise RuntimeError("strict and SGLang visit schedules disagree")
+            if env.decode_graph() and os.environ.get(CHECK_SLOTS) == "1":
+                raise RuntimeError(f"{CHECK_SLOTS}=1 syncs the host: not with decode graphs")
+            env.pin_arith()
+            logger.info("strict Inkling2 ptxas (Blackwell): %s", env.pin_ptxas())
             install_sampler_hook()
-            _disable_decode_cuda_graph()
+            _restrict_cuda_graphs(keep_decode=env.decode_graph())
 
     # ------------------------------------------------------------------ weights
     def load_weights(self, weights):
@@ -91,19 +178,20 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
         from rl_engine.models.inkling2.strict import StrictInkling2Model
 
         from . import env
-        from .logprob import swap_logits_processor
+        from .logprob import set_head, swap_logits_processor
         from .weights import SGLangWeightViews, strict_weights_from, verify_against_checkpoint
 
         self.rlk_loads += 1
         views = getattr(self, "rlk_views", None)
         if views is not None and views.current():
+            views.mark_updated()  # the in-place update must invalidate weight-derived caches
             return
         views = self.rlk_views = SGLangWeightViews(self)
         strict_weights = strict_weights_from(self.rlk_config, lambda n: views.get("model.llm." + n))
-        names = env.backend_names()
-        env.select_gemm_backend()
-        self.rlk_strict = StrictInkling2Model(strict_weights, **env.backends())
-        logger.info("strict Inkling2 arithmetic: %s", json.dumps(names))
+        # the strict model follows RL_KERNEL_INKLING2_ARITH (and its per-op overrides) at
+        # every forward, exactly as the trainer does; nothing is pinned here
+        self.rlk_strict = StrictInkling2Model(strict_weights)
+        logger.info("strict Inkling2 arithmetic: %s", json.dumps(env.backend_names()))
         self.rlk_builds = getattr(self, "rlk_builds", 0) + 1
         logger.info(
             "strict Inkling2: weight views built (load %d, build %d)",
@@ -120,27 +208,15 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
                         f"weight views differ from the checkpoint: {report['mismatched'][:4]}"
                     )
         else:
-            self.llm.logits_processor.rlk_head = self._rlk_head()
+            set_head(self.llm.logits_processor, self._rlk_head())
 
     def _rlk_head(self):
-        """The strict model's own head (the one forward_full uses), padded for SGLang's sampler."""
-        from rl_engine.models.inkling2.strict.ops import selected_logprob
-
+        """The strict model's own head: ``logits`` for sampling, and ``selected_logprob``,
+        the function ``forward_full`` reports, for every returned logprob."""
         from .logprob import StrictHead
 
-        rows = 1024  # the strict model's own logit chunk; the head is row-invariant
-
-        def selected(valid: torch.Tensor, ids: torch.Tensor) -> torch.Tensor:
-            ids = ids.to(valid.device)
-            return torch.cat(
-                [
-                    selected_logprob(valid[i : i + rows], ids[i : i + rows])
-                    for i in range(0, valid.shape[0], rows)
-                ]
-            )
-
         strict = self.rlk_strict
-        return StrictHead(strict.logits, selected, strict.weights.unembed.shape[0])
+        return StrictHead(strict.logits, strict.selected_logprob, strict.weights.unembed.shape[0])
 
     # ------------------------------------------------------------------ forward
     def forward(self, input_ids, positions, forward_batch, input_embeds=None, **kwargs):
@@ -153,20 +229,62 @@ class Inkling2LoopForConditionalGeneration(_NativeInkling2Loop):
 
     @torch.no_grad()
     def _rlk_forward(self, input_ids, positions, forward_batch, input_embeds):
+        from . import env
         from .cache import SGLangStrictCache
-        from .recorder import record_forward
+        from .recorder import record_forward, replay_emitter
 
-        if torch.cuda.is_current_stream_capturing():
-            raise RuntimeError("strict Inkling2 cannot run under CUDA graph capture")
         if input_embeds is not None or forward_batch.contains_mm_inputs():
             raise RuntimeError("strict Inkling2 serves token ids only")
         if self.rlk_strict is None:
             raise RuntimeError("strict Inkling2 has no weights bound")
-        cache = SGLangStrictCache(forward_batch, self.text_config)
-        # forward_cached checks that positions are prefix_len + 0, 1, ... per request
-        out = self.rlk_strict.forward_cached(input_ids, positions, cache)
-        record_forward(forward_batch, cache, out)
-        return self.llm.logits_processor(input_ids, out.hidden, self.llm.lm_head, forward_batch)
+        capturing = torch.cuda.is_current_stream_capturing()
+        graph_decode = env.decode_graph() and forward_batch.forward_mode.is_decode()
+        if capturing and not graph_decode:
+            raise RuntimeError("strict Inkling2 is captured only in graph-safe decode")
+        if graph_decode:
+            # no host values: the same code serves eager decode and graph capture/replay
+            cache = SGLangStrictCache(forward_batch, self.text_config, decode_positions=positions)
+            out = self.rlk_strict.forward_cached(input_ids, positions, cache, decode=True)
+        else:
+            cache = SGLangStrictCache(forward_batch, self.text_config)
+            # forward_cached checks that positions are prefix_len + 0, 1, ... per request
+            capture_dir = os.environ.get(env.CAPTURE_DIR)
+            out = self.rlk_strict.forward_cached(
+                input_ids, positions, cache, capture=bool(capture_dir)
+            )
+            if capture_dir:  # diagnostics: per-visit partial residuals of eager forwards
+                full = None
+                if len(cache.requests) == 1 and cache.requests[0].prefix_len == 0:
+                    # the same rows through forward_full on the engine's own weight views
+                    full = self.rlk_strict.forward_full(input_ids, positions, capture=True)
+                _save_captures(capture_dir, input_ids, positions, out, full)
+                if full is not None:  # and on cloned (fresh, contiguous) copies of the weights
+                    from rl_engine.models.inkling2.strict import StrictInkling2Model
+
+                    from .weights import strict_weights_from
+
+                    views = self.rlk_views
+                    clone = StrictInkling2Model(
+                        strict_weights_from(
+                            self.rlk_config, lambda n: views.get("model.llm." + n).clone()
+                        )
+                    )
+                    cloned = clone.forward_full(input_ids, positions, capture=True)
+                    torch.save(
+                        {v: t.cpu() for v, t in cloned.captures.items()},
+                        os.path.join(capture_dir, "cloned_weights_full.pt"),
+                    )
+                    del clone, cloned
+                _save_weight_layout(capture_dir, self.rlk_views)
+        # evidence is checked when the forward runs in Python (eager, or at capture); a
+        # replay emits its readback line from the sampler hook, outside the graph
+        record_forward(forward_batch, cache, out, emit=not capturing)
+        processor = self.llm.logits_processor
+        processor.rlk_emit = replay_emitter(out) if capturing else None
+        try:
+            return processor(input_ids, out.hidden, self.llm.lm_head, forward_batch)
+        finally:
+            processor.rlk_emit = None
 
 
 EntryClass = [Inkling2LoopForConditionalGeneration]

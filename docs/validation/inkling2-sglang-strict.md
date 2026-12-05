@@ -24,11 +24,23 @@ its `sitecustomize` sets `SGLANG_EXTERNAL_MODEL_PACKAGE` to this package wheneve
 
 | Variable | Effect |
 | --- | --- |
-| `RL_KERNEL_INKLING2_READBACK_DIR=<dir>` | one JSON line per forward in `sglang-gpu<device>-<pid>.jsonl` (`t`, `side`, `logical_visits`, `complete`, `fallback_free`, `fallbacks`), next to the trainer's `trainer-*.jsonl` |
-| `RL_KERNEL_INKLING2_ATTENTION_BACKEND`, `RL_KERNEL_INKLING2_MOE_BACKEND` | strict model backends (default `reference`) |
+| `RL_KERNEL_INKLING2_ARITH=v1\|v2\|v3` | strict arithmetic contract, shared with the trainer (default `v2`); written into the environment when unset so the strict model runs the reported version |
+| `RL_KERNEL_INKLING2_READBACK_DIR=<dir>` | one JSON line per forward (or graph replay) in `sglang-gpu<device>-<pid>.jsonl`: `t`, `side`, `arith`, `backends`, `logprob`, `ptxas`, `logical_visits`, `complete`, `fallback_free`, `fallbacks`, `rows`, `graph_replay`; next to the trainer's `trainer-*.jsonl` |
+| `RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=1` | keep SGLang's decode CUDA graphs (v2/v3 only); decode runs the strict model's graph-capturable `forward_cached(..., decode=True)` |
+| `RL_KERNEL_INKLING2_GEMM_BACKEND`, `..._ATTENTION_BACKEND`, `..._MOE_BACKEND` | diagnostic per-op overrides; such a run is never a gate run (listed as fallbacks) |
 | `RL_KERNEL_INKLING2_SGLANG_MODE=passthrough` | diagnostic: load the package, serve the native model |
 | `RL_KERNEL_INKLING2_SGLANG_VERIFY_WEIGHTS=<checkpoint dir>` | after the first load, compare every weight view with the checkpoint bits; refuse to serve on a mismatch |
-| `RL_KERNEL_INKLING2_SGLANG_ROUTES_DIR=<dir>` | one file per forward: per request `rid`, positions and the `[rows, 48, 8]` routes (selection order) |
+| `RL_KERNEL_INKLING2_SGLANG_ROUTES_DIR=<dir>` | one file per eager forward: per request `rid`, positions and the `[rows, 48, 8]` routes (selection order) |
+| `RL_KERNEL_INKLING2_SGLANG_CHECK_SLOTS=1` | debug: check every KV slot the strict model writes against SGLang's (host syncs; not with decode graphs) |
+| `RL_KERNEL_INKLING2_SGLANG_CAPTURE_DIR=<dir>` | debug: per-visit residual captures of eager forwards, weight-view layout and process flags |
+
+**ptxas.** On B200 the strict kernels' bits depend on the ptxas that assembles them
+(ARITH v3: Triton's bundled ptxas and CUDA 13.0's differ from the first message-gated
+visit). Importing `flashinfer.triton`, which SGLang does, points
+`TRITON_PTXAS_BLACKWELL_PATH` at the system ptxas; the binding applies the same rule
+when it builds the strict model (`env.pin_ptxas`, an explicit value wins), and so must
+every other process whose results are compared with the engine (the trainer binding
+does; the probes' recompute does). Readback lines record the ptxas used.
 
 ## What the package does
 
@@ -78,8 +90,28 @@ per call) and counts FP32 bit mismatches against what SGLang returned.
 SGLang `99f0be56` with the Miles partial-load patch (image `radixark/miles:inkling-2-mini`),
 torch 2.14.1+cu130, the Miles engine flags.
 
-Results of this revision are pending (the full 16-prompt check and a run with small
-prefill chunks are queued). An earlier revision of the binding, on an earlier
-revision of the strict model, gave 0 FP32 bit mismatches against `forward_full` on 4
-prompts (11,100 prefill and 64 sampled values each for solo, concurrent and
-post-update requests), and the passthrough mode matched native SGLang bitwise.
+Each row: 16 prompts (49,285 scored positions), sampled continuations of 64 tokens
+solo, 16 concurrent and in a 16-request throughput batch, before and after a Miles-style
+weight update; every set compared with the strict model's `forward_full` recompute.
+v1/v2 rows: strict model `22e79b61e` or earlier; v3 rows: strict model `ecf684089` (v3 is
+not in the strict model this branch carries yet), with ptxas pinned on both sides.
+
+| Strict arithmetic | Engine | FP32 bit mismatches vs `forward_full` (8 sets) | Generated tok/s, 16 × 64 |
+| --- | --- | --- | --- |
+| v1 (det GEMM, reference attention / MoE) | eager | 0 | 7.5 |
+| v2 (tensor-core GEMM, Triton attention / MoE) | eager | 0 | 94 |
+| v2 | decode CUDA graph | 0 | 367 |
+| v3 (v2 + fused tree norms, full-table LM-head logprob) | eager | 0 | 116 |
+| v3 | decode CUDA graph | 0 | 404 |
+| native SGLang (same flags, same workload) | decode CUDA graph | – | 904–912 |
+
+Also 0 bit mismatches: strict solo vs 16 concurrent (prefill and sampling, all rows);
+512-token chunked prefill (v1); 4K and 32K-token documents, 128/512-token chunks and
+unrelated-row replacement (INK-34/71, v1). Passthrough mode matches native SGLang
+bitwise on single requests. Every strict forward recorded 48 visits, fallback-free;
+694 weight views equal the checkpoint after load.
+
+Two engine-specific effects found on the way, both handled in the binding: SGLang's
+weight loaders write `param.data.copy_`, a new tensor object, so caches keyed on a
+weight's version counter would go stale (the binding bumps its views' versions after
+each update); and the ptxas choice above.

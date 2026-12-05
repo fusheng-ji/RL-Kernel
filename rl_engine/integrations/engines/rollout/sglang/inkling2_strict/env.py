@@ -11,7 +11,7 @@ on the Miles-binding branch; same names, same values):
     (``t``, ``side``, ``arith``, ``backends``, ``logical_visits``, ``complete``, ``fallback_free``,
     ``fallbacks``), read per step by ``miles_run_report --readback``.
 ``RL_KERNEL_INKLING2_ARITH``
-    the strict arithmetic contract, ``v1`` (default) or ``v2``; it selects the
+    the strict arithmetic contract, ``v1``, ``v2`` (default) or ``v3``; it selects the
     GEMM, attention and MoE backends together (:data:`ARITH_BACKENDS`), so the
     trainer and SGLang cannot mix contracts.
 ``RL_KERNEL_INKLING2_GEMM_BACKEND`` / ``..._ATTENTION_BACKEND`` / ``..._MOE_BACKEND``
@@ -26,7 +26,9 @@ SGLang only (diagnostics):
 ``RL_KERNEL_INKLING2_SGLANG_VERIFY_WEIGHTS``
     checkpoint dir: after the first load every weight view is compared bitwise.
 ``RL_KERNEL_INKLING2_SGLANG_ROUTES_DIR``
-    one file per forward with each request's ``[rows, 48, 8]`` routes.
+    one file per eager forward with each request's ``[rows, 48, 8]`` routes.
+``RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH``
+    ``1``: keep SGLang's decode CUDA graphs (ARITH v2 or v3; prefill stays eager).
 
 SGLang loads this package through its own ``SGLANG_EXTERNAL_MODEL_PACKAGE``
 (value :data:`PACKAGE`).
@@ -44,14 +46,20 @@ MOE_BACKEND = PREFIX + "MOE_BACKEND"
 SGLANG_MODE = PREFIX + "SGLANG_MODE"
 VERIFY_WEIGHTS = PREFIX + "SGLANG_VERIFY_WEIGHTS"
 ROUTES_DIR = PREFIX + "SGLANG_ROUTES_DIR"
+DECODE_GRAPH = PREFIX + "SGLANG_DECODE_GRAPH"
+CAPTURE_DIR = PREFIX + "SGLANG_CAPTURE_DIR"  # diagnostics: per-visit residuals of eager forwards
 PACKAGE = "rl_engine.integrations.engines.rollout.sglang.inkling2_strict"
 MODES = ("passthrough", "strict")
-DEFAULT_ARITH = "v1"
-# same table as rl_engine.integrations.common.inkling2_strict_env (trainer side)
+DEFAULT_ARITH = "v2"
+# same table as rl_engine.integrations.common.inkling2_strict_env (trainer side); used for
+# readback lines only: the strict model selects its own backends from the same variables
 ARITH_BACKENDS: dict[str, dict[str, str]] = {
     "v1": {"gemm": "det", "attention": "reference", "moe": "reference"},
     "v2": {"gemm": "tc", "attention": "triton", "moe": "triton"},
+    "v3": {"gemm": "tc", "attention": "triton", "moe": "triton"},  # + fused norms and LM head
 }
+# how the reported selected-token logprob is computed
+ARITH_LOGPROB: dict[str, str] = {"v1": "unembed", "v2": "unembed", "v3": "lm_head_tc"}
 _OVERRIDES = {"gemm": GEMM_BACKEND, "attention": ATTENTION_BACKEND, "moe": MOE_BACKEND}
 
 
@@ -78,7 +86,7 @@ def arith(env=None) -> str:
 
 
 def backend_names(env=None) -> dict:
-    """``{"arith", "gemm", "attention", "moe", "overrides"}`` for this process."""
+    """``{"arith", "gemm", "attention", "moe", "logprob", "overrides"}`` for this process."""
     env = os.environ if env is None else env
     version = arith(env)
     names = dict(ARITH_BACKENDS[version])
@@ -88,18 +96,88 @@ def backend_names(env=None) -> dict:
         if value and value != names[op]:
             names[op] = value
             overrides.append(f"{op}={value}")
-    return {"arith": version, **names, "overrides": overrides}
+    return {"arith": version, **names, "logprob": ARITH_LOGPROB[version], "overrides": overrides}
 
 
-def backends(env=None) -> dict[str, str]:
-    """Strict model constructor arguments for the selected contract."""
-    names = backend_names(env)
-    return {"attention_backend": names["attention"], "moe_backend": names["moe"]}
+def pin_arith(env=None) -> str:
+    """Write the contract's version into the environment when it is unset, so the strict
+    model (which reads ``RL_KERNEL_INKLING2_ARITH`` with its own default) runs the same
+    version this process reports."""
+    env = os.environ if env is None else env
+    version = arith(env)
+    env.setdefault(ARITH, version)
+    return version
 
 
-def select_gemm_backend(env=None) -> str:
-    """The strict model reads its dense-GEMM backend from ``GEMM_BACKEND`` at every call;
-    pin it to the contract's choice for this process (an explicit value is an override)."""
-    name = backend_names(env)["gemm"]
-    os.environ[GEMM_BACKEND] = name
-    return name
+def decode_graph(env=None) -> bool:
+    env = os.environ if env is None else env
+    value = env.get(DECODE_GRAPH, "0")
+    if value not in ("0", "1"):
+        raise ValueError(f"{DECODE_GRAPH}={value!r}; expected 0 or 1")
+    if value == "1":
+        names = backend_names(env)
+        if names["arith"] == "v1" or names["overrides"]:
+            raise ValueError(f"{DECODE_GRAPH}=1 needs {ARITH}=v2 or v3 without per-op overrides")
+    return value == "1"
+
+
+PTXAS_BLACKWELL = "TRITON_PTXAS_BLACKWELL_PATH"
+
+
+def pin_ptxas(env=None) -> str | None:
+    """Fix the ptxas Triton uses for Blackwell before any strict kernel compiles.
+
+    The strict kernels' bits depend on the ptxas that assembles them (B200, ARITH v3:
+    Triton's bundled ptxas vs CUDA 13.0's differ from the first message-gated visit).
+    ``flashinfer.triton`` sets ``TRITON_PTXAS_BLACKWELL_PATH`` to the system ptxas
+    (CUDA >= 13) when it is imported, so a process's choice would depend on its imports.
+    Apply the same rule up front, unless the variable is already set, so the engine,
+    the trainer and an offline recompute assemble the same code.
+    """
+    import re
+    import shutil
+    import subprocess
+
+    env = os.environ if env is None else env
+    if env.get(PTXAS_BLACKWELL):
+        return env[PTXAS_BLACKWELL]
+    ptxas = shutil.which("ptxas")
+    if not ptxas:
+        return None
+    try:
+        out = subprocess.check_output([ptxas, "--version"], stderr=subprocess.STDOUT).decode()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    m = re.search(r"release (\d+)\.", out)
+    if m and int(m.group(1)) >= 13:
+        env[PTXAS_BLACKWELL] = ptxas
+        return ptxas
+    return None
+
+
+PTXAS_VARS = ("TRITON_PTXAS_PATH", PTXAS_BLACKWELL)
+_RELEASES: dict[str, str | None] = {}
+
+
+def _ptxas_release(path: str) -> str | None:
+    """``"13.0"``-style release of a ptxas binary (cached: readback lines are per forward)."""
+    if path not in _RELEASES:
+        import re
+        import subprocess
+
+        try:
+            out = subprocess.check_output([path, "--version"], stderr=subprocess.STDOUT).decode()
+        except (OSError, subprocess.CalledProcessError):
+            out = ""
+        m = re.search(r"release (\d+\.\d+)", out)
+        _RELEASES[path] = m.group(1) if m else None
+    return _RELEASES[path]
+
+
+def ptxas_record(env=None) -> dict:
+    """``{var: {"path", "release"} or None}`` for ``TRITON_PTXAS_*``, as the trainer records."""
+    env = os.environ if env is None else env
+    return {
+        var: {"path": env[var], "release": _ptxas_release(env[var])} if env.get(var) else None
+        for var in PTXAS_VARS
+    }
