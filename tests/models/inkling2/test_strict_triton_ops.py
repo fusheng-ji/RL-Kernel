@@ -114,7 +114,7 @@ def _attn_res_inputs(n_sources, tokens, addend, seed=0):
     return srcs, q, add
 
 
-@pytest.mark.parametrize("n_sources", [1, 2, 5, 9])
+@pytest.mark.parametrize("n_sources", [1, 2, 3, 4, 5, 6, 7, 8, 9])
 @pytest.mark.parametrize("addend", [False, True])
 def test_attn_res_forward_bitwise_and_invariant(n_sources, addend):
     srcs, q, add = _attn_res_inputs(n_sources, 400, addend)
@@ -459,3 +459,26 @@ def test_forward_ops_capture_in_cuda_graph():
     torch.cuda.synchronize()
     for a, b in zip(captured, eager, strict=True):
         assert torch.equal(a, b)
+
+
+@pytest.mark.parametrize("n_sources", [1, 2, 3, 4, 5, 6, 7, 8])
+def test_attn_res_hard_data_bitwise(n_sources):
+    """Real width, odd token count, deep-residual magnitudes, peaked softmax."""
+    tokens = 1031
+    g = torch.Generator(device="cuda").manual_seed(26 + n_sources)
+
+    def rows(dtype=torch.bfloat16):
+        x = torch.randn(tokens, HIDDEN, device=_dev(), generator=g)
+        scale = torch.empty(tokens, 1, device=_dev()).uniform_(-7, 7, generator=g).exp()
+        x = x * scale
+        x[::11] = 0
+        return x.to(dtype)
+
+    blocks = [rows() for _ in range(n_sources - 1)]
+    partial = rows(torch.float32)
+    add = rows(torch.float32)
+    for scale in (1.0, 30.0, 300.0):
+        q = torch.randn(HIDDEN, device=_dev(), generator=g) * scale
+        expected = block_attention_residual(blocks, partial, q, partial_addend=add)
+        actual = block_attention_residual_strict(blocks, partial, q, partial_addend=add)
+        assert torch.equal(actual.view(torch.int32), expected.view(torch.int32))

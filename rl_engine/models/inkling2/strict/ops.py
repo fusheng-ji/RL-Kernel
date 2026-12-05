@@ -14,11 +14,12 @@ model (``miles/backends/torchtitan_utils/models/inkling2``).
 from __future__ import annotations
 
 import os
-from typing import Callable
+from typing import Any, Callable
 
 import torch
 
-from rl_engine.models.inkling2.norm_clip import inkling_l2_clip, inkling_rmsnorm
+from rl_engine.models.inkling2.norm_clip import inkling_l2_clip_strict, inkling_rmsnorm
+from rl_engine.models.inkling2.relative_bias import project_relative_logits_strict
 from rl_engine.ops.norm.fixed_tree import fixed_sum_last
 
 from .weights import ControllerWeights
@@ -80,19 +81,62 @@ def gemm_fp32(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
 _GEMM_BACKENDS: dict[str, tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor], str]] = {
     "det": (gemm_fp32, GEMM_KERNEL_ID),
 }
+# Optional per-backend linear ops that return ``det_linear``'s three products
+# already in the requested dtype (the cast done in the kernel epilogue):
+# ``forward(x, w, out_dtype)``, ``input_grad(grad, w, dtype)`` and
+# ``weight_grad(grad, x, dtype)``. They must give exactly the values of the
+# backend's ``fn(...).to(dtype)``: the same FP32 accumulation, rounded once.
+_LINEAR_OPS: dict[str, Any] = {}
 
 
 def register_gemm_backend(
-    name: str, fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor], kernel_id: str
+    name: str,
+    fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+    kernel_id: str,
+    *,
+    linear: Any = None,
 ) -> None:
-    """Make ``fn`` selectable with ``RL_KERNEL_INKLING2_GEMM_BACKEND=<name>``."""
+    """Make ``fn`` selectable with ``RL_KERNEL_INKLING2_GEMM_BACKEND=<name>``.
+
+    ``linear`` optionally gives ``det_linear`` fused-cast ops for this backend;
+    its ``kernel_id`` (when present) replaces ``kernel_id`` in the evidence.
+    """
     if not kernel_id:
         raise ValueError("GEMM backend needs a kernel_id")
+    if linear is not None:
+        kernel_id = getattr(linear, "kernel_id", kernel_id)
+        _LINEAR_OPS[name] = linear
+    else:
+        _LINEAR_OPS.pop(name, None)
     _GEMM_BACKENDS[name] = (fn, kernel_id)
 
 
+def _register_tc() -> None:
+    """ink56-moe-kernels' tensor-core backend under its env-contract name ``tc``.
+
+    ``det_linear`` uses its fused-cast ops (BF16 straight from the epilogue);
+    the values equal ``fast_gemm_fp32(...).to(dtype)``.
+    """
+    from rl_engine.models.inkling2.dense_linear import (
+        FAST_GEMM_KERNEL_ID,
+        FAST_LINEAR_OPS,
+        fast_gemm_fp32,
+    )
+
+    register_gemm_backend("tc", fast_gemm_fp32, FAST_GEMM_KERNEL_ID, linear=FAST_LINEAR_OPS)
+
+
+def _backend_name() -> str:
+    from .arith import backend_names
+
+    name = backend_names()["gemm"]
+    if name == "tc" and name not in _GEMM_BACKENDS:
+        _register_tc()
+    return name
+
+
 def _linear_gemm() -> tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor], str]:
-    name = os.environ.get(GEMM_BACKEND_ENV, "det")
+    name = _backend_name()
     try:
         return _GEMM_BACKENDS[name]
     except KeyError:
@@ -100,6 +144,13 @@ def _linear_gemm() -> tuple[Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
         raise KeyError(
             f"{GEMM_BACKEND_ENV}={name!r} is not registered: {sorted(_GEMM_BACKENDS)}"
         ) from None
+
+
+def _linear_ops() -> Any:
+    """The selected backend's fused-cast linear ops, or None."""
+    name = _backend_name()
+    _linear_gemm()  # same error for an unknown backend
+    return _LINEAR_OPS.get(name)
 
 
 def gemm_kernel_id() -> str:
@@ -140,16 +191,27 @@ class _DetLinear(torch.autograd.Function):
     @staticmethod
     def forward(ctx, x, weight, out_dtype):
         ctx.save_for_backward(x, weight)
+        ops = _linear_ops()
+        ctx.ops = ops
+        if ops is not None:
+            return ops.forward(x, weight, out_dtype)
         return linear_gemm_fp32(x, weight.t()).to(out_dtype)
 
     @staticmethod
     def backward(ctx, grad):
         x, weight = ctx.saved_tensors
+        ops = ctx.ops
         dx = dw = None
         if ctx.needs_input_grad[0]:
-            dx = linear_gemm_fp32(grad, weight).to(x.dtype)
+            if ops is not None:
+                dx = ops.input_grad(grad, weight, x.dtype)
+            else:
+                dx = linear_gemm_fp32(grad, weight).to(x.dtype)
         if ctx.needs_input_grad[1]:
-            dw = linear_gemm_fp32(grad.t(), x).to(weight.dtype)
+            if ops is not None:
+                dw = ops.weight_grad(grad, x, weight.dtype)
+            else:
+                dw = linear_gemm_fp32(grad.t(), x).to(weight.dtype)
         return dx, dw, None
 
 
@@ -160,6 +222,22 @@ def det_linear(
     if x.dtype != torch.bfloat16 or weight.dtype != torch.bfloat16:
         raise TypeError("strict linear expects BF16 input and weight")
     return _DetLinear.apply(x, weight, out_dtype)
+
+
+def det_linear_multi(
+    x: torch.Tensor, weights: list[torch.Tensor], out_dtype: torch.dtype = torch.bfloat16
+) -> list[torch.Tensor]:
+    """Several linears on one input as one GEMM over the concatenated weights.
+
+    Output columns are independent in every registered backend (fixed tile, K
+    order per element), so each result equals ``det_linear(x, w)`` bit for bit;
+    only ``dX`` is reduced in one GEMM. The weights are concatenated on every
+    call: no cache, because an engine may update a weight in place through a
+    different tensor object (``param.data.copy_``) that a cache cannot see.
+    """
+    cat = torch.cat(weights)
+    out = det_linear(x, cat, out_dtype)
+    return [part.contiguous() for part in out.split([w.shape[0] for w in weights], dim=1)]
 
 
 def fold_last(values: torch.Tensor) -> torch.Tensor:
@@ -176,12 +254,23 @@ def rmsnorm(x: torch.Tensor, weight: torch.Tensor | None, eps: float, out_dtype=
 
 
 def l2_clip(x, *, threshold: float, scale=None, output_scale=None) -> torch.Tensor:
-    """Miles ``QKL2Clip``: FP32 scale, fixed-tree head norm, clip, cast; optional tau."""
-    return inkling_l2_clip(x, threshold=threshold, scale=scale, output_scale=output_scale)
+    """Miles ``QKL2Clip``: FP32 scale, fixed-tree head norm, clip, cast; optional tau.
+
+    One fused Triton kernel (ink56-ops-kernels), bit-identical to ``inkling_l2_clip``.
+    """
+    return inkling_l2_clip_strict(x, threshold=threshold, scale=scale, output_scale=output_scale)
 
 
 def relative_logits(r: torch.Tensor, proj: torch.Tensor) -> torch.Tensor:
-    """``einsum('thd,de->the', r, proj.bf16)``: FP32 channel-order fold, one BF16 cast."""
+    """``einsum('thd,de->the', r, proj.bf16)``: FP32 channel-order fold, one BF16 cast.
+
+    Triton kernel of ink56-ops-kernels with ``exact=True`` (bit-identical to the
+    eager fold of ``project_relative_logits``) for the released geometry
+    (d_rel 16, extent 1024); other geometries run that eager fold directly.
+    """
+    if r.shape[-1] == 16 and proj.shape == (16, 1024):
+        return project_relative_logits_strict(r, proj, exact=True)
+    # Other geometries (small test models): the same channel-order fold, eager.
     w = proj.to(r.dtype).float()
     rf = r.float()
     out = rf[..., 0:1] * w[0]
@@ -288,16 +377,27 @@ def lm_head_logits(hidden: torch.Tensor, unembed: torch.Tensor, valid: int, cap:
 
 
 def selected_logprob(capped_logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
-    """Batch-invariant Triton selected-token log-softmax (temperature 1, ignore -100)."""
+    """Batch-invariant Triton selected-token log-softmax (temperature 1, ignore -100).
+
+    The eager target-range check (a host sync) runs only with
+    ``RL_KERNEL_INKLING2_STRICT_DEBUG=1``; the kernel call is the same either way.
+    """
     from rl_engine.models.inkling2.lm_head_logprob import selected_logprob as _selected
 
-    return _selected(capped_logits, targets)
+    if os.environ.get("RL_KERNEL_INKLING2_STRICT_DEBUG") == "1":
+        return _selected(capped_logits, targets)
+    from rl_engine.backends.shared.triton.logprob.batch_invariant_logp import (
+        TritonBatchInvariantLogpOp,
+    )
+
+    return TritonBatchInvariantLogpOp()(capped_logits, targets, ignore_index=-100)
 
 
 __all__ = [
     "GEMM_BACKEND_ENV",
     "GEMM_KERNEL_ID",
     "det_linear",
+    "det_linear_multi",
     "det_matmul",
     "gemm_fp32",
     "gemm_kernel_id",

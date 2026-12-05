@@ -11,9 +11,17 @@ keep their own module tree (Miles TorchTitan) call these and
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 
 import torch
+
+DEBUG_ENV = "RL_KERNEL_INKLING2_STRICT_DEBUG"
+
+
+def debug_checks() -> bool:
+    """Eager input checks that synchronize with the host (off unless the env is 1)."""
+    return os.environ.get(DEBUG_ENV) == "1"
 
 
 @dataclass
@@ -25,9 +33,13 @@ class StrictLayout:
     state_index: torch.Tensor  # [S, taps-1] rows of cat(state, x): next state, oldest first
     num_segments: int
     taps: int  # kernel taps - 1 (history length)
+    cu_seqlens: torch.Tensor  # [S + 1] int32 row boundaries of the segments
+    seg_start: torch.Tensor  # [S] int32 position of each segment's first row
     # Training attention key table over the fresh K/V rows (block_size 1); None for inference.
     block_table: torch.Tensor | None = None
     block_size: int = 1
+    # Per-forward memo for backends (e.g. attention launch metadata).
+    memo: dict = field(default_factory=dict)
 
 
 def log_scaling_tau(pos: torch.Tensor, n_floor: int, alpha: float) -> torch.Tensor:
@@ -57,33 +69,50 @@ def _history_index(seg, local, starts, lengths, num_segments: int, taps: int):
 def full_layout(
     positions: torch.Tensor,
     *,
+    cu_seqlens: torch.Tensor | None = None,
     sconv_kernel: int = 4,
     log_n_floor: int = 8192,
     log_alpha: float = 0.1,
 ) -> StrictLayout:
-    """Packed training layout; ``positions`` restart at 0 at every document (Miles)."""
+    """Packed training layout; ``positions`` restart at 0 at every document (Miles).
+
+    ``cu_seqlens`` ([docs + 1], int, on the positions device) names the document
+    boundaries; with it the layout needs no host synchronization. Without it the
+    boundaries are found from ``positions == 0`` (one sync for the document count).
+    Position checks run only with ``RL_KERNEL_INKLING2_STRICT_DEBUG=1``.
+    """
     pos = positions.long()
     n = pos.shape[0]
-    if pos.ndim != 1 or n == 0 or int(pos[0]) != 0:
-        raise ValueError("positions must be a nonempty 1-D packed sequence starting at 0")
-    steps = pos[1:] - pos[:-1]
-    if bool(((steps != 1) & (pos[1:] != 0)).any()):
-        raise ValueError("positions must count 0, 1, 2, ... within each document")
-    starts = torch.nonzero(pos == 0).flatten()
-    lengths = torch.diff(starts, append=torch.tensor([n], device=pos.device))
+    if pos.ndim != 1 or n == 0:
+        raise ValueError("positions must be a nonempty 1-D packed sequence")
+    if cu_seqlens is None:
+        starts = torch.nonzero(pos == 0).flatten()
+    else:
+        starts = cu_seqlens[:-1].to(device=pos.device, dtype=torch.long)
+    num_segments = starts.shape[0]
+    lengths = torch.diff(starts, append=torch.full((1,), n, device=pos.device))
     seg = torch.cumsum((pos == 0).long(), 0) - 1
-    width = int(lengths.max())
-    table = (starts[:, None] + torch.arange(width, device=pos.device)[None, :]).clamp(max=n - 1)
+    if debug_checks():
+        steps = pos[1:] - pos[:-1]
+        if int(pos[0]) != 0 or bool(((steps != 1) & (pos[1:] != 0)).any()):
+            raise ValueError("positions must count 0, 1, 2, ... within each document")
+        if cu_seqlens is not None and not torch.equal(torch.nonzero(pos == 0).flatten(), starts):
+            raise ValueError("cu_seqlens disagree with positions")
+    # Width n (not the longest document) keeps the table shape host-known.
+    table = (starts[:, None] + torch.arange(n, device=pos.device)[None, :]).clamp(max=n - 1)
     taps = sconv_kernel - 1
-    hist_index, state_index = _history_index(seg, pos, starts, lengths, len(starts), taps)
+    hist_index, state_index = _history_index(seg, pos, starts, lengths, num_segments, taps)
+    bounds = torch.cat((starts, torch.full((1,), n, device=pos.device, dtype=starts.dtype)))
     return StrictLayout(
         seg=seg,
         pos=pos,
         tau=log_scaling_tau(pos, log_n_floor, log_alpha),
         hist_index=hist_index,
         state_index=state_index,
-        num_segments=len(starts),
+        num_segments=num_segments,
         taps=taps,
+        cu_seqlens=bounds.to(torch.int32),
+        seg_start=torch.zeros(num_segments, device=pos.device, dtype=torch.int32),
         block_table=table.to(torch.int32),
         block_size=1,
     )
@@ -121,6 +150,45 @@ def cached_layout(
         state_index=state_index,
         num_segments=len(segments),
         taps=taps,
+        cu_seqlens=torch.cat((starts, counts.sum().view(1))).to(torch.int32),
+        seg_start=prefix.to(torch.int32),
+    )
+
+
+def decode_layout(
+    positions: torch.Tensor,
+    *,
+    sconv_kernel: int = 4,
+    log_n_floor: int = 8192,
+    log_alpha: float = 0.1,
+) -> StrictLayout:
+    """One new row per sequence, positions on the GPU: no host value at all.
+
+    Row ``i`` is sequence ``i`` at document position ``positions[i]`` (its
+    prefix length). Everything is derived on the device from ``positions`` and
+    the batch size, so the layout can be captured once in a CUDA graph and
+    replayed with new positions (SGLang decode).
+    """
+    pos = positions.long()
+    b = pos.shape[0]
+    if pos.ndim != 1 or b == 0:
+        raise ValueError("decode positions must be a nonempty 1-D tensor")
+    device = pos.device
+    seg = torch.arange(b, device=device)
+    taps = sconv_kernel - 1
+    hist_index, state_index = _history_index(
+        seg, torch.zeros_like(seg), seg, torch.ones_like(seg), b, taps
+    )
+    return StrictLayout(
+        seg=seg,
+        pos=pos,
+        tau=log_scaling_tau(pos, log_n_floor, log_alpha),
+        hist_index=hist_index,
+        state_index=state_index,
+        num_segments=b,
+        taps=taps,
+        cu_seqlens=torch.arange(b + 1, device=device, dtype=torch.int32),
+        seg_start=pos.to(torch.int32),
     )
 
 
