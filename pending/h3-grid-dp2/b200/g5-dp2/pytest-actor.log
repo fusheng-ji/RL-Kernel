@@ -1,0 +1,183 @@
+........................................................FFFF............ [ 78%]
+....................                                                     [100%]
+=================================== FAILURES ===================================
+_ TestG5InjectTarget.test_a_rank_of_another_stage_accepts_a_tensor_it_does_not_hold _
+
+self = <tests.models.minimax_h3.test_h3_grid_actor.TestG5InjectTarget object at 0x7fff2503caa0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ffd01c830b0>
+
+    def test_a_rank_of_another_stage_accepts_a_tensor_it_does_not_hold(self, monkeypatch):
+>       assert self._target(monkeypatch, 1, "30.attn.to_v.A:5") == ("30.attn.to_v.A", 5)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/models/minimax_h3/test_h3_grid_actor.py:580: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/models/minimax_h3/test_h3_grid_actor.py:577: in _target
+    return g5._inject_target(actor, spec, "cpu")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/validation/models/h3_grid_train_step.py:183: in _inject_target
+    held = torch.tensor([int(dist.get_rank() != int(at) or name in actor.names)], device=device)
+                             ^^^^^^^^^^^^^^^
+<E>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:3206: in get_rank
+    default_pg = _get_default_group()
+                 ^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _get_default_group() -> ProcessGroup:
+        """Get the default process group created by init_process_group."""
+        if not is_initialized():
+>           raise ValueError(
+                "Default process group has not been initialized, "
+                "please make sure to call init_process_group."
+            )
+E           ValueError: Default process group has not been initialized, please make sure to call init_process_group.
+
+<E>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:1981: ValueError
+__________ TestG5InjectTarget.test_the_injected_rank_holds_the_tensor __________
+
+self = <tests.models.minimax_h3.test_h3_grid_actor.TestG5InjectTarget object at 0x7fff2503cd40>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ffd01da9ac0>
+
+    def test_the_injected_rank_holds_the_tensor(self, monkeypatch):
+>       assert self._target(monkeypatch, 5, "30.attn.to_v.A:5") == ("30.attn.to_v.A", 5)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/models/minimax_h3/test_h3_grid_actor.py:583: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/models/minimax_h3/test_h3_grid_actor.py:577: in _target
+    return g5._inject_target(actor, spec, "cpu")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/validation/models/h3_grid_train_step.py:183: in _inject_target
+    held = torch.tensor([int(dist.get_rank() != int(at) or name in actor.names)], device=device)
+                             ^^^^^^^^^^^^^^^
+<E>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:3206: in get_rank
+    default_pg = _get_default_group()
+                 ^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _get_default_group() -> ProcessGroup:
+        """Get the default process group created by init_process_group."""
+        if not is_initialized():
+>           raise ValueError(
+                "Default process group has not been initialized, "
+                "please make sure to call init_process_group."
+            )
+E           ValueError: Default process group has not been initialized, please make sure to call init_process_group.
+
+<E>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:1981: ValueError
+_ TestG5InjectTarget.test_the_injected_rank_refuses_a_tensor_it_does_not_hold __
+
+self = <tests.models.minimax_h3.test_h3_grid_actor.TestG5InjectTarget object at 0x7fff2503cfe0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ffd01da9550>
+
+    def test_the_injected_rank_refuses_a_tensor_it_does_not_hold(self, monkeypatch):
+        with pytest.raises(SystemExit, match="rank 5 holds no LoRA tensor"):
+>           self._target(monkeypatch, 5, "31.attn.to_v.A:5")
+
+tests/models/minimax_h3/test_h3_grid_actor.py:587: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/models/minimax_h3/test_h3_grid_actor.py:577: in _target
+    return g5._inject_target(actor, spec, "cpu")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/validation/models/h3_grid_train_step.py:183: in _inject_target
+    held = torch.tensor([int(dist.get_rank() != int(at) or name in actor.names)], device=device)
+                             ^^^^^^^^^^^^^^^
+<E>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:3206: in get_rank
+    default_pg = _get_default_group()
+                 ^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _get_default_group() -> ProcessGroup:
+        """Get the default process group created by init_process_group."""
+        if not is_initialized():
+>           raise ValueError(
+                "Default process group has not been initialized, "
+                "please make sure to call init_process_group."
+            )
+E           ValueError: Default process group has not been initialized, please make sure to call init_process_group.
+
+<E>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:1981: ValueError
+____ TestG5InjectTarget.test_every_rank_refuses_when_the_injected_rank_does ____
+
+self = <tests.models.minimax_h3.test_h3_grid_actor.TestG5InjectTarget object at 0x7fff25015c70>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ffd01daa930>
+
+    def test_every_rank_refuses_when_the_injected_rank_does(self, monkeypatch):
+        with pytest.raises(SystemExit, match="rank 5 holds no LoRA tensor"):
+>           self._target(monkeypatch, 1, "31.attn.to_v.A:5", elsewhere_missing=True)
+
+tests/models/minimax_h3/test_h3_grid_actor.py:591: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/models/minimax_h3/test_h3_grid_actor.py:577: in _target
+    return g5._inject_target(actor, spec, "cpu")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/validation/models/h3_grid_train_step.py:183: in _inject_target
+    held = torch.tensor([int(dist.get_rank() != int(at) or name in actor.names)], device=device)
+                             ^^^^^^^^^^^^^^^
+<E>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:3206: in get_rank
+    default_pg = _get_default_group()
+                 ^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _get_default_group() -> ProcessGroup:
+        """Get the default process group created by init_process_group."""
+        if not is_initialized():
+>           raise ValueError(
+                "Default process group has not been initialized, "
+                "please make sure to call init_process_group."
+            )
+E           ValueError: Default process group has not been initialized, please make sure to call init_process_group.
+
+<E>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py:1981: ValueError
+=============================== warnings summary ===============================
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+  <E>/lib/python3.12/site-packages/quack/copy_utils.py:15: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum, block_copy
+
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+  <E>/lib/python3.12/site-packages/quack/copy_utils.py:562: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    layout_c: cutlass.utils.LayoutEnum,
+
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+  <E>/lib/python3.12/site-packages/quack/sm90_utils.py:11: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum
+
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+  <E>/lib/python3.12/site-packages/quack/gemm_base.py:13: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum
+
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+  <E>/lib/python3.12/site-packages/quack/gemm_sm90.py:21: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum, SmemPartition
+
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+  <E>/lib/python3.12/site-packages/quack/gemm_sm90.py:21: DeprecationWarning: cutlass.utils.SmemPartition is deprecated; use cutlass.memory.SmemPartition instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum, SmemPartition
+
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+  <E>/lib/python3.12/site-packages/quack/gemm_sm100.py:25: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum
+
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+  <E>/lib/python3.12/site-packages/quack/dsl/smem_struct.py:32: DeprecationWarning: cutlass.utils.SmemPartition is deprecated; use cutlass.memory.SmemPartition instead. It will be removed in a future release.
+    from cutlass.utils import SmemPartition
+
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+tests/models/minimax_h3/test_h3_grid_actor.py::TestSequenceParallelChoice::test_auto_reaches_the_grid_execution_and_the_readback
+  <E>/lib/python3.12/site-packages/quack/gemm_sm120.py:43: DeprecationWarning: cutlass.utils.SmemPartition is deprecated; use cutlass.memory.SmemPartition instead. It will be removed in a future release.
+    from cutlass.utils import SmemPartition
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/models/minimax_h3/test_h3_grid_actor.py::TestG5InjectTarget::test_a_rank_of_another_stage_accepts_a_tensor_it_does_not_hold
+FAILED tests/models/minimax_h3/test_h3_grid_actor.py::TestG5InjectTarget::test_the_injected_rank_holds_the_tensor
+FAILED tests/models/minimax_h3/test_h3_grid_actor.py::TestG5InjectTarget::test_the_injected_rank_refuses_a_tensor_it_does_not_hold
+FAILED tests/models/minimax_h3/test_h3_grid_actor.py::TestG5InjectTarget::test_every_rank_refuses_when_the_injected_rank_does
+4 failed, 88 passed, 17 warnings in 146.02s (0:02:26)
