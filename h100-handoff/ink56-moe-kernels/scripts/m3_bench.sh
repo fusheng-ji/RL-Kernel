@@ -23,4 +23,8 @@ for size in train decode; do
   echo "dense_$size rc=$?"
   "$PY" "$THIS_DIR/scripts/dense_table.py" "$OUT/dense_$size.jsonl" "$THIS_DIR/reference/b200-dense-$size.jsonl" > "$OUT/dense_${size}_table.md"
 done
+# Reuse path vs every GEMM on the Triton kernels: speed, peak memory, and the
+# bit checks behind it (one-group batch invariance, dense dW, hot expert).
+"$PY" -m benchmarks.operators.moe.reuse_vs_triton_inkling2 --out "$OUT/reuse.jsonl" > "$OUT/reuse.txt" 2>&1
+echo "reuse rc=$?"
 finish

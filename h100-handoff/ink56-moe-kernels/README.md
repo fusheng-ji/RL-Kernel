@@ -1,5 +1,34 @@
 # H100 handoff: INK-56 MoE kernels for Inkling 2 Mini, 1 H100 (2026-12-04)
 
+## Revision r2 (2026-12-06): library reuse. Run this round with `TAG=r2`
+
+Round r1 (handoff `da765fdce`) passed on H100: every gate was green and the bits were equal to B200. Since then the code follows the RFC #420 reuse rule. Where a batch-invariant library GEMM gives the same bits, the model now uses it:
+
+- **Experts:** the BF16 gate/up and down GEMMs (forward, dX, dW) now run on `torch._grouped_mm` (CUTLASS grouped GEMM, no split-K).
+- **Dense layers:** the BF16-output forward and input gradient run on `torch._grouped_mm` with one group.
+- **Still on the INK-56 Triton kernels:** the FP32 router (forward and backward), the softcapped SwiGLU and its backward, the route plan and combine, every FP32 output (LM head, router), and the dense weight gradient. The dense weight gradient's ≥ 1024-row chunk fold is part of the strict v2/v3 gradient contract.
+- **Code:** `6d6765479`. Benchmarks: `57d67cea6` (prior-art runner) and `461cdb714` (reuse vs Triton). `reference/code-ids.txt` is updated, so r1 trees no longer pass `CODE_OK`.
+- **Kernel ids:** the Triton id stays and gets a suffix naming the library: `+bf16-experts=torch._grouped_mm[cutlass,no-split-k]` and `+bf16-fwd-dx=torch._grouped_mm[cutlass,no-split-k]`.
+
+On B200 the reuse path gives the Triton kernels' bits everywhere:
+- op level;
+- the strict model's v2/v3 P2;
+- all 670 weight gradients.
+
+This round checks the same on H100. Run the same four stages, one GPU each, with the same rules, setup and launch lines as r1, and a new `TAG=r2`. What is new per stage:
+
+| Stage | New in r2 | Gate |
+| --- | --- | --- |
+| M0 | nothing (the Triton kernels and launch configs are unchanged) | as r1 |
+| M1 | `test_grouped_mm_reuse_matches_triton_kernels` (3 cases: experts fwd/dX/dW13/dW2, incl. one expert holding all 3000 tokens) and `test_bf16_grouped_mm_reuse_matches_triton_kernel` (36 cases: every dense shape at 1/513/5000 rows). The r1 xfail candidate `test_forward_matches_torch_grouped_mm_bitwise` is gone. Expect r1's 17 skips, nothing else | **0 failed** |
+| M2 | `h100_r1_compare.txt`: the reuse-path hashes against `reference/h100-r1-hashes.json` (r1 on H100, every GEMM on Triton) | `RUNS_IDENTICAL` **and** `SAME_AS_H100_R1` |
+| M3 | `reuse.jsonl` / `reuse.txt`: `reuse_vs_triton_inkling2.py`, which reports the reuse path vs every GEMM on Triton (fwd+bwd ms, peak MiB) for MoE EP1 / EP8 rank and the 8 dense layers, plus the bit checks behind the reuse. Also, `dense_*.jsonl` now has a `triton` row next to `fast` (`fast` is the reuse path) | no gate; idle GPU as before |
+
+A `DIFFERS_FROM_H100_R1` line or any failed M1 test is a finding: keep it as it is under `not-green-attempts/`, and report it. Results go to the same results branch, under `results/moe-M*-r2/`.
+
+The rest of this file is the r1 runbook. Its stage commands, rules and redaction apply unchanged.
+
+
 ## Why
 
 INK-56 (RFC #736) makes Miles training and SGLang rollout of Inkling-2-Mini agree bit for bit. Both sides run the same RL-Kernel forward. This part adds the MoE path's tensor-core Triton kernels:
