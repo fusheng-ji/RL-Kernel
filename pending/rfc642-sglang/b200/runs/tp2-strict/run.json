@@ -1,0 +1,126 @@
+{
+  "mode": "strict",
+  "tp": 2,
+  "engine_args": {
+    "model_path": "<FIX>",
+    "tp_size": 2,
+    "disable_cuda_graph": true,
+    "skip_tokenizer_init": true,
+    "mem_fraction_static": 0.6,
+    "max_running_requests": 16,
+    "context_length": 4096,
+    "random_seed": 0,
+    "log_level": "warning",
+    "enforce_disable_flashinfer_allreduce_fusion": true
+  },
+  "shadow": false,
+  "allow_untested": false,
+  "engine_returncode": -9,
+  "engine_start_error": "engine process exited with -9",
+  "seconds": 33.0,
+  "ranks": {
+    "rank0": {
+      "contract": "qwen3_5_moe-sglang-rollout-v1",
+      "mode": "strict",
+      "tp": 2,
+      "refused": "Qwen3.6 SGLang rollout: strict mode needs an RL-Kernel operator for every family; unbound: embedding (Task 9; SGLang runs VocabParallelEmbedding (F.embedding; TP>1 masked all-reduce)); residual_norm (Task 10; SGLang runs GemmaRMSNorm (sgl_kernel gemma_[fused_add_]rmsnorm)); projection (Task 12; SGLang runs UnquantizedLinearMethod.apply (F.linear / BF16 GEMM)); gdn_conv (Task 21; SGLang runs causal conv1d update / fn (Triton), conv state in MambaPool); gdn_gating (Task 22; SGLang runs g = -exp(A_log)*softplus(a+dt_bias), beta = sigmoid(b)); gdn_recurrence (Task 23, 24; SGLang runs fused recurrent packed decode / chunk_gated_delta_rule); gdn_state (Task 26; SGLang runs MambaPool conv/temporal state, mamba_cache_indices); gdn_output_norm (Task 10, 22; SGLang runs fla RMSNormGated: rmsnorm(x)*w*silu(z) (Triton)); qk_norm (Task 10; SGLang runs Gemma (1+w) RMSNorm of Q and K heads); full_attention (Task 15, 16; SGLang runs RadixAttention -> hybrid backend full-attention); attention_gate (Task 14; SGLang runs fused_sigmoid_mul: attn *= sigmoid(gate)); router (Task 12, 29; SGLang runs router GEMM + TopK (softmax, top-8, renormalize)); experts (Task 14, 30, 31, 32; SGLang runs FusedMoE runner (Triton / FlashInfer TRT-LLM)); shared_expert (Task 14, 31, 33; SGLang runs Qwen2MoeMLP: gate_up GEMM, SiluAndMul, down GEMM); moe_combine (Task 33, 34; SGLang runs routed sum + fused_gate_sigmoid_mul_add shared gate); tp_reduction (Task 38; SGLang runs layer-boundary all-reduce of partial sums (TP > 1)); lm_head (Task 17; SGLang runs LogitsProcessor._compute_lm_head (BF16 matmul, FP32 cast))",
+      "sglang": {
+        "dist_version": "0.5.24.dev105+g6840aa6",
+        "source_root": "<SGL>/python/sglang",
+        "files": {
+          "srt/models/qwen3_5.py": "4286f5c06863de826d67f9519611a4803f4ea621c2fc2d13bfdac0a5cc674b19",
+          "srt/models/qwen3_vl.py": "b104ff75c794011e45679493abbbf6b00b8cb3cf972184ff0f17daa582ad7e8d",
+          "srt/models/qwen2_moe.py": "57cf97b5644a5d2db1620c95615ca3d46b5f75eab71ddb0bea3087ecf72470be",
+          "srt/layers/radix_attention.py": "7d04b60884d94c03cd43aeb04af3e9a57b6a068faf7378311d4ecc960260ac69",
+          "srt/layers/radix_linear_attention.py": "a6c7bbd0ab31990ca282b44a3d9a01ae07148ecd2891dd376f9a132afb2be933",
+          "srt/layers/attention/hybrid_linear_attn_backend.py": "e6f797a346bf7534026c963188e7383ec5eded10b94a75811ddb7867cc9980ef",
+          "srt/layers/attention/linear/gdn_backend.py": "04f4d78226b0c91e97fe5b1768ccba2719bcf1996faffb32e37ef580d66fab13",
+          "srt/layers/layernorm.py": "dca150fc6e2c469d036633d0abd1b39d95480b8ade6c2f2e5260c6240c49d68e",
+          "srt/layers/linear.py": "2c1031cfaafe329a71ac5faf6215a8eb21206b79f8a5e7d821f21bb810c13afc",
+          "srt/layers/quantization/unquant.py": "bb993843187c2c7ee12fc88fe74c20c2f0bbcbfd63686a6d40e2911927c696ae",
+          "srt/layers/moe/topk.py": "6fe2628a407300021bad7afde5fd21d257eb480e730bcafff5ca9dcac386fb3b",
+          "srt/layers/logits_processor.py": "5154d547402a84649e625f3eae4e8e5671f4d3fdf0ef2d255b5a60611c1debb5",
+          "srt/layers/sampler.py": "b9b0c965731104a5a7a1565bc5927d1ddb6dea278f19e3beb981382c468d63e6",
+          "srt/model_executor/model_runner.py": "2ef478a3c5093c476e606c46d182184722350dd87e3e84284ef421eb4cf624f0",
+          "srt/managers/tp_worker.py": "1e4b9d76c83e640a5d9a774a13e7a546df4537f89511f2ab74410a0ec86c43dd"
+        },
+        "digest": "8a300d058c58b82ce78bcc22d0e307a3b772057e2e3f050b0719b79eeab2aa59",
+        "tested": "sglang-miles 297e54fd (SGLang of the miles 65feb4a6 Qwen3.6 recipe)"
+      },
+      "engine_config": {
+        "attention_backend": null,
+        "linear_attn_backend": "triton",
+        "moe_runner_backend": "auto",
+        "bf16_gemm_backend": "auto",
+        "sampling_backend": null,
+        "enable_deterministic_inference": false,
+        "disable_overlap_schedule": false,
+        "mamba_ssm_dtype": null,
+        "tp_size": 2,
+        "attn_backend_class": "HybridLinearAttnBackend",
+        "full_attn_backend_class": "TritonAttnBackend",
+        "linear_attn_backend_class": "GDNAttnBackend",
+        "gdn_decode_kernel_class": "TritonGDNKernel",
+        "gdn_extend_kernel_class": "TritonGDNKernel"
+      }
+    },
+    "rank1": {
+      "contract": "qwen3_5_moe-sglang-rollout-v1",
+      "mode": "strict",
+      "tp": 2,
+      "refused": "Qwen3.6 SGLang rollout: strict mode needs an RL-Kernel operator for every family; unbound: embedding (Task 9; SGLang runs VocabParallelEmbedding (F.embedding; TP>1 masked all-reduce)); residual_norm (Task 10; SGLang runs GemmaRMSNorm (sgl_kernel gemma_[fused_add_]rmsnorm)); projection (Task 12; SGLang runs UnquantizedLinearMethod.apply (F.linear / BF16 GEMM)); gdn_conv (Task 21; SGLang runs causal conv1d update / fn (Triton), conv state in MambaPool); gdn_gating (Task 22; SGLang runs g = -exp(A_log)*softplus(a+dt_bias), beta = sigmoid(b)); gdn_recurrence (Task 23, 24; SGLang runs fused recurrent packed decode / chunk_gated_delta_rule); gdn_state (Task 26; SGLang runs MambaPool conv/temporal state, mamba_cache_indices); gdn_output_norm (Task 10, 22; SGLang runs fla RMSNormGated: rmsnorm(x)*w*silu(z) (Triton)); qk_norm (Task 10; SGLang runs Gemma (1+w) RMSNorm of Q and K heads); full_attention (Task 15, 16; SGLang runs RadixAttention -> hybrid backend full-attention); attention_gate (Task 14; SGLang runs fused_sigmoid_mul: attn *= sigmoid(gate)); router (Task 12, 29; SGLang runs router GEMM + TopK (softmax, top-8, renormalize)); experts (Task 14, 30, 31, 32; SGLang runs FusedMoE runner (Triton / FlashInfer TRT-LLM)); shared_expert (Task 14, 31, 33; SGLang runs Qwen2MoeMLP: gate_up GEMM, SiluAndMul, down GEMM); moe_combine (Task 33, 34; SGLang runs routed sum + fused_gate_sigmoid_mul_add shared gate); tp_reduction (Task 38; SGLang runs layer-boundary all-reduce of partial sums (TP > 1)); lm_head (Task 17; SGLang runs LogitsProcessor._compute_lm_head (BF16 matmul, FP32 cast))",
+      "sglang": {
+        "dist_version": "0.5.24.dev105+g6840aa6",
+        "source_root": "<SGL>/python/sglang",
+        "files": {
+          "srt/models/qwen3_5.py": "4286f5c06863de826d67f9519611a4803f4ea621c2fc2d13bfdac0a5cc674b19",
+          "srt/models/qwen3_vl.py": "b104ff75c794011e45679493abbbf6b00b8cb3cf972184ff0f17daa582ad7e8d",
+          "srt/models/qwen2_moe.py": "57cf97b5644a5d2db1620c95615ca3d46b5f75eab71ddb0bea3087ecf72470be",
+          "srt/layers/radix_attention.py": "7d04b60884d94c03cd43aeb04af3e9a57b6a068faf7378311d4ecc960260ac69",
+          "srt/layers/radix_linear_attention.py": "a6c7bbd0ab31990ca282b44a3d9a01ae07148ecd2891dd376f9a132afb2be933",
+          "srt/layers/attention/hybrid_linear_attn_backend.py": "e6f797a346bf7534026c963188e7383ec5eded10b94a75811ddb7867cc9980ef",
+          "srt/layers/attention/linear/gdn_backend.py": "04f4d78226b0c91e97fe5b1768ccba2719bcf1996faffb32e37ef580d66fab13",
+          "srt/layers/layernorm.py": "dca150fc6e2c469d036633d0abd1b39d95480b8ade6c2f2e5260c6240c49d68e",
+          "srt/layers/linear.py": "2c1031cfaafe329a71ac5faf6215a8eb21206b79f8a5e7d821f21bb810c13afc",
+          "srt/layers/quantization/unquant.py": "bb993843187c2c7ee12fc88fe74c20c2f0bbcbfd63686a6d40e2911927c696ae",
+          "srt/layers/moe/topk.py": "6fe2628a407300021bad7afde5fd21d257eb480e730bcafff5ca9dcac386fb3b",
+          "srt/layers/logits_processor.py": "5154d547402a84649e625f3eae4e8e5671f4d3fdf0ef2d255b5a60611c1debb5",
+          "srt/layers/sampler.py": "b9b0c965731104a5a7a1565bc5927d1ddb6dea278f19e3beb981382c468d63e6",
+          "srt/model_executor/model_runner.py": "2ef478a3c5093c476e606c46d182184722350dd87e3e84284ef421eb4cf624f0",
+          "srt/managers/tp_worker.py": "1e4b9d76c83e640a5d9a774a13e7a546df4537f89511f2ab74410a0ec86c43dd"
+        },
+        "digest": "8a300d058c58b82ce78bcc22d0e307a3b772057e2e3f050b0719b79eeab2aa59",
+        "tested": "sglang-miles 297e54fd (SGLang of the miles 65feb4a6 Qwen3.6 recipe)"
+      },
+      "engine_config": {
+        "attention_backend": null,
+        "linear_attn_backend": "triton",
+        "moe_runner_backend": "auto",
+        "bf16_gemm_backend": "auto",
+        "sampling_backend": null,
+        "enable_deterministic_inference": false,
+        "disable_overlap_schedule": false,
+        "mamba_ssm_dtype": null,
+        "tp_size": 2,
+        "attn_backend_class": "HybridLinearAttnBackend",
+        "full_attn_backend_class": "TritonAttnBackend",
+        "linear_attn_backend_class": "GDNAttnBackend",
+        "gdn_decode_kernel_class": "TritonGDNKernel",
+        "gdn_extend_kernel_class": "TritonGDNKernel"
+      }
+    }
+  },
+  "captured": {
+    "rank0-target-logprobs.jsonl": 0,
+    "rank1-target-logprobs.jsonl": 0
+  },
+  "checks": {
+    "engine_refused": true,
+    "every_rank_refused": true,
+    "refusal_names": {
+      "strict mode needs an RL-Kernel operator": true,
+      "gdn_recurrence (Task 23, 24": true
+    },
+    "pass": true
+  }
+}
