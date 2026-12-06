@@ -1,0 +1,16 @@
+B200 run of t16.sh (ATT=fa4) at 3027f36e2 on 4 x B200 (178.35 GiB cards). Every GPU held a ballast of 84.74 GiB,
+leaving 93.00 GiB free (an H100 card has 93.6 GiB). nvidia-smi every 5 s; peak minus ballast, per phase:
+  phase A  GPU 0   75.7 GiB  Diffusers (all arms)
+           GPU 1   90.5 GiB  SGLang lane t2i_upscaled
+           GPU 2   90.1 GiB  SGLang lane edit_two_refs
+           GPU 3    1.6 GiB  tests
+  phase B  GPU 0-3 87.3 GiB  vLLM-Omni DiT TP4 + text-encoder TP4
+  phase C  GPU 0-2 73.3 GiB  the three replays;  GPU 3  4.0 GiB  decode
+  probe    GPU 0-2  3.9 GiB or less
+The same run without ballast peaked at 115.9 and 123.9 GiB on GPU 1 and 2: the SGLang strict arms use free memory
+when there is some. Under the ballast every arm exits 0.
+
+Wall time (B200): whole job 58.7 min (build to merge). T14 (h3_full) took 94.8 min.
+  build 2.4 min, probe 0.5 min, phase A 41.2 min, phase B 11.9 min, phase C 2.4 min, merge and verify 0.3 min
+  SGLang lane t2i_upscaled: 8 processes, 39.2 min
+  SGLang lane edit_two_refs: 8 processes, 41.2 min
