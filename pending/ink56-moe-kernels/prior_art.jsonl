@@ -1,0 +1,52 @@
+{"check": "header", "device": "NVIDIA B200", "capability": [10, 0], "versions": {"torch": "2.13.0", "triton": "3.7.1", "sglang": "0.5.21", "vllm": "0.30.0", "transformer_engine": "2.20.2", "flashinfer-python": "0.6.18.post1"}, "contract": "inkling2-moe-triton-v2:bf16-mma-fp32-acc-sequential-k,no-splitk,no-autotune,gemm-bm128-bn256-bk64;gate_up=round-bf16,act-fp32(aten-op-order);wgrad=fixed-row-order-br32,dense-chunks>=1024rows-to-1024programs-in-order;fp32-out-or-split=bn128;narrow-n=bn-next-pow2>=32;split=presplit-hi-mid-lo,lo-mid-hi-order;sm90=warps8,gather-via-index_select"}
+{"gemm": "gate_up_fwd", "check": "batch_invariance", "name": "ours", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "gate_up_fwd", "check": "batch_invariance", "name": "torch._grouped_mm", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "gate_up_fwd", "check": "batch_invariance", "name": "sglang.grouped_gemm_triton", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "down_fwd", "check": "batch_invariance", "name": "ours", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "down_fwd", "check": "batch_invariance", "name": "torch._grouped_mm", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "down_fwd", "check": "batch_invariance", "name": "sglang.grouped_gemm_triton", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "down_dX", "check": "batch_invariance", "name": "ours", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "down_dX", "check": "batch_invariance", "name": "torch._grouped_mm", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "gate_up_dX", "check": "batch_invariance", "name": "ours", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "gate_up_dX", "check": "batch_invariance", "name": "torch._grouped_mm", "cases": 282, "failures": 0, "first_failures": [], "max_extra_rows": 131072, "batch_invariant": true}
+{"gemm": "down_fwd", "check": "batch_invariance", "name": "te.GroupedLinear", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "down_dX", "check": "batch_invariance", "name": "te.GroupedLinear", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"check": "determinism", "name": "ours dW2", "runs": 3, "bitwise": true}
+{"check": "determinism", "name": "torch._grouped_mm dW2", "runs": 3, "bitwise": true}
+{"check": "accuracy", "section": "moe", "name": "ours", "tokens": 4096, "gate_up_fwd_rel_err": 0.0016603264764035227, "gate_up_fwd_bitwise_vs_ours": true, "dW_rel_err": 0.0016612500128980773, "dW_bitwise_vs_ours": true}
+{"check": "accuracy", "section": "moe", "name": "torch._grouped_mm", "tokens": 4096, "gate_up_fwd_rel_err": 0.0016603264764035227, "gate_up_fwd_bitwise_vs_ours": true, "dW_rel_err": 0.0016612500128980773, "dW_bitwise_vs_ours": true}
+{"check": "accuracy", "section": "moe", "name": "sglang.grouped_gemm_triton", "tokens": 4096, "gate_up_fwd_rel_err": 0.0016603264764035227, "gate_up_fwd_bitwise_vs_ours": true}
+{"gemm": "moe_fwd(silu)", "check": "batch_invariance", "name": "vllm.fused_experts", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "moe_fwd(silu)", "check": "batch_invariance", "name": "liger.LigerFusedMoE", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "moe_dX(silu)", "check": "batch_invariance", "name": "liger.LigerFusedMoE", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"check": "determinism", "name": "liger.LigerFusedMoE dW1+dW2", "runs": 3, "bitwise": true}
+{"gemm": "wq_fwd", "check": "batch_invariance", "name": "ours", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "wq_fwd", "check": "batch_invariance", "name": "cuBLAS torch.mm", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "wq_fwd", "check": "batch_invariance", "name": "sglang matmul_persistent", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "wq_fwd", "check": "batch_invariance", "name": "vllm matmul_persistent", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "wq_dX", "check": "batch_invariance", "name": "ours", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "wq_dX", "check": "batch_invariance", "name": "cuBLAS torch.mm", "cases": 228, "failures": 228, "first_failures": [[1, "front", 1], [1, "front", 2], [1, "middle", 1], [1, "middle", 2], [1, "back", 1]], "max_extra_rows": 16384, "batch_invariant": false}
+{"gemm": "wq_dX", "check": "batch_invariance", "name": "sglang matmul_persistent", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "wq_dX", "check": "batch_invariance", "name": "vllm matmul_persistent", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"check": "determinism", "name": "ours wq dW", "runs": 3, "bitwise": true}
+{"check": "determinism", "name": "cuBLAS wq dW", "runs": 3, "bitwise": true}
+{"check": "determinism", "name": "sglang matmul_persistent wq dW", "runs": 3, "bitwise": true}
+{"check": "accuracy", "section": "dense", "layer": "wq", "name": "ours", "tokens": 4096, "fwd_rel_err": 0.0016621702750988965, "fwd_bitwise_vs_ours": true, "dX_rel_err": 0.0016622568553759974, "dX_bitwise_vs_ours": true}
+{"check": "accuracy", "section": "dense", "layer": "wq", "name": "cuBLAS torch.mm", "tokens": 4096, "fwd_rel_err": 0.0016621702750988965, "fwd_bitwise_vs_ours": true, "dX_rel_err": 0.0016622568553759974, "dX_bitwise_vs_ours": true}
+{"check": "accuracy", "section": "dense", "layer": "wq", "name": "sglang matmul_persistent", "tokens": 4096, "fwd_rel_err": 0.0016621702750988965, "fwd_bitwise_vs_ours": true, "dX_rel_err": 0.0016622568553759974, "dX_bitwise_vs_ours": true}
+{"check": "accuracy", "section": "dense", "layer": "wq", "name": "vllm matmul_persistent", "tokens": 4096, "fwd_rel_err": 0.0016621702750988965, "fwd_bitwise_vs_ours": true, "dX_rel_err": 0.0016622568553759974, "dX_bitwise_vs_ours": true}
+{"gemm": "router_fwd", "check": "batch_invariance", "name": "ours", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "router_fwd", "check": "batch_invariance", "name": "cuBLAS torch.mm", "cases": 228, "failures": 144, "first_failures": [[65, "front", 1], [65, "front", 2], [65, "middle", 1], [65, "middle", 2], [65, "back", 1]], "max_extra_rows": 16384, "batch_invariant": false}
+{"gemm": "router_fwd", "check": "batch_invariance", "name": "sglang matmul_persistent", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "router_fwd", "check": "batch_invariance", "name": "vllm matmul_persistent", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "router_dX", "check": "batch_invariance", "name": "ours", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "router_dX", "check": "batch_invariance", "name": "cuBLAS torch.mm", "cases": 228, "failures": 198, "first_failures": [[9, "front", 1], [9, "front", 2], [9, "middle", 1], [9, "middle", 2], [9, "back", 1]], "max_extra_rows": 16384, "batch_invariant": false}
+{"gemm": "router_dX", "check": "batch_invariance", "name": "sglang matmul_persistent", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"gemm": "router_dX", "check": "batch_invariance", "name": "vllm matmul_persistent", "cases": 228, "failures": 0, "first_failures": [], "max_extra_rows": 16384, "batch_invariant": true}
+{"check": "determinism", "name": "ours router dW", "runs": 3, "bitwise": true}
+{"check": "determinism", "name": "cuBLAS router dW", "runs": 3, "bitwise": true}
+{"check": "determinism", "name": "sglang matmul_persistent router dW", "runs": 3, "bitwise": true}
+{"check": "accuracy", "section": "dense", "layer": "router", "name": "ours", "tokens": 4096, "fwd_rel_err": 2.3865636659619105e-06, "fwd_bitwise_vs_ours": true, "dX_rel_err": 0.001660575971673468, "dX_bitwise_vs_ours": true, "dW_rel_err": 3.337756667209625e-06}
+{"check": "accuracy", "section": "dense", "layer": "router", "name": "cuBLAS torch.mm", "tokens": 4096, "fwd_rel_err": 2.3865636659619105e-06, "fwd_bitwise_vs_ours": true, "dX_rel_err": 0.0016605759569134815, "dX_bitwise_vs_ours": false, "dW_rel_err": 2.9654955420751467e-07}
+{"check": "accuracy", "section": "dense", "layer": "router", "name": "sglang matmul_persistent", "tokens": 4096, "fwd_rel_err": 2.3865636659619105e-06, "fwd_bitwise_vs_ours": true, "dX_rel_err": 0.0017116903805483577, "dX_bitwise_vs_ours": false, "dW_rel_err": 0.00042195879843059817}
+{"check": "accuracy", "section": "dense", "layer": "router", "name": "vllm matmul_persistent", "tokens": 4096, "fwd_rel_err": 0.0016602780641348054, "fwd_bitwise_vs_ours": false, "dX_rel_err": 0.0017116903805483577, "dX_bitwise_vs_ours": false}
