@@ -1,0 +1,21 @@
+# H3 grid: same-bytes speed-ups and actor layouts TP2 x DP4 / TP1 x DP8 (RFC #420 `cuda_perf_closeout`): B200 evidence (2026-12-06)
+
+Code: RL-Kernel `feat/h3-grid-perf5` @ `f073b239c`, twelve commits on #942's head `1d27ead82`. verl-omni fork:
+`rl-kernel/h3-perf5` @ `9ff92fa` on `9fd2b47`. Every run checked out these two heads, except where the table says
+otherwise; each folder's `commits.txt` has what it ran. One 8 x B200 node per job (torch 2.14.0+cu130, vLLM
+0.33.0). Paths are placeholders (`<E>` the torch 2.14 + vLLM 0.33 environment, `<TREE>` the RL-Kernel checkout
+under test, `<FORK>` the verl-omni fork, `<CKPT>` the H3 checkpoint and provider, `<DATA>` / `<HOME>` / `<USER>`
+the user's data directory, home and name, `<SHM>` / `<TMP>` scratch directories, `<JOB>` a job id, `node-<x>` a
+host). Process ids (`pid=...`) are left as logged.
+
+| Folder | What |
+|---|---|
+| `b200/census-942-head/` | `h3_grid_profile.py` on #942's head at the recipe size (FA4, Ulysses, `lora_gemm="fast"`, refiner LoRA): one train pass and one forward on TP4 (`base/`), with sequence parallel (`sp/`), without checkpointing (`nockpt/`, `sp_nockpt/`), TP4 x CP2 (`cp2/`, `cp2_sp_nockpt/`), TP2 and TP1 (`tp2*/`, `tp1*/`): where the time was before this round |
+| `b200/digests/` | the digest gate of #933 (`tools/pra-digests.sbatch` of `pending/h3-grid-same-bytes/`), both `lora_gemm` settings, in two jobs each (`.p1`, `.p2`): `942-head-*/` = `1d27ead82`, `this-pr-*/` = `f073b239c`; `compare-fast.txt` / `compare-ieee.txt` = `tools/compare_digests.py <942-head> <this-pr>` over the dumps (7 rows, 330,704 values per setting, 0 differ). The dumps themselves (about 10 GB per side) are not uploaded; each side's `summary.txt` has every row's exit code and verdict, the controls included |
+| `b200/g5/part1/` ... `part4/` | `h3_grid_train_step.py --tp T --cp 1 --dp D --sp --provider-boundaries --refiner-lora --repeat --passes 11 --optimizer-steps 2 --attention fa4 --cp-mode ulysses` on the three layouts (TP4 x DP2, TP2 x DP4, TP1 x DP8) at `--size 928` and `--size recipe`, the two reduced-capacity rows (`*_cap8`: `--collective-mib 8`, `*_cap16`: `--collective-mib 16`) and the controls (`inject_*`); each row's `report.json` and `run.log`, `summary.txt` one line per row. `part4/` = the two `--size 928 --lora-gemm fast` rows on TP1 x DP8 and TP2 x DP4, from the job of `g6/tp4dp2-servers-awake/` |
+| `b200/g5/dp2/` | #942's four G5 rows (`--passes 3`) on this head, and `test_h3_grid_actor.py` with the build (`pytest-actor.log`, 106 passed) |
+| `b200/g6/` | G6 R/R (`final_distributed_h3_run` workload, 8 steps, FA4 + Ulysses, `lora_gemm="fast"`), one arm per job: `tp4dp2/`, `tp2dp4/`, `tp1dp8-rollout-tp2/`, `tp4dp2-servers-awake/` and `tp1dp8-rollout-tp2-servers-awake/` (`rollout.free_cache_engine=False`), `tp1dp8-rollout-tp4/` (RL-Kernel `10489e3e1`, the commit before the head); `ref-942-head-and-first-head/` = one job with four arms on one node: `ref/` #942's head, and three arms of an early state of this branch (`1e6d18e97`, the first five commits): `head/`, `head_sp/` (`sequence_parallel=auto`), `head_sp_nockpt/`. Per arm one metrics line per step (`gate-lines.txt`), `smi.csv`, `overrides.txt` (the launcher's Hydra overrides); `summary.txt` has the peak MiB per GPU. The `tp4dp2-servers-awake/` job reached the queue's time limit during step 8: seven steps are logged, its gate lines were taken from the log afterwards with the job's own filter, and it has no `gpus-after.txt` and no peak line in `summary.txt` (the peak is in `smi.csv`: 81,841 MiB) |
+| `b200/g6-steps.txt` | `tools/g6_steps.py` over every arm: medians of steps 2-8, range, the gate and the digest counts |
+| `b200/tests/a1/` ... `d/` | the H3 grid test files on the head with the build, `pytest -v -rfEs`, five jobs: 425 + 313 + 84 + 53 + 348 passed, 1 skipped, 0 failed (`tests.log`, `summary.txt`) |
+| `b200/prior-art-fp32/` | `prior_art_fp32.py` on one B200: `torch.add(alpha=)`, `torch.addcmul` and `torch.stack().sum(0)` against the eager expressions the two FP32 kernels replace, and the kernels themselves (`report.json`) |
+| `tools/` | `g6_steps.py`, `compare_digests.py` (as in earlier `pending/` folders), `layouts.sbatch` (the G5 / G6 job script of this round, redacted) |
