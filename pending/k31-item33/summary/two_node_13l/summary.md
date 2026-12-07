@@ -1,0 +1,7 @@
+| cell | PP | schedule | cuts (mid-block) | eval logp mism | train logp mism | post logp mism | LoRA grads unequal | adapters unequal | sync digests = PP1 | handoffs |
+|---|---|---|---|---|---|---|---|---|---|---|
+| x2_pp2_mid | 2 | gpipe | [6] ([6]) | 0/12288 | 0/12288 | 0/12288 | 0 | 0 | True | eval: agreed (8 tensors digested at both ends); train: agreed (12 tensors digested at both ends); post: agreed (8 tensors digested at both ends) |
+| x2_pp4_a | 4 | gpipe | [3, 7, 12] ([3, 7]) | 0/12288 | 0/12288 | 0/12288 | 0 | 0 | True | eval: agreed (24 tensors digested at both ends); train: agreed (36 tensors digested at both ends); post: agreed (24 tensors digested at both ends) |
+| x2_pp4_a_1f1b | 4 | 1f1b | [3, 7, 12] ([3, 7]) | 0/12288 | 0/12288 | 0/12288 | 0 | 0 | True | eval: agreed (24 tensors digested at both ends); train: agreed (36 tensors digested at both ends); post: agreed (24 tensors digested at both ends) |
+| x2_pp8_even | 8 | gpipe | [2, 4, 6, 8, 10, 11, 12] ([2, 4, 6, 8, 10, 11]) | 0/12288 | 0/12288 | 0/12288 | 0 | 0 | True | eval: agreed (56 tensors digested at both ends); train: agreed (84 tensors digested at both ends); post: agreed (56 tensors digested at both ends) |
+| x2_pp8_even_1f1b | 8 | 1f1b | [2, 4, 6, 8, 10, 11, 12] ([2, 4, 6, 8, 10, 11]) | 0/12288 | 0/12288 | 0/12288 | 0 | 0 | True | eval: agreed (56 tensors digested at both ends); train: agreed (84 tensors digested at both ends); post: agreed (56 tensors digested at both ends) |
