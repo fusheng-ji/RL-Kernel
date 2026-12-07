@@ -1,0 +1,145 @@
+{
+ "capability": [
+  10,
+  0
+ ],
+ "deterministic": false,
+ "device": "NVIDIA B200",
+ "dx_sha256": "4bb0f16bb323b3d898f50dfaedb85dccd4dacb0220963216610298204b552e5a",
+ "env": {
+  "RL_KERNEL_KIMI_K31_ATTN_RES_BACKEND": "native",
+  "RL_KERNEL_KIMI_K31_DSA_TOPK_BACKEND": "native",
+  "RL_KERNEL_KIMI_K31_KDA_BACKEND": "native",
+  "RL_KERNEL_KIMI_K31_LOGP_BACKEND": "native",
+  "RL_KERNEL_KIMI_K31_READBACK_DIR": "<out>/l4-only-rmsnorm/rb",
+  "RL_KERNEL_KIMI_K31_SITU_GLU_BACKEND": "native",
+  "RL_KERNEL_KIMI_K31_STRICT": "1"
+ },
+ "experts": 64,
+ "finite": true,
+ "grad_sha256": {
+  "layers.0.self_attention.linear_attn.q_proj.weight": "c4e13b9d8f98d25ad68d0588656ccae7e60f72450afaf8ae69b8ce8c43c76a09",
+  "layers.1.mlp_res_proj.weight": "24e25b7e70cefca570b1deb6494f0dd6869aad251e8a269a8e3fce12726febb8",
+  "layers.3.self_attention.o_proj.weight": "99fc1a2aa7de9e3d33d946d6b9ce6abec1a4488fa3c6caec1a5f522c12659526",
+  "layers.3.self_attention.q_a_proj.weight": "a96f2d702a9776c25d38c67cebf1149be7fa11e6e68b60e4ad817ee088abb46e"
+ },
+ "installed_hooks": [
+  "transformer_engine.pytorch.module.rmsnorm.RMSNorm.forward",
+  "miles.backends.training_utils.loss.hub.math_utils.compute_log_probs",
+  "miles_plugins.models.kimi_k3.ops.situ_and_mul",
+  "miles_plugins.models.kimi_k3.ops.attn_res_aggregate",
+  "miles_plugins.models.kimi_k3.ops.KimiRMSNorm.forward",
+  "miles_plugins.models.linear_attn.kda_recurrence",
+  "miles_plugins.models.kimi_k31.model.get_dsa_topk_fn"
+ ],
+ "layers": 4,
+ "logp_sha256": "667adafca910f0a325669b4f597d39b786e84ea5a3acd5c43bab3beba29cd453",
+ "loss": 0.27274641394615173,
+ "readback": {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "rmsnorm"
+  ],
+  "complete": true,
+  "fallback_free": false,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "native"
+    ],
+    "profile": null,
+    "requested": "native",
+    "visits": 8,
+    "visits_by_backend": {
+     "native": 8
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "native"
+    ],
+    "profile": null,
+    "requested": "native",
+    "visits": 1,
+    "visits_by_backend": {
+     "native": 1
+    }
+   },
+   "kda": {
+    "actual": [
+     "native"
+    ],
+    "profile": null,
+    "requested": "native",
+    "visits": 3,
+    "visits_by_backend": {
+     "native": 3
+    }
+   },
+   "logp": {
+    "actual": [
+     "native"
+    ],
+    "profile": null,
+    "requested": "native",
+    "visits": 1,
+    "visits_by_backend": {
+     "native": 1
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 14,
+    "visits_by_backend": {
+     "canonical": 14
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "native"
+    ],
+    "profile": null,
+    "requested": "native",
+    "visits": 7,
+    "visits_by_backend": {
+     "native": 7
+    }
+   }
+  },
+  "overrides": [
+   "situ_glu=native",
+   "attn_res=native",
+   "kda=native",
+   "dsa_topk=native",
+   "logp=native"
+  ],
+  "rank": 0,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796591752.5253363,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ]
+ },
+ "rl_engine_C": "<rl-kernel>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+ "seconds": 12.164374843239784,
+ "seqlens": [
+  3072,
+  1024
+ ],
+ "tokens": 4096,
+ "torch": "2.14.1+cu130",
+ "weights_sha256": "7fd9d6af11b61c6dab6090c1d782e370fa15cbc53341b0545edb477d507cdf49"
+}
