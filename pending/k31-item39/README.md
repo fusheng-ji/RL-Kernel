@@ -135,3 +135,53 @@ Kimi-K3.1 image, on the code tree of branch commit `8cd0b3d32`, with `_C` built 
 
 On every rank the logp is bitwise (`all_ranks_bitwise_logp`), padded ids give 0, and the readback counts the
 `selected_log_probs_and_entropy` entry on `cuda`.
+
+## KDA short conv and gated output norm (`k31-image-gates-kda/`)
+
+Same Miles Kimi-K3.1 image, fixture shapes and seeds. Code tree: branch commit `baa7129cf`. `ARITH=v2` is now the
+default: the six earlier groups plus two new ones.
+
+- `kda_conv` binds Miles' `linear_attn.causal_short_conv` to #983's `k31-kda-short-conv-v1` (commit `1447cd073`,
+  cherry-picked).
+- `kda_norm` binds `linear_attn.rms_norm_gated` to the sigmoid-gated RMSNorm of #468
+  (`rmsnorm-gated-sigmoid-cuda-v1`, ported).
+
+`ARITH=v1` keeps both on fla.
+
+The fixture now re-casts Miles' marked parameter dtypes, as Miles' `get_model` does (`enforce_marked_param_dtypes`).
+The KDA conv weights, `A_log` and `dt_bias` are FP32 (`forced_param_dtypes` in each `result.json`). The selected logp
+of the native arms and of the `ARITH=v1` strict arm is unchanged from the earlier directories (4L native
+`a0fee53b…`, 4L v1 strict `9f1a64d2…`).
+
+All 17 arms rc=0. GPU tests: 51 passed. `logp_paths_probe.json` also lists the three KDA functions: all exist and are
+hooked.
+
+| Pair | logp mismatched / 4096 | logp max abs | selected mismatched / 528,384 |
+| --- | ---: | ---: | ---: |
+| l4-native vs l4-pass | 0 | 0 | - |
+| l4-native vs l4-native-b | 0 | 0 | - |
+| l4-strict-a vs l4-strict-b (v2) | **0** | 0 | - |
+| l13-strict-a vs l13-strict-b (v2) | **0** | 0 | - |
+| sc-l4-strict-a vs sc-l4-strict-b (v2) | **0** | 0 | **0** |
+| sc-l13-strict-a vs sc-l13-strict-b (v2) | **0** | 0 | **0** |
+| sc-l4-native vs sc-l4-pass | 0 | 0 | 0 |
+| l4-strict-v1 vs l4-strict-a (what v2 changes) | 4094 | 0.366 | - |
+| l4-native vs l4-strict-a | 4093 | 0.508 | - |
+| l13-native vs l13-strict-a | 4096 | 0.810 | - |
+| sc-l4-native vs sc-l4-strict-a | 4093 | 0.508 | 526,496 |
+| sc-l13-native vs sc-l13-strict-a | 4096 | 0.810 | 526,558 |
+
+Readback of every v2 strict arm: `complete` and `fallback_free`.
+
+| Fixture | situ_glu | attn_res | kda | dsa_topk | rmsnorm | logp | kda_conv | kda_norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4L | 7 | 8 | 3 | 1 | 14 | 1 | 9 | 3 |
+| 13L | 25 | 26 | 10 | 3 | 45 | 1 | 30 | 10 |
+
+- `kda_conv` and `kda_norm`: `actual = ["cuda"]`, so no fla call.
+- `ops.kda_conv.entries = {"weight_float32": {"cuda": 9 or 30}}`, so the conv ran on the FP32 weights.
+- The passthrough arms reach the same seams with `actual = ["native"]`.
+- The `ARITH=v1` arm records `requested = native` for both groups and lists them as unbound.
+
+Selected-logp SHA-256 under v2: 4L `99f7f791…` and 13L `56dc8991…`. The policy and score-centering strict arms are
+the same bits on the sampled token, as under v1.
