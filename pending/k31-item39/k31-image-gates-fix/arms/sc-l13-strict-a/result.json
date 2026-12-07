@@ -1,0 +1,154 @@
+{
+ "capability": [
+  10,
+  0
+ ],
+ "device": "NVIDIA B200",
+ "dx_sha256": "00c755f8ce44d5c4426c795f93e0d84d5e4de7cb0149a706175b0f6d8ba54e46",
+ "env": {
+  "RL_KERNEL_KIMI_K31_READBACK_DIR": "<out>/rb",
+  "RL_KERNEL_KIMI_K31_STRICT": "1"
+ },
+ "experts": 32,
+ "finite": true,
+ "grad_sha256": {
+  "layers.0.self_attention.linear_attn.q_proj.weight": "cb6246fe4f1dfe4c08b75ebb3cbb48fec0fd06195ac908af2196456cdd200bba",
+  "layers.1.mlp_res_proj.weight": "07dc88d357d64946e5570a8d5ff66853a45272c2080d23fe986dc5ddaf51bf0c",
+  "layers.3.self_attention.o_proj.weight": "402d9969df75ade7b706c511ae9f527e35584609d73f2f310a79c4601283ae82",
+  "layers.3.self_attention.q_a_proj.weight": "2d5f39dda4248b7b1cecf89239e59a8d1941e7b9451cfe68e06a7a8589df06e6"
+ },
+ "installed_hooks": [
+  "transformer_engine.pytorch.module.rmsnorm.RMSNorm.forward",
+  "miles.backends.training_utils.loss.hub.math_utils.compute_log_probs",
+  "miles.backends.training_utils.loss.hub.math_utils._calculate_log_probs_and_entropy_true_on_policy",
+  "miles.backends.training_utils.loss.hub.math_utils.true_on_policy_full_log_probs",
+  "miles_plugins.models.kimi_k3.ops.situ_and_mul",
+  "miles_plugins.models.kimi_k3.ops.attn_res_aggregate",
+  "miles_plugins.models.kimi_k3.ops.KimiRMSNorm.forward",
+  "miles_plugins.models.linear_attn.kda_recurrence",
+  "miles_plugins.models.kimi_k31.model.get_dsa_topk_fn",
+  "miles.backends.training_utils.loss.hub.score_centering.selected_log_probs.selected_log_probs_and_entropy",
+  "miles.backends.training_utils.loss.hub.row_log_prob.RowLogProb"
+ ],
+ "layers": 13,
+ "logp_sha256": "c5a6dd1057c5457091e6ae1125e56e26e2b840bc08837209ef2ad6f8d4d000fb",
+ "loss": -2.876117467880249,
+ "loss_type": "score_centering",
+ "readback": {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": true,
+  "fallback_free": true,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "attn-res-cuda-v1",
+    "requested": "cuda",
+    "visits": 26,
+    "visits_by_backend": {
+     "cuda": 26
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "stable-topk-cuda-dsa-k31",
+    "requested": "cuda",
+    "visits": 3,
+    "visits_by_backend": {
+     "cuda": 3
+    }
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 10,
+    "visits_by_backend": {
+     "cuda": 10
+    }
+   },
+   "logp": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {
+     "selected_log_probs_and_entropy": {
+      "cuda": 1
+     }
+    },
+    "profile": "cuda-vocab-parallel-logp-ws2",
+    "requested": "cuda",
+    "visits": 1,
+    "visits_by_backend": {
+     "cuda": 1
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "entries": {},
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 45,
+    "visits_by_backend": {
+     "canonical": 45
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 25,
+    "visits_by_backend": {
+     "cuda": 25
+    }
+   }
+  },
+  "overrides": [],
+  "rank": 0,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796676431.3753154,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ]
+ },
+ "rl_engine_C": "<rl-kernel>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+ "seconds": 12.382122363895178,
+ "selected_sha256": "a306c23b0a813edd88e637bd97cd30c990f4e281cdd4b1f81ef9017fb324b25f",
+ "seqlens": [
+  3072,
+  1024
+ ],
+ "tokens": 4096,
+ "torch": "2.14.1+cu130",
+ "weights_sha256": "b3c9033a8667f6549087ca28c38b74fb5d7354a3bfa9713b33c9a925b92392ca"
+}

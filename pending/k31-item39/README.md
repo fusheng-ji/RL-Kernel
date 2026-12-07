@@ -63,3 +63,65 @@ One-group-strict ablation, 4L vs native (`ink2-image-s2-ablation/compare/cmp-nat
 
 Megatron `deterministic_mode` control (`cmp-native-det-a--native-det-b.json`): it makes the native forward
 non-reproducible, so it is not used in the gates.
+
+## Score-centering fix (`k31-image-gates-fix/`)
+
+Same Miles Kimi-K3.1 image, same fixture shapes, same weights. Code tree: branch commit `bc4badd9b`. Later commits change
+only the contract doc, the gate script's summary printout, and add a TP check script.
+
+The K3.1 W4A16 recipes train with `--loss-type score_centering`. Miles' `score_candidates` scores the sampled token plus
+the rollout's top-128 candidates through `score_centering.selected_log_probs_and_entropy`. Before this fix that function
+was not bound, so the strict arm computed that logprob with Miles' native code.
+
+The fix binds it to the strict WS2 operator. Every other Miles trainer logprob path now raises in strict mode.
+
+**Logprob-path probe.** `logp_paths_probe.json` is run under `STRICT=1` against the Miles source. All 12 listed logprob
+functions exist and are hooked, and each of the 7 paths without a strict contract raises:
+
+- true-on-policy (x3);
+- fused and fused-LM-head (x2);
+- `RowLogProb` (x2).
+
+**Fixture arms.** `--loss score_centering` arms (`sc-*`) run Miles' `score_candidates` and `score_centering_objective`
+with the recipe settings: 128 candidates, chunk 512, `--score-centering-is none`. The `--loss policy` arms are rerun next
+to them.
+
+| Pair | logp mismatched / 4096 | selected (1 + 128 ids) mismatched / 528,384 |
+| --- | ---: | ---: |
+| sc-l4-native vs sc-l4-pass | 0 | 0 |
+| sc-l4-strict-a vs sc-l4-strict-b | 0 | 0 |
+| sc-l13-strict-a vs sc-l13-strict-b | 0 | 0 |
+| sc-l4-native vs sc-l4-strict-a | 4096 (max 0.52) | 526,516 |
+| sc-l13-native vs sc-l13-strict-a | 4096 (max 0.69) | 526,587 |
+
+**Readback, strict score-centering arms.**
+
+- 4L: visits situ_glu 7 / attn_res 8 / kda 3 / dsa_topk 1 / rmsnorm 14 / logp 1; complete, fallback_free;
+  `logp.entries = {"selected_log_probs_and_entropy": {"cuda": 1}}`.
+- 13L: visits 25 / 26 / 10 / 3 / 45 / 1; complete, fallback_free; same entry.
+- Policy arms: `logp.entries = {"compute_log_probs": {"cuda": 1}}`.
+
+**The two strict loss paths agree bit for bit on the sampled token.** Selected logp SHA-256, same weights:
+
+| Fixture | strict policy | strict score centering | native policy | native score centering |
+| --- | --- | --- | --- | --- |
+| 4L | `9f1a64d2…` | `9f1a64d2…` | `a0fee53b…` | `b734b7b3…` |
+| 13L | `c5a6dd10…` | `c5a6dd10…` | `1ff992e9…` | `a8f4c87f…` |
+
+- Strict: `compute_log_probs` (policy) and `selected_log_probs_and_entropy` (score centering) give the same bits for the
+  sampled token.
+- Native: Miles' two paths differ from each other.
+- The strict policy SHAs are unchanged from `k31-image-gates/`.
+
+GPU tests: 38 passed (adds the score-centering operator test).
+
+**TP logic, CPU (`tp-cpu-reference/`).** `sc_tp_cpu.py` runs the strict score-centering op on gloo with the reference
+WS2 backend, at TP 2 / 4 / 8. Setup: true vocab 4059 under a padded 4096, 96 rows x 17 ids with `-1` padding, chunk 40,
+entropy on. On every rank:
+
+- strict TP-n vs strict TP-1 is bitwise, for the logp and for the gathered gradient;
+- strict vs Miles' own function at TP-n: logp within 1.9e-6, gradient within 3.8e-6;
+- padded ids give 0.
+
+The CUDA TP check (`rl_engine.validation.kimi_k31.score_centering_tp_check`, TP 2 / 4 / 8 on B200) is queued. Its
+results will be added here.
