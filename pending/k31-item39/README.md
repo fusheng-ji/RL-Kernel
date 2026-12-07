@@ -123,5 +123,15 @@ entropy on. On every rank:
 - strict vs Miles' own function at TP-n: logp within 1.9e-6, gradient within 3.8e-6;
 - padded ids give 0.
 
-The CUDA TP check (`rl_engine.validation.kimi_k31.score_centering_tp_check`, TP 2 / 4 / 8 on B200) is queued. Its
-results will be added here.
+**TP, CUDA (`tp-cuda/`).** `rl_engine.validation.kimi_k31.score_centering_tp_check` runs on 2 and 8 B200s in the Miles
+Kimi-K3.1 image, on the code tree of branch commit `8cd0b3d32`, with `_C` built from it (`loaded_C.txt`). Setup: vocab
+163,840 sharded over TP, 1024 rows x (1 + 128) ids with `-1` padding, chunk 512.
+
+| TP | strict TP-n vs TP-1, logp | strict TP-n vs TP-1, gathered gradient | run-to-run (logp, gradient) | strict vs Miles, logp max abs | strict vs Miles, gradient max abs |
+| ---: | --- | --- | --- | ---: | ---: |
+| 2 | bitwise (0 mismatched) | bitwise (0 mismatched) | bitwise | 3.8e-6 | 4.9e-4 |
+| 4 | bitwise (0 mismatched) | bitwise (0 mismatched) | bitwise | 3.8e-6 | 6.1e-5 |
+| 8 | bitwise (0 mismatched) | bitwise (0 mismatched) | bitwise | 3.8e-6 | 6.1e-5 |
+
+On every rank the logp is bitwise (`all_ranks_bitwise_logp`), padded ids give 0, and the readback counts the
+`selected_log_probs_and_entropy` entry on `cuda`.
