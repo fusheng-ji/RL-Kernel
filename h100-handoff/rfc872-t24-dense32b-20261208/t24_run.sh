@@ -4,6 +4,8 @@
 #   S2  strict paged decode vs training forward, GQA ratio 4 (control) and 8 (Qwen3-32B) (72 cases, 1 GPU)
 #   S3  #985 arena capacity at 32B message sizes + cross-TP all-reduce regression (4 GPUs)
 # Each stage has its own time cap; a failed stage does not stop the next one.
+# T24_STAGES selects stages (default "S1 S2 S3"; S0 always runs), e.g. T24_STAGES=S1 for an S1-only rerun.
+# S1 runs with the cuBLASLt no-split-K startup contract (CUBLAS_WORKSPACE_CONFIG=:16:8, CUBLASLT_WORKSPACE_SIZE=1).
 # usage (login shell): bash t24_run.sh JOB     -> one srun step on the job's first node
 #        (inside an allocation's node shell):  bash t24_run.sh --inner
 set -uo pipefail
@@ -52,17 +54,22 @@ print("_C in tree", p.is_relative_to(root), "sha256", hashlib.sha256(p.read_byte
 grep -q "_C in tree True" "$O/build/build-check.txt" || { st "S0 FAIL _C not loaded from this tree"; exit 1; }
 st "S0 OK tree $head"
 
-stage() {  # name cap_seconds gpus pytest-args...
-  local name=$1 cap=$2 gpus=$3; shift 3
+export T24_STAGES=${T24_STAGES:-S1 S2 S3}
+want() { [[ " $T24_STAGES " == *" $1 "* ]]; }
+stage() {  # name cap_seconds gpus "VAR=value ..." pytest-args...
+  local name=$1 cap=$2 gpus=$3 extra; read -ra extra <<< "$4"; shift 4
   local vis; vis=$(seq -s, 0 $((gpus - 1)))
   local t=$SECONDS
-  CUDA_VISIBLE_DEVICES=$vis timeout "$cap" python -m pytest -q -p no:cacheprovider -rfEs \
+  echo "stage env: ${extra[*]:-(none)}" > "$O/stages/$name.env"
+  env "${extra[@]}" CUDA_VISIBLE_DEVICES="$vis" timeout "$cap" python -m pytest -q -p no:cacheprovider -rfEs \
     --junitxml="$O/stages/$name.xml" "$@" > "$O/stages/$name.log" 2>&1
   local rc=$?
   st "$name exit=$rc seconds=$((SECONDS - t)) $(tail -n 1 "$O/stages/$name.log")"
 }
-stage S1-ffn-fusion 1800 1 tests/backends/cuda/test_canonical_column_fusion.py \
-  tests/backends/cuda/test_canonical_backward_fusion.py
-stage S2-decode-gqa 1800 1 tests/backends/cuda/test_strict_decode_matches_training_gqa.py
-stage S3-capacity 900 4 tests/distributed/collectives/test_deterministic_all_reduce_capacity.py
+# The cuBLASLt no-split-K GEMM (RL_KERNEL_DET_GEMM_BACKEND=cublaslt_nosplitk, set by the S1 tests) refuses
+# to run unless both variables are set before the process starts (det_gemm.py). S2 and S3 run as before.
+want S1 && stage S1-ffn-fusion 1800 1 "CUBLAS_WORKSPACE_CONFIG=:16:8 CUBLASLT_WORKSPACE_SIZE=1" \
+  tests/backends/cuda/test_canonical_column_fusion.py tests/backends/cuda/test_canonical_backward_fusion.py
+want S2 && stage S2-decode-gqa 1800 1 "" tests/backends/cuda/test_strict_decode_matches_training_gqa.py
+want S3 && stage S3-capacity 900 4 "" tests/distributed/collectives/test_deterministic_all_reduce_capacity.py
 python "$D/t24_summary.py" "$O" | tee "$O/SUMMARY.txt"

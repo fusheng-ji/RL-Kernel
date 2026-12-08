@@ -16,11 +16,13 @@ One H100 node (4 GPUs) of the 2 × 4 allocation; the other node is not used. `t2
 | stage | what | GPUs | cap | gate |
 |---|---|---:|---:|---|
 | S0 | tree check (contains `799e2b9c7`, clean), SM90 check, `rl_engine._C` built in this tree for sm90, `_C` loaded from this tree | 1 | 30 min | `S0 OK` in `status.txt` |
-| S1 | #985's strict FFN canonical-fusion tests: `test_canonical_column_fusion.py` (24 cases) and `test_canonical_backward_fusion.py` (54 cases), the Qwen3-8B and Qwen3-32B TP4 shards side by side | 1 | 30 min | all 78 pass (bitwise). An 8B pass with a 32B fail points at the shape, not the environment |
+| S1 | #985's strict FFN canonical-fusion tests, run with `CUBLAS_WORKSPACE_CONFIG=:16:8 CUBLASLT_WORKSPACE_SIZE=1` (the cuBLASLt no-split-K startup contract; `t24_run.sh` sets both for S1 only): `test_canonical_column_fusion.py` (24 cases) and `test_canonical_backward_fusion.py` (54 cases), the Qwen3-8B and Qwen3-32B TP4 shards side by side | 1 | 30 min | all 78 pass (bitwise). An 8B pass with a 32B fail points at the shape, not the environment |
 | S2 | strict paged decode row vs training forward row (`test_strict_decode_matches_training_gqa.py`, 72 cases): heads (8, 2) = 8B TP4 control, (16, 2) = 32B TP4, (8, 1) = 32B TP8; KV lengths 513 / 2,049 / 4,097; batch 1 / 4; small query tile on / off; training row from the bshd launch and from the packed varlen launch of the round-1 trainer | 1 | 30 min | control (8, 2) all pass; then ratio 8 all pass = PASS, any ratio-8 fail = gap confirmed. Control fail = INCONCLUSIVE (setup does not model the contract) |
 | S3 | #985's arena capacity test at 32B message sizes (80 / 160 MiB) | 4 | 15 min | pass |
 
 Expected time: build 1–2 min with `ninja` on PATH (15 min without), S1 < 5 min, S2 5–10 min (FA4 CuTe JIT compiles once per shape), S3 < 2 min. **Total about 20 min with ninja, 35 min without. Ask for a 1 h slot; cap 1.5 h.** If time is short, S1 alone answers #985's open row.
+
+**S1-only rerun** (round 1 ran S1 without the cuBLASLt variables: 78 failed before any comparison; S0, S2, S3 passed): `T24_STAGES=S1 bash t24_run.sh <JOB>` into a new `T24_OUT`. It rebuilds `_C` (S0, ~2 min with ninja), then runs S1 (~1 min). `SUMMARY.txt` then gates S1 only and says `(selected: S1)`. Results go back on `handoff/h100-rfc872-t24-dense32b-results-r2-20261208`, from the tip of this branch.
 
 ## Step 0: prepare (login node, no GPU)
 
@@ -35,7 +37,7 @@ Expected time: build 1–2 min with `ninja` on PATH (15 min without), S1 < 5 min
 
 ```bash
 cd "$T24_OUT/tree/h100-handoff/rfc872-t24-dense32b-20261208"
-bash t24_run.sh <JOB>
+bash t24_run.sh <JOB>              # all stages; T24_STAGES=S1 for S1 only
 cat "$T24_OUT/status.txt" "$T24_OUT/SUMMARY.txt"
 ```
 
@@ -49,10 +51,11 @@ git switch -c handoff/h100-rfc872-t24-dense32b-results-20261208
 git add results && git commit -s -m "results: RFC #872 task 24 SM90 checks at Qwen3-32B shapes"
 ```
 
-`results/` holds: `status.txt`, `SUMMARY.txt` (per stage and per shape group, gates), `build/build-check.txt` (tree, GPU, torch/CUDA, FA4 location, `_C` sha256), `build/build-tail.log`, and `stages/<stage>.{log,xml}` (pytest output and JUnit). `t24_collect.sh` replaces user, group, host, home, tree, bundle and output paths, IPs and GPU UUIDs with placeholders (`<USER>`, `<GROUP>`, `node-a`, `<HOME>`, `<TREE>`, `<BUNDLE>`, `<T24_OUT>`, `<IP>`, `<GPU-UUID>`) and stops if any remain. Check once more by eye before pushing; no job ids, no node names. Commit with `git commit -s`, without AI attribution. Push fast-forward only, never force.
+`results/` holds: `status.txt`, `SUMMARY.txt` (per stage and per shape group, gates), `build/build-check.txt` (tree, GPU, torch/CUDA, FA4 location, `_C` sha256), `build/build-tail.log`, and `stages/<stage>.{log,xml,env}` (pytest output, JUnit, and the variables the stage added). `t24_collect.sh` replaces user, group, host, home, tree, bundle and output paths, IPs and GPU UUIDs with placeholders (`<USER>`, `<GROUP>`, `node-a`, `<HOME>`, `<WORK>`, `<TREE>`, `<BUNDLE>`, `<T24_OUT>`, `<IP>`, `<GPU-UUID>`; written `&lt;…&gt;` in the `.xml` files so they stay valid XML), checks that each `.xml` parses, and stops if any path remains. Check once more by eye before pushing; no job ids, no node names. Commit with `git commit -s`, without AI attribution. Push fast-forward only, never force.
 
 ## Pitfalls
 
+- S1 fails closed with `cublaslt_nosplitk requires CUBLAS_WORKSPACE_CONFIG=:16:8` (or `CUBLASLT_WORKSPACE_SIZE=1`) if a stage starts without them; `stages/S1-ffn-fusion.env` shows what the stage set.
 - If S0 reports `_C not loaded from this tree`, an editable install shadows this tree: unset `PYTHONPATH` additions from the bundle, or run from a fresh shell.
 - `CUDA_HOME` exported by the shell can pick the wrong toolkit for the build; `t24_run.sh` unsets it before sourcing the bundle.
 - If S3 hangs (it spawns 4 processes), cancel only the `t24_run` step, keep `stages/S3-capacity.log`, report.

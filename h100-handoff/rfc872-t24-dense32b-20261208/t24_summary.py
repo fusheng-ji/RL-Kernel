@@ -1,5 +1,6 @@
 """Summarize the t24 stages from their JUnit files: per stage and per shape group, and the gates."""
 
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -22,12 +23,16 @@ def cases(path: Path) -> list[tuple[str, str]] | None:
 
 def main(out: str) -> int:
     root = Path(out) / "stages"
+    selected = os.environ.get("T24_STAGES", "S1 S2 S3").split()
     ok = True
     for stage, key in (
         ("S1-ffn-fusion", r"(4096-3072|4096-3584|5120-6400)"),
         ("S2-decode-gqa", r"(q8kv2|q16kv2|q8kv1)"),
         ("S3-capacity", r"(test_\w+)"),
     ):
+        if stage.split("-")[0] not in selected:
+            print(f"{stage}: not selected (T24_STAGES)")
+            continue
         got = cases(root / f"{stage}.xml")
         if got is None:
             print(f"{stage}: NOT RUN")
@@ -59,7 +64,8 @@ def main(out: str) -> int:
             passed = sum(c["passed"] for c in groups.values())
             print(f"{stage} gate: {'PASS' if passed and not failed else 'FAIL'}")
             ok &= bool(passed) and not failed
-    print("ALL GATES PASS" if ok else "NOT ALL GATES PASS")
+    scope = "" if selected == ["S1", "S2", "S3"] else f" (selected: {' '.join(selected)})"
+    print(("ALL GATES PASS" if ok else "NOT ALL GATES PASS") + scope)
     return 0 if ok else 1
 
 
