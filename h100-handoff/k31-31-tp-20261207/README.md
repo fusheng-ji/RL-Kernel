@@ -29,7 +29,7 @@ The strict GEMM is a BF16-leaf det tree (FP32 inside each 32-wide K leaf, BF16 l
 
 | Task | What | Hardware | Time (est.) |
 |---|---|---|---|
-| **T0** | build `<RLK>` with `KERNEL_ALIGN_FORCE_SM90=1`; test file | 4 H100, node-a | 25 min |
+| **T0** | build `<RLK>` with `KERNEL_ALIGN_DET_GEMM_SM90=1`; test file | 4 H100, node-a | 25 min |
 | **T1** | SM90 probe P1-P5 | 1 H100, node-a | 5 min |
 | **T2** | TP1/TP2/TP4 matrix on 4 GPUs per node, DP replicas on both nodes | 2 x 4 H100, exclusive | 20 min |
 | **T3** (optional) | prior-art cases at TP1/TP2/TP4 | 2 x 4 H100, exclusive | 10 min |
@@ -64,11 +64,18 @@ git show FETCH_HEAD:h100-handoff/k31-31-tp-20261207/README.md > <OUT>/README-k31
 ## T0: build and tests (4 GPUs of node-a)
 
 `setup.py` targets the visible GPU's architecture. Build on the H100 node with ninja on `PATH`.
-`KERNEL_ALIGN_FORCE_SM90=1` emits sm_90a; without it the TMA and WGMMA paths are not compiled.
+`KERNEL_ALIGN_DET_GEMM_SM90=1` is the switch this handoff needs. It adds the sm_90a gencode and defines
+`RL_KERNEL_ENABLE_SM90`, which compiles the det_gemm TMA path (`det_gemm_sm90_compiled()`). Do not use
+`KERNEL_ALIGN_FORCE_SM90=1` instead: it builds other SM90 sources but leaves `det_gemm_sm90_compiled()` False.
+The #956 gated-MLA kernels are Triton, and the #957 indexer and the cuBLASLt route (P5) need no flag.
+
+**Correction (2026-12-08):** the first version of this README said `KERNEL_ALIGN_FORCE_SM90=1`. That was wrong,
+and the T0 build that followed it correctly reported `det_gemm_sm90_compiled()` False. Rebuild in a clean
+checkout (or after `python setup.py clean`) with the command below.
 
 ```bash
 cd <RLK>
-KERNEL_ALIGN_FORCE_SM90=1 MAX_JOBS=32 python setup.py build_ext --inplace > <OUT>/T0/build.log 2>&1
+KERNEL_ALIGN_DET_GEMM_SM90=1 MAX_JOBS=32 python setup.py build_ext --inplace > <OUT>/T0/build.log 2>&1
 python -c "import torch; from rl_engine import _C; print(torch.__version__, torch.cuda.get_device_name(), _C.__file__, _C.det_gemm_sm90_compiled())" > <OUT>/T0/env.txt
 PYTHONPATH=<RLK> python -m pytest -v -p no:cacheprovider -rfEs \
   tests/validation/distributed/test_k31_tp_matrix.py > <OUT>/T0/tests.txt 2>&1
