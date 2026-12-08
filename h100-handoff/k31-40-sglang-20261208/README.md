@@ -50,7 +50,7 @@ hold on H100. **H100 bits are compared with H100 bits only**, never with B200.
 | Stage | What | Hardware | Time (B200) | Limit to ask |
 |---|---|---|---|---|
 | **I0** | import the Miles Kimi-K3.1 image (46 GB) | no GPU, enroot | about 50 min | 3 h |
-| **K0** | one `stage.sh` run: build `rl_engine._C` for SM90, {{NTESTS}} unit tests, fixture, 8 SGLang servers, recompute, gates | 1 x 4 H100, exclusive | {{B200_MIN}} min (TP2) | 3 h |
+| **K0** | one `stage.sh` run: build `rl_engine._C` for SM90, 94 unit tests, fixture, 8 SGLang servers, recompute, gates | 1 x 4 H100, exclusive | 40 min (TP2) | 3 h |
 
 K0 needs four idle H100 of one node. A 2 x 4 allocation can run K0 on node-a and other work on node-b. There is
 no multi-node part and no NCCL variable.
@@ -64,8 +64,8 @@ weight-update path.
 
 ## Tree
 
-The handoff branch's tip is the code under test, draft PR #1008's code (`feat/k31-40-sglang-rollout`), plus this
-folder. The run records the tip's commit as `source_commit` in every readback line.
+The handoff branch's tip is the code under test, draft PR #1008's code (`feat/k31-40-sglang-rollout` at
+`cd1bbb5db`), plus this folder. The run records the tip's commit as `source_commit` in every readback line.
 
 `SGLANG_EXTRA` (in the run script) appends SGLang flags to every server and changes nothing when unset. The
 fallback below uses it.
@@ -128,7 +128,8 @@ Placeholders:
   worktree's `.git` points into the parent repository, which is not mounted in the container, so the tree
   checks in `stage.sh` would fail.
 * `<WORK>`: holds `images/` and `runs/`. It needs about 200 GB free during the run: the capture files are
-  written, recomputed and deleted, and the kept run directory is about {{RUN_MB}} MB.
+  written, recomputed and deleted. The kept run directory is about 3.5 GB: two matching and two mismatching
+  captures per seam and group stay for inspection.
 
 ```bash
 git init -q <W>
@@ -187,7 +188,20 @@ What `stage.sh` does, in order:
 * `readback-*/rollout-r*.jsonl` must show 4 ranks per server, with `tp.size` 4 and device capability `9.0`.
 
 **B200 reference** (TP2, same check at the same code; `reference/b200-tp2-summary.json`):
-{{B200_REF}}
+* G0-G8 all true; 94 unit tests passed in the image;
+* G0: the update changes 7,392 / 7,391 / 7,391 of 7,847 prefill logprobs (native / strict graph / strict eager);
+* G3: 40,790 captured calls over the nine seams, 0 mismatched. Per seam: `rmsnorm` 14,364, `attn_res` 8,208,
+  `situ_glu` 4,104, `kda` / `kda_conv` / `kda_norm` / `router_top16` 3,078 each, `logp` 1,024 (sampled,
+  top-128 and prompt), `dsa_topk` 778;
+* G4: the recompute rejects calls on every seam (`seams_not_rejected` empty);
+* G5: 0 of 5,136 (layer, slot) step pairs per rank;
+* G7: 80 generated tokens per strict server, all width 128, no duplicate ids, sorted; 16 greedy tokens are
+  candidates, each candidate value equal to the returned logprob bit for bit; 16 token-id rows well formed;
+* G8: strict graph 0 of 360 survivor values differ at either shrink position; native, passthrough and strict
+  eager 0 too;
+* native noise past the window: 138 of 7,847 solo prefill logprobs (native vs native repeat);
+* throughput (16 x 128 tokens): native graph 2,777 tok/s, strict graph 1,646, native eager 1,581, strict
+  eager 1,141.
 
 At TP4 the call counts are the same per seam and the captures are split over 4 ranks.
 
@@ -237,4 +251,31 @@ pushing.
 
 ## B200 dry run of this folder
 
-{{DRYRUN}}
+B200, 1 x 4 GPUs, run exactly as above: `git init` + fetch of this branch, `run_tp4.sbatch`'s container
+step and the unchanged `stage.sh`. Two differences make it an H100 stand-in:
+* a ballast process held each GPU's memory down to 78.5 GiB free, an H100's free memory; `IDLE_MAX_MIB` was
+  raised for the ballast;
+* `SGLANG_K3_AR_FUSION=0`. SGLang's K3 all-reduce fusion needs NVLink multicast and turns itself on only on
+  SM100 / SM103. An SM90 node without NVSwitch takes the regular all-reduce path, and so did this run.
+  K3.1 has no other multicast requirement: with fusion off, SGLang falls back by itself.
+
+Result at tree `55427030a` (this branch before the README was filled in; same code):
+* `K31_40_ALL_PASS`, G0-G8 true, in 42 min. Tree clean before and after.
+* 94 unit tests passed. The readback shows 4 ranks per server, `tp.size` 4, `arith: v3`, `complete: true`,
+  `fallback_free: true`.
+* G3: 81,268 calls, 0 mismatched.
+* Memory per GPU:
+  * weights 44.94 GB;
+  * 31.5 GB free after loading;
+  * KV pool FP8, 8.4 GB, 11.4 M tokens;
+  * 21.9 GB free after the pool.
+* No fallback needed.
+* Throughput (16 x 128): native graph 4,811 tok/s, strict graph 2,103, native eager 1,705, strict eager 1,282.
+* Reported, not gated: at TP4 with the regular all-reduce, the strict eager server's G8 shows 4 of 360 survivor
+  values one ulp apart at each shrink position. The gated strict graph server shows none, and neither do native
+  or passthrough.
+  * In eager mode the batch really shrinks from 16 to 15 rows. In graph mode the pad row keeps the captured
+    16-row shapes.
+  * So the eager difference comes from a batch-size-dependent kernel outside the bound seams: the dense or
+    expert GEMMs, or the all-reduce. Which one is not isolated.
+  * At TP2 with the fusion on, strict eager shows 0. Report the H100 count as it comes.
