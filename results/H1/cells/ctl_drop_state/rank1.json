@@ -1,0 +1,211 @@
+{
+ "contract": "k31-pipeline-v1",
+ "name": "ctl_drop_state",
+ "rank": 1,
+ "args": {
+  "pp": 4,
+  "layers": 13,
+  "policy": "block_aligned",
+  "cuts": "3,7,12",
+  "schedule": "gpipe",
+  "dims": "k31",
+  "passes": "2560+512,512+2560,3072,1024+1024+1024",
+  "control": "drop_state:12",
+  "max_grad_norm": 1.0,
+  "lr": 0.001,
+  "name": "ctl_drop_state",
+  "out": "<OUT>"
+ },
+ "stage_map": {
+  "contract": "k31-pipeline-v1",
+  "num_layers": 13,
+  "block_size": 12,
+  "policy": "cuts",
+  "pp": 4,
+  "cuts": [
+   3,
+   7,
+   12
+  ],
+  "stages": [
+   {
+    "pp_rank": 0,
+    "lo": 0,
+    "hi": 3,
+    "entries_in": 0,
+    "entries_out": 1,
+    "first": true,
+    "last": false
+   },
+   {
+    "pp_rank": 1,
+    "lo": 3,
+    "hi": 7,
+    "entries_in": 1,
+    "entries_out": 1,
+    "first": false,
+    "last": false
+   },
+   {
+    "pp_rank": 2,
+    "lo": 7,
+    "hi": 12,
+    "entries_in": 1,
+    "entries_out": 1,
+    "first": false,
+    "last": false
+   },
+   {
+    "pp_rank": 3,
+    "lo": 12,
+    "hi": 13,
+    "entries_in": 1,
+    "entries_out": 2,
+    "first": false,
+    "last": true
+   }
+  ],
+  "boundaries": [
+   {
+    "layer": 3,
+    "src": 0,
+    "dst": 1,
+    "entries": 1,
+    "mid_block": true,
+    "receiver_pushes": false
+   },
+   {
+    "layer": 7,
+    "src": 1,
+    "dst": 2,
+    "entries": 1,
+    "mid_block": true,
+    "receiver_pushes": false
+   },
+   {
+    "layer": 12,
+    "src": 2,
+    "dst": 3,
+    "entries": 1,
+    "mid_block": false,
+    "receiver_pushes": true
+   }
+  ],
+  "mid_block_cuts": [
+   3,
+   7
+  ],
+  "block_start_cuts": [
+   12
+  ]
+ },
+ "stage": {
+  "pp_rank": 1,
+  "lo": 3,
+  "hi": 7,
+  "entries_in": 1,
+  "entries_out": 1,
+  "first": false,
+  "last": false
+ },
+ "dims": {
+  "hidden": 7168,
+  "vocab": 163840,
+  "kda_heads": 96,
+  "head_dim": 128,
+  "dense_inter": 33792,
+  "shared_inter": 6144,
+  "q_lora_rank": 1536,
+  "lora_rank": 8,
+  "lora_alpha": 16.0,
+  "eps": 1e-05,
+  "block_size": 12,
+  "first_k_dense": 1,
+  "situ_beta": 4.0,
+  "situ_linear_beta": 25.0,
+  "kda_lower_bound": -5.0
+ },
+ "nccl_env": {
+  "NCCL_RUNTIME_CONNECT": "0"
+ },
+ "torch": "2.13.0+cu130",
+ "cuda": "13.0",
+ "device": "NVIDIA H100",
+ "capability": [
+  9,
+  0
+ ],
+ "control": "drop_state:12",
+ "phases": {
+  "eval": {
+   "refused": "WireSpecError: boundary 2->3 (layer 12): entries sent 0 != expected 1"
+  }
+ },
+ "rl_engine_C": "<RLK>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+ "nccl_version": "2.29.7",
+ "build_s": 0.09067229996435344,
+ "lora_keys": [
+  "layers.3.attn.o_proj.lora_A",
+  "layers.3.attn.o_proj.lora_B",
+  "layers.3.attn.q_a_proj.lora_A",
+  "layers.3.attn.q_a_proj.lora_B",
+  "layers.3.shared_mlp.shared_down_proj.lora_A",
+  "layers.3.shared_mlp.shared_down_proj.lora_B",
+  "layers.3.shared_mlp.shared_gate_up_proj.lora_A",
+  "layers.3.shared_mlp.shared_gate_up_proj.lora_B",
+  "layers.4.attn.k_proj.lora_A",
+  "layers.4.attn.k_proj.lora_B",
+  "layers.4.attn.o_proj.lora_A",
+  "layers.4.attn.o_proj.lora_B",
+  "layers.4.attn.q_proj.lora_A",
+  "layers.4.attn.q_proj.lora_B",
+  "layers.4.attn.v_proj.lora_A",
+  "layers.4.attn.v_proj.lora_B",
+  "layers.4.shared_mlp.shared_down_proj.lora_A",
+  "layers.4.shared_mlp.shared_down_proj.lora_B",
+  "layers.4.shared_mlp.shared_gate_up_proj.lora_A",
+  "layers.4.shared_mlp.shared_gate_up_proj.lora_B",
+  "layers.5.attn.k_proj.lora_A",
+  "layers.5.attn.k_proj.lora_B",
+  "layers.5.attn.o_proj.lora_A",
+  "layers.5.attn.o_proj.lora_B",
+  "layers.5.attn.q_proj.lora_A",
+  "layers.5.attn.q_proj.lora_B",
+  "layers.5.attn.v_proj.lora_A",
+  "layers.5.attn.v_proj.lora_B",
+  "layers.5.shared_mlp.shared_down_proj.lora_A",
+  "layers.5.shared_mlp.shared_down_proj.lora_B",
+  "layers.5.shared_mlp.shared_gate_up_proj.lora_A",
+  "layers.5.shared_mlp.shared_gate_up_proj.lora_B",
+  "layers.6.attn.k_proj.lora_A",
+  "layers.6.attn.k_proj.lora_B",
+  "layers.6.attn.o_proj.lora_A",
+  "layers.6.attn.o_proj.lora_B",
+  "layers.6.attn.q_proj.lora_A",
+  "layers.6.attn.q_proj.lora_B",
+  "layers.6.attn.v_proj.lora_A",
+  "layers.6.attn.v_proj.lora_B",
+  "layers.6.shared_mlp.shared_down_proj.lora_A",
+  "layers.6.shared_mlp.shared_down_proj.lora_B",
+  "layers.6.shared_mlp.shared_gate_up_proj.lora_A",
+  "layers.6.shared_mlp.shared_gate_up_proj.lora_B"
+ ],
+ "passes": [
+  [
+   2560,
+   512
+  ],
+  [
+   512,
+   2560
+  ],
+  [
+   3072
+  ],
+  [
+   1024,
+   1024,
+   1024
+  ]
+ ]
+}

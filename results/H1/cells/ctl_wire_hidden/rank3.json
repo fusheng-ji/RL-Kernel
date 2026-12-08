@@ -1,0 +1,179 @@
+{
+ "contract": "k31-pipeline-v1",
+ "name": "ctl_wire_hidden",
+ "rank": 3,
+ "args": {
+  "pp": 4,
+  "layers": 13,
+  "policy": "block_aligned",
+  "cuts": "3,7,12",
+  "schedule": "gpipe",
+  "dims": "k31",
+  "passes": "2560+512,512+2560,3072,1024+1024+1024",
+  "control": "wire_hidden:7",
+  "max_grad_norm": 1.0,
+  "lr": 0.001,
+  "name": "ctl_wire_hidden",
+  "out": "<OUT>"
+ },
+ "stage_map": {
+  "contract": "k31-pipeline-v1",
+  "num_layers": 13,
+  "block_size": 12,
+  "policy": "cuts",
+  "pp": 4,
+  "cuts": [
+   3,
+   7,
+   12
+  ],
+  "stages": [
+   {
+    "pp_rank": 0,
+    "lo": 0,
+    "hi": 3,
+    "entries_in": 0,
+    "entries_out": 1,
+    "first": true,
+    "last": false
+   },
+   {
+    "pp_rank": 1,
+    "lo": 3,
+    "hi": 7,
+    "entries_in": 1,
+    "entries_out": 1,
+    "first": false,
+    "last": false
+   },
+   {
+    "pp_rank": 2,
+    "lo": 7,
+    "hi": 12,
+    "entries_in": 1,
+    "entries_out": 1,
+    "first": false,
+    "last": false
+   },
+   {
+    "pp_rank": 3,
+    "lo": 12,
+    "hi": 13,
+    "entries_in": 1,
+    "entries_out": 2,
+    "first": false,
+    "last": true
+   }
+  ],
+  "boundaries": [
+   {
+    "layer": 3,
+    "src": 0,
+    "dst": 1,
+    "entries": 1,
+    "mid_block": true,
+    "receiver_pushes": false
+   },
+   {
+    "layer": 7,
+    "src": 1,
+    "dst": 2,
+    "entries": 1,
+    "mid_block": true,
+    "receiver_pushes": false
+   },
+   {
+    "layer": 12,
+    "src": 2,
+    "dst": 3,
+    "entries": 1,
+    "mid_block": false,
+    "receiver_pushes": true
+   }
+  ],
+  "mid_block_cuts": [
+   3,
+   7
+  ],
+  "block_start_cuts": [
+   12
+  ]
+ },
+ "stage": {
+  "pp_rank": 3,
+  "lo": 12,
+  "hi": 13,
+  "entries_in": 1,
+  "entries_out": 2,
+  "first": false,
+  "last": true
+ },
+ "dims": {
+  "hidden": 7168,
+  "vocab": 163840,
+  "kda_heads": 96,
+  "head_dim": 128,
+  "dense_inter": 33792,
+  "shared_inter": 6144,
+  "q_lora_rank": 1536,
+  "lora_rank": 8,
+  "lora_alpha": 16.0,
+  "eps": 1e-05,
+  "block_size": 12,
+  "first_k_dense": 1,
+  "situ_beta": 4.0,
+  "situ_linear_beta": 25.0,
+  "kda_lower_bound": -5.0
+ },
+ "nccl_env": {
+  "NCCL_RUNTIME_CONNECT": "0"
+ },
+ "torch": "2.13.0+cu130",
+ "cuda": "13.0",
+ "device": "NVIDIA H100",
+ "capability": [
+  9,
+  0
+ ],
+ "control": "wire_hidden:7",
+ "phases": {
+  "eval": {
+   "refused": "HandoffError: forward 1<->2: 0|7|hidden arrived changed; forward 1<->2: 1|7|hidden arrived changed; forward 1<->2: 2|7|hidden arrived changed; forward 1<->2: 3|7|hidden arrived changed"
+  }
+ },
+ "rl_engine_C": "<RLK>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+ "nccl_version": "2.29.7",
+ "build_s": 0.06696847593411803,
+ "lora_keys": [
+  "layers.12.attn.k_proj.lora_A",
+  "layers.12.attn.k_proj.lora_B",
+  "layers.12.attn.o_proj.lora_A",
+  "layers.12.attn.o_proj.lora_B",
+  "layers.12.attn.q_proj.lora_A",
+  "layers.12.attn.q_proj.lora_B",
+  "layers.12.attn.v_proj.lora_A",
+  "layers.12.attn.v_proj.lora_B",
+  "layers.12.shared_mlp.shared_down_proj.lora_A",
+  "layers.12.shared_mlp.shared_down_proj.lora_B",
+  "layers.12.shared_mlp.shared_gate_up_proj.lora_A",
+  "layers.12.shared_mlp.shared_gate_up_proj.lora_B"
+ ],
+ "passes": [
+  [
+   2560,
+   512
+  ],
+  [
+   512,
+   2560
+  ],
+  [
+   3072
+  ],
+  [
+   1024,
+   1024,
+   1024
+  ]
+ ]
+}

@@ -1,0 +1,233 @@
+{
+ "contract": "k31-pipeline-v1",
+ "name": "ctl_stage_hidden",
+ "rank": 3,
+ "args": {
+  "pp": 4,
+  "layers": 13,
+  "policy": "block_aligned",
+  "cuts": "3,7,12",
+  "schedule": "gpipe",
+  "dims": "k31",
+  "passes": "2560+512,512+2560,3072,1024+1024+1024",
+  "control": "stage_hidden:7",
+  "max_grad_norm": 1.0,
+  "lr": 0.001,
+  "name": "ctl_stage_hidden",
+  "out": "<OUT>"
+ },
+ "stage_map": {
+  "contract": "k31-pipeline-v1",
+  "num_layers": 13,
+  "block_size": 12,
+  "policy": "cuts",
+  "pp": 4,
+  "cuts": [
+   3,
+   7,
+   12
+  ],
+  "stages": [
+   {
+    "pp_rank": 0,
+    "lo": 0,
+    "hi": 3,
+    "entries_in": 0,
+    "entries_out": 1,
+    "first": true,
+    "last": false
+   },
+   {
+    "pp_rank": 1,
+    "lo": 3,
+    "hi": 7,
+    "entries_in": 1,
+    "entries_out": 1,
+    "first": false,
+    "last": false
+   },
+   {
+    "pp_rank": 2,
+    "lo": 7,
+    "hi": 12,
+    "entries_in": 1,
+    "entries_out": 1,
+    "first": false,
+    "last": false
+   },
+   {
+    "pp_rank": 3,
+    "lo": 12,
+    "hi": 13,
+    "entries_in": 1,
+    "entries_out": 2,
+    "first": false,
+    "last": true
+   }
+  ],
+  "boundaries": [
+   {
+    "layer": 3,
+    "src": 0,
+    "dst": 1,
+    "entries": 1,
+    "mid_block": true,
+    "receiver_pushes": false
+   },
+   {
+    "layer": 7,
+    "src": 1,
+    "dst": 2,
+    "entries": 1,
+    "mid_block": true,
+    "receiver_pushes": false
+   },
+   {
+    "layer": 12,
+    "src": 2,
+    "dst": 3,
+    "entries": 1,
+    "mid_block": false,
+    "receiver_pushes": true
+   }
+  ],
+  "mid_block_cuts": [
+   3,
+   7
+  ],
+  "block_start_cuts": [
+   12
+  ]
+ },
+ "stage": {
+  "pp_rank": 3,
+  "lo": 12,
+  "hi": 13,
+  "entries_in": 1,
+  "entries_out": 2,
+  "first": false,
+  "last": true
+ },
+ "dims": {
+  "hidden": 7168,
+  "vocab": 163840,
+  "kda_heads": 96,
+  "head_dim": 128,
+  "dense_inter": 33792,
+  "shared_inter": 6144,
+  "q_lora_rank": 1536,
+  "lora_rank": 8,
+  "lora_alpha": 16.0,
+  "eps": 1e-05,
+  "block_size": 12,
+  "first_k_dense": 1,
+  "situ_beta": 4.0,
+  "situ_linear_beta": 25.0,
+  "kda_lower_bound": -5.0
+ },
+ "nccl_env": {
+  "NCCL_RUNTIME_CONNECT": "0"
+ },
+ "torch": "2.13.0+cu130",
+ "cuda": "13.0",
+ "device": "NVIDIA H100",
+ "capability": [
+  9,
+  0
+ ],
+ "control": "stage_hidden:7",
+ "phases": {
+  "eval": {
+   "seconds": 1.957182271988131,
+   "peak_gib": 7.412755012512207,
+   "handoffs": null,
+   "losses": []
+  },
+  "train": {
+   "seconds": 2.935341820004396,
+   "peak_gib": 19.635005474090576,
+   "handoffs": null,
+   "losses": [
+    1214.4652099609375,
+    -328.301513671875,
+    825.6246337890625,
+    250.21017456054688
+   ]
+  },
+  "post": {
+   "seconds": 0.3346284329891205,
+   "peak_gib": 7.450596809387207,
+   "handoffs": null,
+   "losses": []
+  }
+ },
+ "rl_engine_C": "<RLK>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+ "nccl_version": "2.29.7",
+ "build_s": 0.06343583692796528,
+ "lora_keys": [
+  "layers.12.attn.k_proj.lora_A",
+  "layers.12.attn.k_proj.lora_B",
+  "layers.12.attn.o_proj.lora_A",
+  "layers.12.attn.o_proj.lora_B",
+  "layers.12.attn.q_proj.lora_A",
+  "layers.12.attn.q_proj.lora_B",
+  "layers.12.attn.v_proj.lora_A",
+  "layers.12.attn.v_proj.lora_B",
+  "layers.12.shared_mlp.shared_down_proj.lora_A",
+  "layers.12.shared_mlp.shared_down_proj.lora_B",
+  "layers.12.shared_mlp.shared_gate_up_proj.lora_A",
+  "layers.12.shared_mlp.shared_gate_up_proj.lora_B"
+ ],
+ "passes": [
+  [
+   2560,
+   512
+  ],
+  [
+   512,
+   2560
+  ],
+  [
+   3072
+  ],
+  [
+   1024,
+   1024,
+   1024
+  ]
+ ],
+ "grad_digests": {
+  "layers.12.attn.k_proj.lora_A": "26dd19a25e5aeef2cc9ffb25d42eab59",
+  "layers.12.attn.k_proj.lora_B": "9eafec448732fc112b3ad341f196e940",
+  "layers.12.attn.o_proj.lora_A": "e8152dc381dd888d23de6d9b50e07a96",
+  "layers.12.attn.o_proj.lora_B": "b422b6157167677daa7f174a02a3392d",
+  "layers.12.attn.q_proj.lora_A": "3f9feedfadae7b5717f8e5eafe5dfc95",
+  "layers.12.attn.q_proj.lora_B": "dfb6a591a879a30bef82937b17401035",
+  "layers.12.attn.v_proj.lora_A": "b2f271d322669e9394a162c140d8fba3",
+  "layers.12.attn.v_proj.lora_B": "072b6abdfa85d8625e9454a5eaff3d36",
+  "layers.12.shared_mlp.shared_down_proj.lora_A": "a82a94befd8901b55df95cc120dc2c0d",
+  "layers.12.shared_mlp.shared_down_proj.lora_B": "9d9999db66f5d0f414a3c0acdf789ebf",
+  "layers.12.shared_mlp.shared_gate_up_proj.lora_A": "ab5f83451c6edfa0e4dbdb63180bd304",
+  "layers.12.shared_mlp.shared_gate_up_proj.lora_B": "416385359226b7503e4e4fadb98dd894"
+ },
+ "step": {
+  "grad_norm": 104262.91525395655,
+  "clip_coef": 9.591137918546365e-06,
+  "sync_digests": {
+   "layers.12.attn.k_proj.lora_A": "98c3d346f23457ba3c2518a3eb69e569",
+   "layers.12.attn.k_proj.lora_B": "543468dff046be52605357da861cfa12",
+   "layers.12.attn.o_proj.lora_A": "799edb8d2cbbd9a06932c07b3d07c107",
+   "layers.12.attn.o_proj.lora_B": "c4cd76e60be22234a6e85fa88e2f96d1",
+   "layers.12.attn.q_proj.lora_A": "15990e30814f11b84e1a8803b2611eb3",
+   "layers.12.attn.q_proj.lora_B": "cf1e3dbfb1d1f649e1e215c9b141c429",
+   "layers.12.attn.v_proj.lora_A": "00b340782235314e26ba81fa88200f5a",
+   "layers.12.attn.v_proj.lora_B": "657125f5ec08c1a083dc12d763683810",
+   "layers.12.shared_mlp.shared_down_proj.lora_A": "d0ab95e7114c3714f91927a846456b9a",
+   "layers.12.shared_mlp.shared_down_proj.lora_B": "9818d5b4ccc009a046b075bd01eed7af",
+   "layers.12.shared_mlp.shared_gate_up_proj.lora_A": "e4c31af6d9114fcdb6a96465905c4120",
+   "layers.12.shared_mlp.shared_gate_up_proj.lora_B": "80dcf8882512565fcd29827029015ac5"
+  },
+  "sync_roundtrip_equal": true,
+  "sync_bytes": 1769472
+ }
+}
