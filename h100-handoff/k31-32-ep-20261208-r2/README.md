@@ -29,7 +29,7 @@ top-16, 2 shared) over a real NCCL EP group. EP = R must equal EP = 1 byte for b
 logp, dx, selected ids and the FP32 combine, and the per-rank traces must match the EP = 1
 routing.
 
-**Code.** `<RLK>` is RL-Kernel at the parent of this README's commit. That is feature branch
+**Code.** `<RLK>` is RL-Kernel at `eeecece68` (an ancestor of this branch's tip). That is feature branch
 `feat/k31-32-ep`, which is PR #984 into `test-kimi-k31` and contains local merges of the open
 K3.1 PRs it builds on. **B200 at that commit:** see the line under K0.
 
@@ -55,9 +55,22 @@ ends by allocation end - 20 min.
     identifiers: keep them.
 * `git commit -s`, no AI attribution lines.
 
+**Pin check.** `git -C <RLK> rev-parse HEAD` must print
+`eeecece68b30fb8cd57bf2803c6afc00e9505923` (PR #984's head); stop if it does not.
+
 **Environment.** The H100 RL-Kernel environment: torch 2.13.0+cu130, CUDA 13.0, Triton 3.7.1
 (same as r1). If it is missing, use any torch 2.13/2.14 + Triton 3.7/3.8 env that builds
 `_C`, and say which.
+
+**Compile caches.** Use node-local, run-unique Triton and Inductor caches. A cache on the
+shared file system races between ranks and loses `.llir` / `.cubin` files mid-compile. Run
+this once per task on every node before its commands; the `export` lines in the blocks below
+assume it:
+
+```bash
+C=/tmp/k31ep-r2-$(date +%s)-$$; mkdir -p $C/triton $C/inductor
+export TRITON_CACHE_DIR=$C/triton TORCHINDUCTOR_CACHE_DIR=$C/inductor
+```
 
 **NCCL.**
 * K0, K1, K3: no NCCL variables.
@@ -70,7 +83,7 @@ ends by allocation end - 20 min.
 ```bash
 cd <REPO>
 git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-k31-32-ep-20261206
-git worktree add --detach <RLK> FETCH_HEAD~1
+git worktree add --detach <RLK> eeecece68b30fb8cd57bf2803c6afc00e9505923   # PR #984 head, an ancestor of FETCH_HEAD
 git -C <RLK> log -1 --format='%H %s'      # expect eeecece68b30fb8cd57bf2803c6afc00e9505923
 git show FETCH_HEAD:h100-handoff/k31-32-ep-20261208-r2/README.md > <OUT>/README-k31-ep-r2.md
 ```
@@ -78,7 +91,7 @@ git show FETCH_HEAD:h100-handoff/k31-32-ep-20261208-r2/README.md > <OUT>/README-
 ## K0: build and tests (4 GPUs of node-a)
 
 ```bash
-cd <RLK>
+cd <RLK>   # TRITON_CACHE_DIR / TORCHINDUCTOR_CACHE_DIR exported as above
 KERNEL_ALIGN_MOE_SM90=1 MAX_JOBS=32 python setup.py build_ext --inplace > <OUT>/K0/build.log 2>&1
 python -c "import torch, triton; from rl_engine import _C; print(torch.__version__, torch.cuda.get_device_name(), _C.__file__, hasattr(_C, 'sm90_moe_bwd_dx'), triton.__version__)" > <OUT>/K0/env.txt
 PYTHONPATH=<RLK> python -m pytest -v -p no:cacheprovider -rfEs \
@@ -101,7 +114,7 @@ PYTHONPATH=<RLK> python -m pytest -v -p no:cacheprovider -rfEs \
 ## K1: EP2 and EP4 on node-a
 
 ```bash
-cd <RLK>
+cd <RLK>   # TRITON_CACHE_DIR / TORCHINDUCTOR_CACHE_DIR exported as above
 for N in 2 4; do
   PYTHONPATH=<RLK> RLK_GIT_SHA=$(git rev-parse HEAD) torchrun --standalone --nproc-per-node $N \
     scripts/check_k31_moe_ep.py --out-dir <OUT>/K1 --experts sm90mx --ffn 3072 --tokens 2048 \
@@ -128,7 +141,8 @@ the error.
 One `torchrun` per node, 4 processes each, with c10d rendezvous on node-a:
 
 ```bash
-# on node-a and on node-b (same command); NCCL settings as under Rules, recorded in K2/launch_env.txt
+# on node-a and on node-b (same command); NCCL settings as under Rules, recorded in K2/launch_env.txt;
+# each node exports its own node-local TRITON_CACHE_DIR / TORCHINDUCTOR_CACHE_DIR as above
 cd <RLK>
 PYTHONPATH=<RLK> NNODES=2 RLK_GIT_SHA=$(git rev-parse HEAD) torchrun --nnodes 2 --nproc-per-node 4 \
   --rdzv-backend c10d --rdzv-endpoint <NODE_A_ADDR>:29533 --rdzv-id k31ep8r2 \
@@ -145,6 +159,7 @@ host name.
 This passed in r1; run it only if time is left.
 
 ```bash
+cd <RLK>   # TRITON_CACHE_DIR / TORCHINDUCTOR_CACHE_DIR exported as above
 PYTHONPATH=<RLK> RLK_GIT_SHA=$(git rev-parse HEAD) torchrun --standalone --nproc-per-node 4 \
   scripts/check_k31_moe_ep.py --out-dir <OUT>/K3 --experts ref --ffn 1024 --tokens 2048 > <OUT>/K3/ep4.log 2>&1
 ```
