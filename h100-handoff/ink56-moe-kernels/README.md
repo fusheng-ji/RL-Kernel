@@ -21,7 +21,13 @@ Same four stages, one GPU each, same rules, setup, launch lines and time caps as
 
 A `DISPATCH_FAIL`, a `DIFFERS_FROM_H100_R1` line or any failed M1 test is a finding. Keep the attempt as it is under `not-green-attempts/`, and report it. Results go to the same results branch, under `results/moe-M*-r3/`.
 
-B200 dry run of r3 in the image (`TAG=img-r3`): see the r3 handoff message for the job outcome. On B200, `dispatch.txt` expects `dense=grouped_mm`.
+B200 dry run of r3 in the image (`TAG=img-r3`, this branch's code), all gates green:
+- **M0:** `CODE_OK`, `VERSIONS_AS_IMAGE`, compile gate true.
+- **M1:** 138 passed, 2 skipped (no `_C`); `DISPATCH_OK arch=sm_100 dense=grouped_mm moe=grouped_mm bits=identical`.
+- **M2:** `RUNS_IDENTICAL`, `SAME_AS_H100_R1`.
+- **M3:** every step rc 0 on an idle GPU.
+
+`reference/b200-image-r3/` holds the B200 `dispatch.txt` and `dense_paths.*` to compare with. On H100, `dispatch.txt` must say `dense=triton`.
 
 ## Revision r2 (2026-12-06): library reuse. Run this round with `TAG=r2`
 
