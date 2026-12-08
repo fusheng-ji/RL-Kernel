@@ -1,0 +1,429 @@
+{
+ "env": {
+  "torch": "2.13.0+cu130",
+  "cuda": "13.0",
+  "python": "3.12.14",
+  "gpu": "NVIDIA B200",
+  "triton": "3.7.1",
+  "liger_kernel": "0.8.4",
+  "fla-core": "0.5.2",
+  "vllm": "0.30.0",
+  "sglang": "0.5.21",
+  "flashinfer-python": "0.6.18.post1",
+  "transformer_engine": "2.20.2",
+  "cut-cross-entropy": null
+ },
+ "mode": "default",
+ "part": "lmhead",
+ "shape": {
+  "T": 4096,
+  "H": 2304,
+  "V_padded": 201024,
+  "V_valid": 200058,
+  "cap": 30.0
+ },
+ "cublas_env": {
+  "CUBLAS_WORKSPACE_CONFIG": null,
+  "CUBLASLT_WORKSPACE_SIZE": null
+ },
+ "[default] Miles chain: torch.mm(out fp32) -> softcap -> Miles fused_log_probs": {
+  "fwd": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 9.2,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 360,
+   "max_abs": 0.0009765625,
+   "max_ulp": 69,
+   "first_worst": "seed=1 size=1023 pos=0 row=1365"
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 4096 rows",
+  "wall_s": 9.2
+ },
+ "[default] torch.mm(out fp32) -> softcap -> log_softmax gather": {
+  "fwd": {
+   "bi": false,
+   "cases": 432,
+   "failing": 26,
+   "max_abs": 1.9073486328125e-06,
+   "max_ulp": 1,
+   "first_worst": "seed=2 size=2 pos=1 row=1365"
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 4.2,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 360,
+   "max_abs": 0.0009765625,
+   "max_ulp": 69,
+   "first_worst": "seed=1 size=1023 pos=0 row=1365"
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 4096 rows",
+  "wall_s": 4.2
+ },
+ "[default] F.linear (bf16 logits) -> softcap -> log_softmax (vLLM compute_logits path, fwd)": {
+  "fwd": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 2.1,
+  "wall_s": 2.1
+ },
+ "Liger FusedLinearCrossEntropy(softcap=30, none, accum fp32)": {
+  "fwd": {
+   "bi": false,
+   "cases": 432,
+   "failing": 258,
+   "max_abs": 2.288818359375e-05,
+   "max_ulp": 12,
+   "first_worst": "seed=0 size=127 pos=0 row=4095"
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 97.7,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 258,
+   "max_abs": 0.00439453125,
+   "max_ulp": 28393,
+   "first_worst": "seed=1 size=3071 pos=0 row=4095"
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 4096 rows",
+  "wall_s": 97.7
+ },
+ "Cut Cross-Entropy linear_cross_entropy(softcap=30, none, filter_eps=None)": {
+  "fwd": {
+   "bi": false,
+   "cases": 432,
+   "failing": 411,
+   "max_abs": 4.76837158203125e-05,
+   "max_ulp": 41,
+   "first_worst": "seed=2 size=9 pos=0 row=1365"
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 39.3,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 432,
+   "max_abs": 0.00341796875,
+   "max_ulp": 29337,
+   "first_worst": "seed=1 size=9 pos=0 row=4095"
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "0/3 bitwise repeats of ['w'] at 4096 rows",
+  "wall_s": 39.3
+ },
+ "Cut Cross-Entropy linear_cross_entropy(softcap=30, none, filter_eps=high)": {
+  "fwd": {
+   "bi": false,
+   "cases": 432,
+   "failing": 412,
+   "max_abs": 4.76837158203125e-05,
+   "max_ulp": 50,
+   "first_worst": "seed=0 size=255 pos=127 row=1365"
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 32.6,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 432,
+   "max_abs": 0.0078125,
+   "max_ulp": 30061,
+   "first_worst": "seed=2 size=7 pos=0 row=1365"
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "0/3 bitwise repeats of ['w'] at 4096 rows",
+  "wall_s": 32.6
+ },
+ "FLA fused_linear_cross_entropy_loss(logit_softcapping=30, sum)": {
+  "fwd": "no per-token output (reduction mean|sum only)",
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 324,
+   "max_abs": 0.0068359375,
+   "max_ulp": 28601,
+   "first_worst": "seed=0 size=257 pos=0 row=1365"
+  },
+  "param_repeat": "3/3 bitwise dW repeats",
+  "wall_s": 23.6
+ },
+ "rl-kernel lm_head_logprob_tc (this PR, reference)": {
+  "fwd": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 15.3,
+  "rowgrad": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 4096 rows",
+  "wall_s": 15.3
+ }
+}

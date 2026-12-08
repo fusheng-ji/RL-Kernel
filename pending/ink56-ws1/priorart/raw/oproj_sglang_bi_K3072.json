@@ -1,0 +1,42 @@
+{
+ "env": {
+  "torch": "2.13.0+cu130",
+  "cuda": "13.0",
+  "python": "3.12.14",
+  "gpu": "NVIDIA B200",
+  "triton": "3.7.1",
+  "liger_kernel": "0.8.4",
+  "fla-core": "0.5.2",
+  "vllm": "0.30.0",
+  "sglang": "0.5.21",
+  "flashinfer-python": "0.6.18.post1",
+  "transformer_engine": "2.20.2",
+  "cut-cross-entropy": null
+ },
+ "mode": "sglang_bi",
+ "shape": {
+  "T": 4096,
+  "H_in": 3072,
+  "H_out": 2304,
+  "dtype": "bf16"
+ },
+ "cublas_env": {
+  "CUBLAS_WORKSPACE_CONFIG": null,
+  "CUBLASLT_WORKSPACE_SIZE": null
+ },
+ "[sglang_bi] torch.addmm(residual, attn, W.t())": {
+  "error": "AssertionError: Currently assuming bias is 1D, let Horace know if you run into this",
+  "trace": "orart/probes/bi_sweep.py\", line 107, in sweep\n    full, _ = run_rows(fn, inputs, row_dims, [], out_row_dims, None, None)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 86, in run_rows\n    outs = _flat(fn(**inp))\n                 ^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_oproj.py\", line 79, in addmm\n    return torch.addmm(r, a, w.t())\n           ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 606, in addmm_batch_invariant\n    return matmul_persistent(a, b, bias=bias)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 339, in matmul_persistent\n    return _matmul_persistent_triton(a=a, b=b, bias=bias, out_dtype=out_dtype)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 182, in _matmul_persistent_triton\n    assert bias is None or bias.dim() == 1, (\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Currently assuming bias is 1D, let Horace know if you run into this\n",
+  "wall_s": 0.4
+ },
+ "[sglang_bi] F.linear(attn, W) + residual": {
+  "error": "KeyError: torch.float64",
+  "trace": "^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 188, in compare_to\n    b_probe, _ = run_rows(ref, inputs, row_dims, [], out_row_dims, rows, None)\n                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 86, in run_rows\n    outs = _flat(fn(**inp))\n                 ^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_oproj.py\", line 64, in fp64\n    return (a.double() @ w.double().t() + r.double())\n            ~~~~~~~~~~~^~~~~~~~~~~~~~~~\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 602, in mm_batch_invariant\n    return matmul_persistent(a, b)\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 339, in matmul_persistent\n    return _matmul_persistent_triton(a=a, b=b, bias=bias, out_dtype=out_dtype)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 247, in _matmul_persistent_triton\n    **configs[a.dtype],\n      ~~~~~~~^^^^^^^^^\nKeyError: torch.float64\n",
+  "wall_s": 1.9
+ },
+ "[sglang_bi] torch.mm(out_dtype=fp32) + residual.float() -> bf16 (fwd)": {
+  "error": "KeyError: torch.float64",
+  "trace": "^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 188, in compare_to\n    b_probe, _ = run_rows(ref, inputs, row_dims, [], out_row_dims, rows, None)\n                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 86, in run_rows\n    outs = _flat(fn(**inp))\n                 ^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_oproj.py\", line 64, in fp64\n    return (a.double() @ w.double().t() + r.double())\n            ~~~~~~~~~~~^~~~~~~~~~~~~~~~\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 602, in mm_batch_invariant\n    return matmul_persistent(a, b)\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 339, in matmul_persistent\n    return _matmul_persistent_triton(a=a, b=b, bias=bias, out_dtype=out_dtype)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 247, in _matmul_persistent_triton\n    **configs[a.dtype],\n      ~~~~~~~^^^^^^^^^\nKeyError: torch.float64\n",
+  "wall_s": 0.2
+ }
+}

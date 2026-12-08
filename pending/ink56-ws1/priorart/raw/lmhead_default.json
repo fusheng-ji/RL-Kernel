@@ -1,0 +1,939 @@
+{
+ "env": {
+  "torch": "2.13.0+cu130",
+  "cuda": "13.0",
+  "python": "3.12.14",
+  "gpu": "NVIDIA B200",
+  "triton": "3.7.1",
+  "liger_kernel": "0.8.4",
+  "fla-core": "0.5.2",
+  "vllm": "0.30.0",
+  "sglang": "0.5.21",
+  "flashinfer-python": "0.6.18.post1",
+  "transformer_engine": "2.20.2",
+  "cut-cross-entropy": null
+ },
+ "mode": "default",
+ "part": "lmhead",
+ "shape": {
+  "T": 4096,
+  "H": 2304,
+  "V_padded": 201024,
+  "V_valid": 200058,
+  "cap": 30.0
+ },
+ "cublas_env": {
+  "CUBLAS_WORKSPACE_CONFIG": null,
+  "CUBLASLT_WORKSPACE_SIZE": null
+ },
+ "[default] Miles chain: torch.mm(out fp32) -> softcap -> Miles fused_log_probs": {
+  "fwd": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp_of_ref": 0.0,
+   "worst": null,
+   "failing_sizes": [],
+   "failing_sample": []
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 7.7,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 360,
+   "max_abs": 0.0009765625,
+   "max_ulp_of_ref": 69.0,
+   "worst": "seed=1 size=1023 pos=0 row=1365",
+   "failing_sizes": [
+    9,
+    63,
+    64,
+    65,
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1023,
+    1024,
+    1025,
+    2047,
+    2048,
+    3071,
+    3072,
+    3073,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=0 size=9 pos=0 row=1365",
+    "seed=0 size=9 pos=4 row=1365",
+    "seed=0 size=9 pos=8 row=1365",
+    "seed=0 size=9 pos=0 row=4095",
+    "seed=0 size=9 pos=4 row=4095",
+    "seed=0 size=9 pos=8 row=4095",
+    "seed=0 size=63 pos=0 row=1365",
+    "seed=0 size=63 pos=31 row=1365",
+    "seed=0 size=63 pos=62 row=1365",
+    "seed=0 size=63 pos=0 row=4095",
+    "seed=0 size=63 pos=31 row=4095",
+    "seed=0 size=63 pos=62 row=4095"
+   ]
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 4096 rows",
+  "vs_fp64_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 4.00543212890625e-05
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.00390625
+   }
+  },
+  "vs_INK32_unfused_contract_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 2.86102294921875e-05
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.00390625
+   }
+  },
+  "wall_s": 9.0
+ },
+ "[default] torch.mm(out fp32) -> softcap -> log_softmax gather": {
+  "fwd": {
+   "bi": false,
+   "cases": 432,
+   "failing": 26,
+   "max_abs": 1.9073486328125e-06,
+   "max_ulp_of_ref": 1.0,
+   "worst": "seed=2 size=2 pos=1 row=1365",
+   "failing_sizes": [
+    2,
+    3,
+    7,
+    8,
+    63,
+    64,
+    127,
+    128,
+    255,
+    256,
+    1023,
+    1024,
+    2047,
+    2048,
+    3071,
+    3072,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=2 size=2 pos=1 row=1365",
+    "seed=2 size=3 pos=1 row=1365",
+    "seed=2 size=7 pos=3 row=1365",
+    "seed=2 size=8 pos=3 row=1365",
+    "seed=2 size=8 pos=7 row=1365",
+    "seed=2 size=63 pos=31 row=1365",
+    "seed=2 size=64 pos=31 row=1365",
+    "seed=2 size=64 pos=63 row=1365",
+    "seed=2 size=127 pos=63 row=1365",
+    "seed=2 size=128 pos=63 row=1365",
+    "seed=2 size=128 pos=127 row=1365",
+    "seed=2 size=255 pos=127 row=1365"
+   ]
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 3.9,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 360,
+   "max_abs": 0.0009765625,
+   "max_ulp_of_ref": 69.0,
+   "worst": "seed=1 size=1023 pos=0 row=1365",
+   "failing_sizes": [
+    9,
+    63,
+    64,
+    65,
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1023,
+    1024,
+    1025,
+    2047,
+    2048,
+    3071,
+    3072,
+    3073,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=0 size=9 pos=0 row=1365",
+    "seed=0 size=9 pos=4 row=1365",
+    "seed=0 size=9 pos=8 row=1365",
+    "seed=0 size=9 pos=0 row=4095",
+    "seed=0 size=9 pos=4 row=4095",
+    "seed=0 size=9 pos=8 row=4095",
+    "seed=0 size=63 pos=0 row=1365",
+    "seed=0 size=63 pos=31 row=1365",
+    "seed=0 size=63 pos=62 row=1365",
+    "seed=0 size=63 pos=0 row=4095",
+    "seed=0 size=63 pos=31 row=4095",
+    "seed=0 size=63 pos=62 row=4095"
+   ]
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 4096 rows",
+  "vs_fp64_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 4.00543212890625e-05
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.00390625
+   }
+  },
+  "vs_INK32_unfused_contract_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 2.86102294921875e-05
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.00390625
+   }
+  },
+  "wall_s": 4.0
+ },
+ "[default] F.linear (bf16 logits) -> softcap -> log_softmax (vLLM compute_logits path, fwd)": {
+  "fwd": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp_of_ref": 0.0,
+   "worst": null,
+   "failing_sizes": [],
+   "failing_sample": []
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 1.4,
+  "vs_fp64_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 0.022903919219970703
+   }
+  },
+  "vs_INK32_unfused_contract_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 0.022889137268066406
+   }
+  },
+  "wall_s": 1.5
+ },
+ "[default] Liger FusedLinearCrossEntropy(softcap=30, none, accum fp32)": {
+  "fwd": {
+   "bi": false,
+   "cases": 432,
+   "failing": 258,
+   "max_abs": 2.288818359375e-05,
+   "max_ulp_of_ref": 12.0,
+   "worst": "seed=0 size=127 pos=0 row=4095",
+   "failing_sizes": [
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1023,
+    1024,
+    1025,
+    2047,
+    2048,
+    3071,
+    3072,
+    3073,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=0 size=127 pos=0 row=1365",
+    "seed=0 size=127 pos=63 row=1365",
+    "seed=0 size=127 pos=0 row=4095",
+    "seed=0 size=127 pos=63 row=4095",
+    "seed=0 size=128 pos=0 row=1365",
+    "seed=0 size=128 pos=63 row=1365",
+    "seed=0 size=128 pos=127 row=1365",
+    "seed=0 size=128 pos=0 row=4095",
+    "seed=0 size=128 pos=63 row=4095",
+    "seed=0 size=128 pos=127 row=4095",
+    "seed=0 size=129 pos=0 row=1365",
+    "seed=0 size=129 pos=64 row=1365"
+   ]
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 96.9,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 258,
+   "max_abs": 0.00439453125,
+   "max_ulp_of_ref": 746.0,
+   "worst": "seed=1 size=3071 pos=0 row=4095",
+   "failing_sizes": [
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1023,
+    1024,
+    1025,
+    2047,
+    2048,
+    3071,
+    3072,
+    3073,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=0 size=127 pos=0 row=1365",
+    "seed=0 size=127 pos=63 row=1365",
+    "seed=0 size=127 pos=0 row=4095",
+    "seed=0 size=127 pos=63 row=4095",
+    "seed=0 size=128 pos=0 row=1365",
+    "seed=0 size=128 pos=63 row=1365",
+    "seed=0 size=128 pos=127 row=1365",
+    "seed=0 size=128 pos=0 row=4095",
+    "seed=0 size=128 pos=63 row=4095",
+    "seed=0 size=128 pos=127 row=4095",
+    "seed=0 size=129 pos=0 row=1365",
+    "seed=0 size=129 pos=64 row=1365"
+   ]
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 4096 rows",
+  "vs_fp64_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 0.0229034423828125
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.00390625
+   }
+  },
+  "vs_INK32_unfused_contract_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 0.022888660430908203
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.00390625
+   }
+  },
+  "wall_s": 97.2
+ },
+ "[default] Cut Cross-Entropy linear_cross_entropy(softcap=30, none, filter_eps=None)": {
+  "fwd": {
+   "bi": false,
+   "cases": 432,
+   "failing": 409,
+   "max_abs": 5.91278076171875e-05,
+   "max_ulp_of_ref": 62.0,
+   "worst": "seed=1 size=8 pos=3 row=4095",
+   "failing_sizes": [
+    1,
+    2,
+    3,
+    7,
+    8,
+    9,
+    63,
+    64,
+    65,
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1023,
+    1024,
+    1025,
+    2047,
+    2048,
+    3071,
+    3072,
+    3073,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=0 size=1 pos=0 row=1365",
+    "seed=0 size=1 pos=0 row=4095",
+    "seed=0 size=2 pos=0 row=1365",
+    "seed=0 size=2 pos=1 row=1365",
+    "seed=0 size=2 pos=0 row=4095",
+    "seed=0 size=2 pos=1 row=4095",
+    "seed=0 size=3 pos=0 row=1365",
+    "seed=0 size=3 pos=1 row=1365",
+    "seed=0 size=3 pos=2 row=1365",
+    "seed=0 size=3 pos=0 row=4095",
+    "seed=0 size=3 pos=1 row=4095",
+    "seed=0 size=3 pos=2 row=4095"
+   ]
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 21.0,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 432,
+   "max_abs": 0.00244140625,
+   "max_ulp_of_ref": 14016.0,
+   "worst": "seed=1 size=2 pos=0 row=4095",
+   "failing_sizes": [
+    1,
+    2,
+    3,
+    7,
+    8,
+    9,
+    63,
+    64,
+    65,
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1023,
+    1024,
+    1025,
+    2047,
+    2048,
+    3071,
+    3072,
+    3073,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=0 size=1 pos=0 row=1365",
+    "seed=0 size=1 pos=0 row=4095",
+    "seed=0 size=2 pos=0 row=1365",
+    "seed=0 size=2 pos=1 row=1365",
+    "seed=0 size=2 pos=0 row=4095",
+    "seed=0 size=2 pos=1 row=4095",
+    "seed=0 size=3 pos=0 row=1365",
+    "seed=0 size=3 pos=1 row=1365",
+    "seed=0 size=3 pos=2 row=1365",
+    "seed=0 size=3 pos=0 row=4095",
+    "seed=0 size=3 pos=1 row=4095",
+    "seed=0 size=3 pos=2 row=4095"
+   ]
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "0/3 bitwise repeats of ['w'] at 4096 rows",
+  "vs_fp64_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 0.017923355102539062
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.02734375
+   }
+  },
+  "vs_INK32_unfused_contract_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 0.017877578735351562
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.029296875
+   }
+  },
+  "wall_s": 23.2
+ },
+ "[default] Cut Cross-Entropy linear_cross_entropy(softcap=30, none, filter_eps=high)": {
+  "fwd": {
+   "bi": false,
+   "cases": 432,
+   "failing": 406,
+   "max_abs": 4.76837158203125e-05,
+   "max_ulp_of_ref": 42.0,
+   "worst": "seed=2 size=8 pos=0 row=1365",
+   "failing_sizes": [
+    1,
+    2,
+    3,
+    7,
+    8,
+    9,
+    63,
+    64,
+    65,
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1023,
+    1024,
+    1025,
+    2047,
+    2048,
+    3071,
+    3072,
+    3073,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=0 size=1 pos=0 row=1365",
+    "seed=0 size=1 pos=0 row=4095",
+    "seed=0 size=2 pos=0 row=1365",
+    "seed=0 size=2 pos=1 row=1365",
+    "seed=0 size=2 pos=0 row=4095",
+    "seed=0 size=2 pos=1 row=4095",
+    "seed=0 size=3 pos=1 row=1365",
+    "seed=0 size=3 pos=2 row=1365",
+    "seed=0 size=3 pos=0 row=4095",
+    "seed=0 size=3 pos=1 row=4095",
+    "seed=0 size=3 pos=2 row=4095",
+    "seed=0 size=7 pos=0 row=1365"
+   ]
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 10.2,
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 432,
+   "max_abs": 0.0068359375,
+   "max_ulp_of_ref": 15528.0,
+   "worst": "seed=2 size=7 pos=0 row=1365",
+   "failing_sizes": [
+    1,
+    2,
+    3,
+    7,
+    8,
+    9,
+    63,
+    64,
+    65,
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1023,
+    1024,
+    1025,
+    2047,
+    2048,
+    3071,
+    3072,
+    3073,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=0 size=1 pos=0 row=1365",
+    "seed=0 size=1 pos=0 row=4095",
+    "seed=0 size=2 pos=0 row=1365",
+    "seed=0 size=2 pos=1 row=1365",
+    "seed=0 size=2 pos=0 row=4095",
+    "seed=0 size=2 pos=1 row=4095",
+    "seed=0 size=3 pos=0 row=1365",
+    "seed=0 size=3 pos=1 row=1365",
+    "seed=0 size=3 pos=2 row=1365",
+    "seed=0 size=3 pos=0 row=4095",
+    "seed=0 size=3 pos=1 row=4095",
+    "seed=0 size=3 pos=2 row=4095"
+   ]
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "0/3 bitwise repeats of ['w'] at 4096 rows",
+  "vs_fp64_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 0.017919540405273438
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.0283203125
+   }
+  },
+  "vs_INK32_unfused_contract_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 0.017871856689453125
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.02734375
+   }
+  },
+  "wall_s": 12.5
+ },
+ "[default] FLA fused_linear_cross_entropy_loss(logit_softcapping=30, sum)": {
+  "fwd": "no per-token output (reduction mean|sum only)",
+  "rowgrad": {
+   "bi": false,
+   "cases": 432,
+   "failing": 324,
+   "max_abs": 0.0068359375,
+   "max_ulp_of_ref": 2774.0,
+   "worst": "seed=0 size=257 pos=0 row=1365",
+   "failing_sizes": [
+    9,
+    63,
+    64,
+    65,
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1023,
+    1024,
+    1025,
+    2047,
+    2048,
+    3071,
+    3072,
+    3073,
+    4095,
+    4096
+   ],
+   "failing_sample": [
+    "seed=0 size=9 pos=0 row=1365",
+    "seed=0 size=9 pos=4 row=1365",
+    "seed=0 size=63 pos=0 row=1365",
+    "seed=0 size=63 pos=31 row=1365",
+    "seed=0 size=63 pos=62 row=1365",
+    "seed=0 size=64 pos=0 row=1365",
+    "seed=0 size=64 pos=31 row=1365",
+    "seed=0 size=64 pos=63 row=1365",
+    "seed=0 size=65 pos=0 row=1365",
+    "seed=0 size=65 pos=32 row=1365",
+    "seed=0 size=127 pos=0 row=1365",
+    "seed=0 size=127 pos=63 row=1365"
+   ]
+  },
+  "param_repeat": "3/3 bitwise dW repeats",
+  "wall_s": 17.9
+ },
+ "[default] rl-kernel lm_head_logprob_tc (this PR, reference)": {
+  "fwd": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp_of_ref": 0.0,
+   "worst": null,
+   "failing_sizes": [],
+   "failing_sample": []
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 5.0,
+  "rowgrad": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp_of_ref": 0.0,
+   "worst": null,
+   "failing_sizes": [],
+   "failing_sample": []
+  },
+  "rowgrad_names": [
+   "h"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 4096 rows",
+  "vs_fp64_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 3.814697265625e-05
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.00390625
+   }
+  },
+  "vs_INK32_unfused_contract_T256": {
+   "out0": {
+    "bitwise": false,
+    "max_abs": 2.86102294921875e-05
+   },
+   "dh": {
+    "bitwise": false,
+    "max_abs": 0.00390625
+   }
+  },
+  "wall_s": 5.1
+ }
+}

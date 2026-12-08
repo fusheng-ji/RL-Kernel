@@ -1,0 +1,533 @@
+{
+ "env": {
+  "torch": "2.13.0+cu130",
+  "cuda": "13.0",
+  "python": "3.12.14",
+  "gpu": "NVIDIA B200",
+  "triton": "3.7.1",
+  "liger_kernel": "0.8.4",
+  "fla-core": "0.5.2",
+  "vllm": "0.30.0",
+  "sglang": "0.5.21",
+  "flashinfer-python": "0.6.18.post1",
+  "transformer_engine": "2.20.2",
+  "cut-cross-entropy": null
+ },
+ "shape": {
+  "C_static": 2304,
+  "K": 4,
+  "C_dynamic": 1024,
+  "heads": 8,
+  "dtype": "bf16"
+ },
+ "Miles ShortConv eager (static, reference semantics)": {
+  "out": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dx": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dW_masked": {
+   "bi": false,
+   "cases": 72,
+   "failing": 35,
+   "max_abs": 0.015625,
+   "max_ulp": 1,
+   "first_worst": "seed=0 L=300 T=1024 last dW"
+  },
+  "dW_run_to_run_T4096": "3/3",
+  "grid": {
+   "L": [
+    1,
+    37,
+    300
+   ],
+   "T": [
+    64,
+    1024,
+    4096
+   ],
+   "positions": "first/middle/last doc",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  "wall_s": 1.8
+ },
+ "Miles ShortConv eager (dynamic K/V)": {
+  "out": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dx": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dextra": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dW_masked": {
+   "bi": false,
+   "cases": 72,
+   "failing": 45,
+   "max_abs": 3.814697265625e-06,
+   "max_ulp": 49152,
+   "first_worst": "seed=0 L=300 T=1024 last dW_static"
+  },
+  "dW_run_to_run_T4096": "3/3",
+  "grid": {
+   "L": [
+    1,
+    37,
+    300
+   ],
+   "T": [
+    64,
+    1024,
+    4096
+   ],
+   "positions": "first/middle/last doc",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  "wall_s": 0.3
+ },
+ "FLA causal_conv1d triton (residual=x, state)": {
+  "out": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "final": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dx": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dstate": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dW_masked": {
+   "bi": false,
+   "cases": 72,
+   "failing": 1,
+   "max_abs": 0.125,
+   "max_ulp": 1,
+   "first_worst": "seed=2 L=300 T=1024 middle dW"
+  },
+  "dW_run_to_run_T4096": "3/3",
+  "grid": {
+   "L": [
+    1,
+    37,
+    300
+   ],
+   "T": [
+    64,
+    1024,
+    4096
+   ],
+   "positions": "first/middle/last doc",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  "wall_s": 78.4
+ },
+ "FLA causal_conv1d triton decode/chunked": {
+  "error": "AttributeError: 'tuple' object has no attribute 'reshape'",
+  "trace": "Traceback (most recent call last):\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 152, in record\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_conv.py\", line 234, in fla_decode\n    res.setdefault(\"decode_via_causal_conv1d_update\", []).append(torch.equal(upd.reshape(-1), full[0, 36]))\n                                                                             ^^^^^^^^^^^\nAttributeError: 'tuple' object has no attribute 'reshape'\n",
+  "wall_s": 14.4
+ },
+ "FLA causal_conv1d backend=cuda": {
+  "error": "AssertionError: causal_conv1d_fn_cuda is not available",
+  "trace": "Traceback (most recent call last):\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 152, in record\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_conv.py\", line 477, in fla_cuda_try\n    causal_conv1d(x, w.squeeze(1).contiguous(), None, x, None, False, None, backend=\"cuda\",\n  File \"<venv>/lib/python3.12/site-packages/fla/utils/_decorators.py\", line 152, in wrapper\n    return fn(*processed_args, **processed_kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/fla/modules/conv/causal_conv1d.py\", line 116, in causal_conv1d\n    return causal_conv1d_cuda(\n           ^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/fla/modules/conv/cuda/ops.py\", line 199, in causal_conv1d_cuda\n    assert causal_conv1d_fn_cuda is not None, \"causal_conv1d_fn_cuda is not available\"\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: causal_conv1d_fn_cuda is not available\n",
+  "wall_s": 0.0
+ },
+ "vLLM Inkling fused_sconv (fwd only)": {
+  "out": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "grid": {
+   "L": [
+    1,
+    37,
+    300
+   ],
+   "T": [
+    64,
+    1024,
+    4096
+   ],
+   "positions": "first/middle/last doc",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  "wall_s": 3.3
+ },
+ "vLLM Inkling fused_sconv decode/chunked": {
+  "decode_1_after_36": "3/3 seeds bitwise",
+  "chunked_prefill_20+17": "3/3 seeds bitwise",
+  "wall_s": 0.4
+ },
+ "SGLang Inkling causal_conv1d extend (CUDA JIT, fwd only)": {
+  "out": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "grid": {
+   "L": [
+    1,
+    37,
+    300
+   ],
+   "T": [
+    64,
+    1024,
+    4096
+   ],
+   "positions": "first/middle/last doc",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  "wall_s": 53.3
+ },
+ "SGLang Inkling sconv decode/chunked": {
+  "decode_1_after_36 (Triton decode kernel vs CUDA extend kernel)": "3/3 seeds bitwise",
+  "chunked_extend_20+17 (CUDA extend with cache)": "3/3 seeds bitwise",
+  "wall_s": 39.6
+ },
+ "vLLM mamba causal_conv1d_fn (fwd only)": {
+  "out": {
+   "bi": false,
+   "cases": 72,
+   "failing": 65,
+   "max_abs": Infinity,
+   "max_ulp": 65396,
+   "first_worst": "seed=0 L=1 T=64 first"
+  },
+  "final": {
+   "bi": false,
+   "cases": 72,
+   "failing": 43,
+   "max_abs": 4.375,
+   "max_ulp": 16524,
+   "first_worst": "seed=0 L=37 T=64 last"
+  },
+  "grid": {
+   "L": [
+    1,
+    37,
+    300
+   ],
+   "T": [
+    64,
+    1024,
+    4096
+   ],
+   "positions": "first/middle/last doc",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  "wall_s": 6.4
+ },
+ "vLLM mamba causal_conv1d_update decode": {
+  "decode_update_after_36": "0/3 seeds bitwise",
+  "wall_s": 0.2
+ },
+ "SGLang mamba causal_conv1d_fn triton (fwd only)": {
+  "error": "TypeError: causal_conv1d_fn() missing 1 required positional argument: 'seq_lens_cpu'",
+  "trace": "Traceback (most recent call last):\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 152, in record\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_conv.py\", line 490, in <lambda>\n    record(results, \"SGLang mamba causal_conv1d_fn triton (fwd only)\", lambda: packed_case(mamba_run(\"sgl\"), has_bwd=False))\n                                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_conv.py\", line 94, in packed_case\n    r_ref = run(ref, ref[\"dy\"] if has_bwd else None)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_conv.py\", line 369, in run\n    y = causal_conv1d_fn(x, w2, None, states, b[\"cu\"].int(), cache_indices=torch.arange(nseq, device=dev, dtype=torch.int32),\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: causal_conv1d_fn() missing 1 required positional argument: 'seq_lens_cpu'\n",
+  "wall_s": 0.0
+ },
+ "SGLang mamba causal_conv1d_update decode": {
+  "error": "TypeError: causal_conv1d_fn() missing 1 required positional argument: 'seq_lens_cpu'",
+  "trace": "Traceback (most recent call last):\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 152, in record\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_conv.py\", line 491, in <lambda>\n    record(results, \"SGLang mamba causal_conv1d_update decode\", lambda: mamba_decode(\"sgl\"))\n                                                                        ^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_conv.py\", line 390, in mamba_decode\n    full = causal_conv1d_fn(x.t(), w2, None, st, torch.tensor([0, 37], device=dev, dtype=torch.int32),\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: causal_conv1d_fn() missing 1 required positional argument: 'seq_lens_cpu'\n",
+  "wall_s": 0.0
+ },
+ "torch F.conv1d depthwise, batch rows, L=64": {
+  "fwd": {
+   "bi": true,
+   "cases": 342,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   15,
+   16,
+   17,
+   31,
+   32,
+   33,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256
+  ],
+  "positions": "front/middle/back",
+  "seconds": 0.3,
+  "rowgrad": {
+   "bi": true,
+   "cases": 342,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "rowgrad_names": [
+   "x"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 256 rows",
+  "wall_s": 0.3
+ },
+ "torch F.conv1d depthwise, batch rows, L=1024": {
+  "fwd": {
+   "bi": true,
+   "cases": 234,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   15,
+   16,
+   17,
+   31,
+   32,
+   33,
+   63,
+   64
+  ],
+  "positions": "front/middle/back",
+  "seconds": 0.5,
+  "rowgrad": {
+   "bi": true,
+   "cases": 234,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "rowgrad_names": [
+   "x"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 64 rows",
+  "wall_s": 0.5
+ },
+ "rl-kernel inkling_short_conv (this PR, reference)": {
+  "out": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "final": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dx": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dstate": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dW_masked": {
+   "bi": false,
+   "cases": 72,
+   "failing": 17,
+   "max_abs": 0.015625,
+   "max_ulp": 1,
+   "first_worst": "seed=0 L=300 T=4096 middle dW"
+  },
+  "dW_run_to_run_T4096": "3/3",
+  "grid": {
+   "L": [
+    1,
+    37,
+    300
+   ],
+   "T": [
+    64,
+    1024,
+    4096
+   ],
+   "positions": "first/middle/last doc",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  "wall_s": 3.4
+ },
+ "rl-kernel inkling_dynamic_conv (this PR, reference)": {
+  "out": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dx": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dextra": {
+   "bi": true,
+   "cases": 72,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp": 0,
+   "first_worst": null
+  },
+  "dW_masked": {
+   "bi": false,
+   "cases": 72,
+   "failing": 26,
+   "max_abs": 3.814697265625e-06,
+   "max_ulp": 65536,
+   "first_worst": "seed=0 L=300 T=1024 middle dW_static"
+  },
+  "dW_run_to_run_T4096": "3/3",
+  "grid": {
+   "L": [
+    1,
+    37,
+    300
+   ],
+   "T": [
+    64,
+    1024,
+    4096
+   ],
+   "positions": "first/middle/last doc",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  "wall_s": 1.9
+ },
+ "rl-kernel short conv decode/chunked (this PR, reference)": {
+  "decode_1_after_36": "3/3 seeds bitwise",
+  "chunked_prefill_20+17": "3/3 seeds bitwise",
+  "wall_s": 0.0
+ }
+}

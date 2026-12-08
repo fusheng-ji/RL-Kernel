@@ -1,0 +1,141 @@
+{
+ "env": {
+  "torch": "2.13.0+cu130",
+  "cuda": "13.0",
+  "python": "3.12.14",
+  "gpu": "NVIDIA B200",
+  "triton": "3.7.1",
+  "liger_kernel": "0.8.4",
+  "fla-core": "0.5.2",
+  "vllm": "0.30.0",
+  "sglang": "0.5.21",
+  "flashinfer-python": "0.6.18.post1",
+  "transformer_engine": "2.20.2",
+  "cut-cross-entropy": null
+ },
+ "mode": "sglang_bi",
+ "shape": {
+  "T": 4096,
+  "H_in": 3072,
+  "H_out": 2304,
+  "dtype": "bf16"
+ },
+ "cublas_env": {
+  "CUBLAS_WORKSPACE_CONFIG": null,
+  "CUBLASLT_WORKSPACE_SIZE": null
+ },
+ "[sglang_bi] torch.addmm(residual, attn, W.t())": {
+  "error": "AssertionError: Currently assuming bias is 1D, let Horace know if you run into this",
+  "trace": "orart/probes/bi_sweep.py\", line 107, in sweep\n    full, _ = run_rows(fn, inputs, row_dims, [], out_row_dims, None, None)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/bi_sweep.py\", line 86, in run_rows\n    outs = _flat(fn(**inp))\n                 ^^^^^^^^^\n  File \"<WORK>/ink56-ws1/priorart/probes/probe_oproj.py\", line 60, in addmm\n    return torch.addmm(r, a, w.t())\n           ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 606, in addmm_batch_invariant\n    return matmul_persistent(a, b, bias=bias)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 339, in matmul_persistent\n    return _matmul_persistent_triton(a=a, b=b, bias=bias, out_dtype=out_dtype)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<venv>/lib/python3.12/site-packages/sglang/srt/batch_invariant_ops/batch_invariant_ops.py\", line 182, in _matmul_persistent_triton\n    assert bias is None or bias.dim() == 1, (\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Currently assuming bias is 1D, let Horace know if you run into this\n",
+  "wall_s": 0.5
+ },
+ "[sglang_bi] F.linear(attn, W) + residual": {
+  "fwd": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp_of_ref": 0.0,
+   "worst": null,
+   "failing_sizes": [],
+   "failing_sample": []
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 5.6,
+  "rowgrad": {
+   "bi": true,
+   "cases": 864,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp_of_ref": 0.0,
+   "worst": null,
+   "failing_sizes": [],
+   "failing_sample": []
+  },
+  "rowgrad_names": [
+   "a",
+   "r"
+  ],
+  "param_repeat": "3/3 bitwise repeats of ['w'] at 4096 rows",
+  "wall_s": 5.6
+ },
+ "[sglang_bi] torch.mm(out_dtype=fp32) + residual.float() -> bf16 (fwd)": {
+  "fwd": {
+   "bi": true,
+   "cases": 432,
+   "failing": 0,
+   "max_abs": 0.0,
+   "max_ulp_of_ref": 0.0,
+   "worst": null,
+   "failing_sizes": [],
+   "failing_sample": []
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "sizes": [
+   1,
+   2,
+   3,
+   7,
+   8,
+   9,
+   63,
+   64,
+   65,
+   127,
+   128,
+   129,
+   255,
+   256,
+   257,
+   1023,
+   1024,
+   1025,
+   2047,
+   2048,
+   3071,
+   3072,
+   3073,
+   4095,
+   4096
+  ],
+  "positions": "front/middle/back",
+  "seconds": 2.1,
+  "wall_s": 2.1
+ }
+}
