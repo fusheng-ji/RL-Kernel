@@ -20,7 +20,23 @@ export TORCH_NCCL_TRACE_BUFFER_SIZE=${TORCH_NCCL_TRACE_BUFFER_SIZE:-2000} TORCH_
        TORCH_FR_DUMP_TEMP_FILE=$RUN/fr/node${N}_rank_
 # NCCL_EXTRA (NCCL_P2P_PXN_LEVEL=0 on the native H100 runs) is exported before `ray start` on both nodes
 if [ -n "${NCCL_EXTRA:-}" ]; then export $NCCL_EXTRA; fi
-env | grep -E "^NCCL_" | sort > "$RUN/nccl_env_node$N.txt"
+# NCCL / Gloo bootstrap sockets go on the interface that routes to the Ray head (route_ifname.py): on multi-homed
+# nodes their own pick can be an address the other node cannot reach. WS2_SOCKET_IFNAME: auto (default), off (leave
+# NCCL / Gloo to choose), or an interface name. An NCCL_SOCKET_IFNAME passed in NCCL_EXTRA wins. The name is kept
+# out of the run directory; socket_ifname_node<N>.txt records only how it was chosen.
+IFSRC=preset; IFN=
+if [ -z "${NCCL_SOCKET_IFNAME:-}" ]; then
+  case "${WS2_SOCKET_IFNAME:-auto}" in
+    off) IFSRC=off ;;
+    auto) IFN=$(python3 "$THIS/scripts/route_ifname.py" "$MASTER_ADDR" 2>/dev/null); IFSRC=auto ;;
+    *) IFN=$WS2_SOCKET_IFNAME; IFSRC=override ;;
+  esac
+  if [ -n "$IFN" ]; then
+    export NCCL_SOCKET_IFNAME=$IFN GLOO_SOCKET_IFNAME=${GLOO_SOCKET_IFNAME:-$IFN}
+  elif [ "$IFSRC" = auto ]; then IFSRC=auto-not-found; fi
+fi
+echo "socket_ifname=$IFSRC" > "$RUN/socket_ifname_node$N.txt"
+env | grep -E "^NCCL_" | sed -E 's/^(NCCL_SOCKET_IFNAME)=.*/\1=<set>/' | sort > "$RUN/nccl_env_node$N.txt"
 # The Ray daemons must NOT carry RL_KERNEL_INKLING2_*: each run sets them for its own job only (ws2_env.sh), and
 # the RL-Kernel bootstrap copies them into that job's runtime_env.
 env | grep -E "^RL_KERNEL_INKLING2_" > "$RUN/strict_env_at_ray_start_node$N.txt"

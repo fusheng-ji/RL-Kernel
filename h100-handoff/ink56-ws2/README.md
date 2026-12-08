@@ -101,6 +101,15 @@ TAG=r1 bash $THIS/scripts/run_stage.sbatch $THIS/scripts/w2_sync.sh
   allocation (`srun --ntasks-per-node=1`), and `node_entry.sh` does the same as in a submitted job: idle check on
   each node (rc 96), external Ray, `NCCL_EXTRA`.
 - Run directories, gates and the return layout are the same as with the `sbatch` commands.
+- `WS2_*` variables set on the command line (`WS2_ARMS`, `WS2_ARITH`, `WS2_TPS`, ...) reach the stage even when the
+  allocation shell carries `SLURM_EXPORT_ENV=NONE`: each launcher writes them to `<run dir>/.ws2_vars.sh`, the
+  container step sources it, and the launcher deletes it at the end.
+- Two-node stages put the NCCL and Gloo bootstrap sockets on the interface that routes to the Ray head
+  (`route_ifname.py`; `WS2_SOCKET_IFNAME=auto`, the default). On multi-homed nodes NCCL's own pick can be an address
+  the other node cannot reach (a 2 x 4 B200 run failed at trainer init with `No route to host`). `WS2_SOCKET_IFNAME=off`
+  leaves the choice to NCCL / Gloo; an interface name forces it; `NCCL_SOCKET_IFNAME` in `NCCL_EXTRA` wins. The name
+  is not written to the run directory: `socket_ifname_node<N>.txt` records only how it was chosen, and
+  `nccl_env_node<N>.txt` shows `NCCL_SOCKET_IFNAME=<set>`.
 - Status: these in-allocation commands are written from the same scripts as the B200 dry run below but were not yet
   run themselves when this commit was made (a 2 x 4 B200 run of exactly the block above was queued). If
   `in_alloc_1node.sh` or `run_stage.sbatch` fails before a stage starts, report its output and stop.
@@ -220,7 +229,7 @@ byte for byte (record `sha256sum` before and after). `git add -f` the logs; `git
 
 - `scripts/run_stage.sbatch`, `node_entry.sh`, `gpu_idle_check.sh`, `lib_train.sh`: launch layer (2 x 4, external Ray);
   `scripts/run_1node.sbatch`: one node x 4 for W0 / W3; `scripts/in_alloc_1node.sh`: W0 / W3 on one chosen node of an
-  allocation already held.
+  allocation already held; `scripts/route_ifname.py`: the local interface that routes to the Ray head.
 - `scripts/ws2_env.sh`: the WS2 / strict switches for one launch.
 - `scripts/w0_preflight.sh`, `w1_repro.sh`, `w2_sync.sh`, `w3_tp_readback.sh`: stages. `cmp_digests.py`, `gates.py`,
   `slice_rollout.py`, `bench_rs.py`: checks.
