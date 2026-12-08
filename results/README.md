@@ -88,5 +88,10 @@ STAGE s3 PASS
   `block-tp{1,2,4}-ep`, `router-tp{1,2,4}`, `moe-ep{1,2,4}`, `moe-grad-tp1-rerun`). Not run: `moe-grad-tp1`,
   `moe-grad-tp2`, `moe-grad-tp4`, `moe-grad-ep1`, `moe-grad-ep2`, `moe-grad-ep4`. `ws2 rc=1`, no `ws2.json`.
   Not rerun (the rules allow no rerun with other settings).
+  Details (added 12-08 after the first push): `s2-r1/oom-excerpt.txt` holds `run.log` lines 38-98 unchanged (the last
+  PASS line, then the four ranks' OOM records and tracebacks); `s2-r1/oom-memory.md` gives each card's memory at the
+  OOM from those lines (88.58 GiB in use of 93.09 GiB, 71.13 GiB allocated, 15.10 GiB reserved but unallocated, 4.49-4.50
+  GiB free, 15.00 GiB requested, on all 4 GPUs; no `nvidia-smi` sampling ran during S2). S2's `verdict.txt` and `run.log`
+  are unchanged. Owner (12-08): the OOM is a finding, not rerun here; the fix goes into the next handoff.
 - **S3:** `ws2: gated 46/46, gated_pass=True` on node 0 (B200: 46); node 1's verdict only points to node 0. S3's
   command has no `--golden`, so the cell that failed S2 is not part of it.
