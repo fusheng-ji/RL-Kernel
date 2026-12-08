@@ -4,8 +4,8 @@
 
 Copies JSON, logs and text files (never .private). Replaces the checkout, run,
 results, Python env and home paths (as given and resolved) with placeholders,
-then refuses any file that still holds a value from <run>/.private (host, user,
-job id, node, home).
+masks torchrun's "host :" lines, then refuses any file that still holds a value
+from <run>/.private (host, user, job id, node, home).
 """
 
 from __future__ import annotations
@@ -43,7 +43,10 @@ def main() -> int:
         {(p, tag) for raw, tag in named if raw for p in (raw, os.path.realpath(raw))},
         key=lambda s: -len(s[0]),
     )
-    site = re.compile(r"/\S*?/(site|dist)-packages/")
+    # a path not already rewritten to a placeholder (no "<ENV><ENV>/site-packages")
+    site = re.compile(r"(?<![\w.>-])/\S*?/(site|dist)-packages/")
+    # torchrun's failure summary names the host on "host : <name>" lines
+    host = re.compile(r"^(\s*host\s*:\s*)\S+\s*$", re.M)
     uuid = re.compile(r"GPU-[0-9a-f]{8}-[0-9a-f-]{27}")
     pci = re.compile(r"\b[0-9A-Fa-f]{4,8}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.\d\b")
     residue: list[str] = []
@@ -54,6 +57,7 @@ def main() -> int:
         for old, new in subs:
             text = text.replace(old, new)
         text = site.sub("<ENV>/site-packages/", text)
+        text = host.sub(r"\1<HOST>", text)
         text = uuid.sub("<GPU-UUID>", text)
         text = pci.sub("<PCI>", text)
         hits = [tok for tok in private if tok in text]

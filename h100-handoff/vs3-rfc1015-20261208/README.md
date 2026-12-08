@@ -1,5 +1,10 @@
 # H100 handoff: Vidu S3 strict operators, streaming replay and TP/EP (RFC #1015), 2026-12-08
 
+> **Round 2** (branch `handoff/h100-vs3-rfc1015-r2-20261208`) reruns S2 only: follow
+> `README-r2.md`, not this file. This file describes round 1, run at `f43e3ff7e`. Since then the
+> scripts changed in three ways: `stage.sh` checks only the stage's own `GPUS=`, `collect.py`
+> masks torchrun's host lines, and `check.py`'s S2 message is fixed.
+
 ## Why
 
 RFC RL-Align/RL-Kernel#1015 brings Vidu S3 in as a train/rollout consistency target. This

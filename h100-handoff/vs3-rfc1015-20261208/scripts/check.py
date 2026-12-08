@@ -110,7 +110,12 @@ def main() -> int:
     else:
         path = args.run / "ws2.json"
         if not path.exists():
-            lines.append("ws2: no JSON here (on node 1 of s3 this is expected; rank 0 writes it)")
+            if args.stage == "s3":
+                lines.append(
+                    "ws2: no JSON here (expected on node 1 of s3; global rank 0 writes it)"
+                )
+            else:
+                lines.append("ws2: no ws2.json (the run stopped before the end; see run.log)")
             ok = args.stage == "s3"
         else:
             doc = json.loads(path.read_text())
