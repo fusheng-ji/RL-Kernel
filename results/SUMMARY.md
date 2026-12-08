@@ -1,6 +1,6 @@
 # miles H2 H100 probe (JOB_X)
 
-Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); **H4 SGLang PASS** (21:52Z); **H5a PASS** (23:46Z, steps 1-9 mean 612.9 s); **H5b PASS** (01:41Z, 617.4 s); H8 and H6 after the maintenance; round 1: 2026-11-27T19:32:36Z FAIL b,c,d
+Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); **H4 SGLang PASS** (21:52Z); **H5a PASS** (23:46Z, steps 1-9 mean 612.9 s); **H5b PASS** (01:41Z, 617.4 s); H8 and H6 after the maintenance; round 1: 2026-11-27T19:32:36Z FAIL b,c,d; **H6: other gates pass; live checksum for only 3 of 4 exports (no weight sync after `hf/99`), so not passed by the README** (2026-12-08 11:01 CET, 100 steps, train rc 0, no NaN, exports 32/65/98/99; accepted by the owner, no rerun)
 
 - **a** (TP1 0.55): engine start failed, hybrid state cache negative; train rc=124; no perf 0.
 - **b** (TP1 0.80): engines OK; one perf 0; NCCL ALLTOALL watchdog timeout at seq 881; train rc=1; peaks ~94 GiB/GPU.
@@ -8,6 +8,33 @@ Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0
 - **b3** (round 3, TP1 0.80, same setting as b, with hang diagnostics): **FAIL, same hang as b.** Rollout done (`perf 0:`), no trainer ` - step 0: {` line, train rc=1. Details below.
 
 No other settings tried; no offload (README §H2). H2 failed, so H3–H7 not run (README: stop and report).
+
+## Round 4 H6, 100 steps with exports, `TAG=r0` (2026-12-07 22:26 – 2026-12-08 11:01 CET)
+
+H6: other gates pass; live checksum for only 3 of 4 exports (no weight sync after `hf/99`), so not passed by the README.
+
+Gate (README): `train rc=0` yes; 100 trainer ` - step N: {` lines (0–99) yes; no NaN yes; no OOM; four exports (`hf/32`, `hf/65`, `hf/98`, `hf/99`, 50 GB each) on disk yes; same `per_engine_checksum` on all 8 engines within each of the first three exports yes. "Each `live_node*.json` has entries for 4 exports": **no**. `live_node0.json` / `live_node1.json` have 12 entries each = exports 0, 1, 2 (after `hf/32`, `hf/65`, `hf/98`) x 4 engines per node; there is no live-engine checksum for `hf/99`.
+
+Cause (in the handoff gate itself): `sidecar_checksum.py` checks the live engines after each export, but export 99 is written after the last step; no rollout and no weight sync follow it, so no live checksum can exist for it. The owner accepted H6 as it is; no rerun.
+
+Deviations: (1) the H6 verdict code only checks for at least 4 entries in each `live_node*.json`, not entries for 4 exports as the README says, so its verdict file says PASS although the README gate is not met. (2) The first verdict file was empty: the verdict code had a backslash inside an f-string (SyntaxError on Python 3.10) and read `train.log` from the run directory, while H6 writes it under `run/`. The code was fixed and the verdict re-evaluated on the same outputs (no rerun). (3) `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, as since round 4.
+Setting as H5: SGLang TP1, memory fraction 0.80, EP8.
+
+Curve (`perf/step_time` from the trainer `perf N:` lines, reward/KL/abs diff per step):
+
+| | steps 0–9 | steps 1–9 | steps 90–99 | B200 first / last 10 |
+|---|---|---|---|---|
+| step time, s | 663.6 | 618.6 | 349.8 | – |
+| rollout time, s | 379.5 | 374.4 | 159.7 | – |
+| actor train time, s | 167.2 | 165.3 | 122.1 | – |
+| response length, mean tokens | 2943 | 2958 | 1511 | – |
+| raw reward | 0.544 | 0.540 | 0.855 | 0.542 / 0.857 |
+| train-rollout logprob abs diff | 0.01445 | 0.01444 | 0.01469 | 0.01441 / 0.01488 |
+| train-rollout KL | 8.10e-4 | 8.12e-4 | 1.01e-3 | – |
+
+100 steps: 12.50 h of step time (about 12 h 35 min wall); KL 93 of 100 steps in 0.7–1.2e-3 (min 6.98e-4, max 1.33e-3; B200: 94 of 100).
+
+Files: `H6/run100-r0/` (`train.log`, `h100_config.txt`, `gpu_mem_node*.csv`, `gpu_check_node*.txt`, `ray_gpus.txt`, `nccl_env_node*.txt`, `live_node*.json`, `sglang_metrics_node*.jsonl`, the job log, the verdict file as the code wrote it); `extra/h6-exclusive-check.txt`. Not sent (README): `run/dump` (4.0 GB), `run/hf/*` (4 x 50 GB), `run/ckpt`, `ray_logs/`, `ray_logs_node1/`. `fr/` was empty. H7 and H8 follow.
 
 ## Round 4 H8 analysis, `TAG=r0` (2026-11-29 06:39–06:41Z, 1 node, interim)
 - `h8_analyze.sh` as handed off, `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, on node-a of `<JOB_3>`; only this job was on both nodes, and the step was the only one (`extra/h8-exclusive-check.txt`). Exit 0, verdict `DONE` (the wrapper's verdict for H8 is the exit code only).
