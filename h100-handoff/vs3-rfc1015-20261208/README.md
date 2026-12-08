@@ -46,9 +46,11 @@ If it is `False`, run every stage anyway and report it. Do not install anything.
 | **S2** | WS2 matrix on one node: TP 1/2/4, EP 1/2/4, layers 0 + 1, strict vs golden and vs autograd | 4 H100, node-a | 40 min |
 | **S3** | WS2 matrix across two nodes: TP8 and EP8 span both nodes, strided TP2/TP4 groups | 2 x 4 H100, exclusive | 40 min |
 
-Order: S0 -> S1, S2 -> S3. S1 and S2 can run at the same time on different GPUs of node-a once
-S0 is done (S1 uses 1 GPU, S2 uses 4; give them disjoint `GPUS=`). If a stage hits its cap, stop
-it, keep the logs and report it as not finished. Do not rerun with other settings.
+Order: S0 -> S1 -> S2 -> S3. S2 takes all 4 GPUs of a node, so on one 4-GPU node S1 and S2 run one
+after the other (minutes each). S1 may instead run on the other node while S2 runs: `stage.sh`
+checks only the GPUs it is given in `GPUS=` (nvidia-smi indices) and runs on exactly those. If a
+stage hits its cap, stop it, keep the logs and report it as not finished. Do not rerun with other
+settings.
 
 ## Rules
 
@@ -80,8 +82,10 @@ directory sits in `<RLK>` itself (it only adds files under `h100-handoff/`), so 
 `FETCH_HEAD`, not its parent.
 
 Every stage takes the same three variables: `RLK=<RLK>`, `OUT=<OUT>` (a results directory outside
-`<RLK>`) and `TAG` (a fresh name per attempt, e.g. `r1`). A stage refuses to reuse a run
-directory (exit 4) and refuses busy GPUs (exit 96, not a result: rerun with a new `TAG`).
+`<RLK>`) and `TAG` (a fresh name per attempt, e.g. `r1`). A stage refuses to reuse a run directory
+(exit 4) and refuses its `GPUS=` when one of them is busy, missing, or the count does not match
+the stage (exit 96, not a result: rerun with a new `TAG` once they are free). Other GPUs of the
+node may be in use.
 
 ## S0: build, env check and tests (1 H100)
 

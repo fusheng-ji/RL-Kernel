@@ -10,7 +10,9 @@
 # s2: 4 GPUs. WS2 matrix (rows 34-36) on one node: TP 1/2/4, EP 1/2/4, layers 0 and 1, strict vs golden.
 # s3: 2 x 4 GPUs. WS2 matrix across two nodes: TP8 and EP8 span both nodes, plus strided TP2/TP4 groups.
 #
-# Exit codes: 0 stage ran (verdict in <run>/verdict.txt), 2 usage, 4 run dir exists, 96 GPUs busy or too few.
+# GPUS= picks the stage's GPUs by nvidia-smi index (default 0 for s0/s1, 0,1,2,3 for s2/s3); only those
+# must be idle, so S1 and S2 can share a node on disjoint GPUS=.
+# Exit codes: 0 stage ran (verdict in <run>/verdict.txt), 2 usage, 4 run dir exists, 96 GPUS busy, missing or not NGPU.
 set -u
 STAGE=${1:?s0, s1, s2 or s3}
 : "${RLK:?}" "${OUT:?}" "${TAG:?}"
@@ -26,10 +28,16 @@ exec > >(tee "$RUN/stage.log") 2>&1
 { hostname; hostname -s; echo "${SLURM_JOB_USER:-}" "${USER:-}" "${LOGNAME:-}"; echo "${SLURM_JOB_ID:-}"; \
   echo "${SLURMD_NODENAME:-}" "${SLURM_NODELIST:-}"; echo "$HOME"; } > "$RUN/.private"
 
-# GPUs: idle and enough of them
-BUSY=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | wc -l)
-HAVE=$(python -c "import torch; print(torch.cuda.device_count())")
-[ "$BUSY" = 0 ] && [ "$HAVE" -ge "$NGPU" ] || { echo "GPUs busy ($BUSY procs) or too few ($HAVE < $NGPU)"; exit 96; }
+# GPUs: exactly NGPU of them, by nvidia-smi index (PCI order), and only those must be idle, so
+# stages on disjoint GPUS= of one node can run at the same time
+case $STAGE in s0|s1) GPUS=${GPUS:-0} ;; *) GPUS=${GPUS:-0,1,2,3} ;; esac
+export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=$GPUS
+HAVE=$(nvidia-smi -i "$GPUS" --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l)
+[ "$HAVE" = "$NGPU" ] && [ "$(tr ',' '\n' <<< "$GPUS" | sort -u | wc -l)" = "$NGPU" ] || {
+  echo "GPUS=$GPUS: need $NGPU distinct existing GPU indices, found $HAVE"; exit 96; }
+BUSY=$(nvidia-smi -i "$GPUS" --query-compute-apps=pid --format=csv,noheader 2>/dev/null | wc -l)
+[ "$BUSY" = 0 ] || { echo "GPUS=$GPUS busy ($BUSY compute processes)"; exit 96; }
+echo "GPUS=$GPUS idle"
 
 # compile caches on node-local storage, unique to this run (a shared-FS Triton cache races across ranks)
 CACHE=$(mktemp -d "${VS3_LOCAL_TMP:-/tmp}/vs3-$STAGE-$TAG-XXXXXX") || { echo "no node-local cache dir"; exit 2; }
@@ -61,14 +69,12 @@ PY
 
 case $STAGE in
 s0)
-  export CUDA_VISIBLE_DEVICES=${GPUS:-0}
   MAX_JOBS=${MAX_JOBS:-32} python setup.py build_ext --inplace > "$RUN/build.log" 2>&1; echo "build rc=$?" | tee "$RUN/rc.txt"
   env_report | tee "$RUN/env.txt"
   python -m pytest -p no:cacheprovider -q -rfEs tests/models/vidu_s3 > "$RUN/pytest.log" 2>&1
   echo "pytest rc=$?" | tee -a "$RUN/rc.txt"
   ;;
 s1)
-  export CUDA_VISIBLE_DEVICES=${GPUS:-0}
   env_report > "$RUN/env.txt"
   for g in row10:rope_phase_tables_gate row09:qk_rmsnorm_rope_identity_gate row15:row15_adaln_gate \
            row16:row16_sandwich_norm_gate row17:row17_dense_mlp_gate row26:row26_flow_step_gate \
@@ -82,7 +88,6 @@ s1)
   done
   ;;
 s2)
-  export CUDA_VISIBLE_DEVICES=${GPUS:-0,1,2,3}
   env_report > "$RUN/env.txt"
   torchrun --standalone --nproc-per-node 4 benchmarks/distributed/vidu_s3_ws2_matrix.py \
     --out "$RUN/ws2.json" --layers 0,1 --tp 1,2,4 --ep 1,2,4 --golden > "$RUN/run.log" 2>&1
@@ -90,7 +95,6 @@ s2)
   ;;
 s3)
   : "${NNODES:?}" "${MASTER_ADDR:?}" "${MASTER_PORT:?}" "${IFACE:?}"
-  export CUDA_VISIBLE_DEVICES=${GPUS:-0,1,2,3}
   export NCCL_SOCKET_IFNAME=$IFACE GLOO_SOCKET_IFNAME=$IFACE NCCL_RUNTIME_CONNECT=0
   env_report > "$RUN/env.txt"
   # the matrix writes its JSON from global rank 0 (node 0)
