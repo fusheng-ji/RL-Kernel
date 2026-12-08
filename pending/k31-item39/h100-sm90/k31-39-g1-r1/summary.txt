@@ -1,0 +1,27 @@
+PASS  G1.T unit tests
+PASS  G1.P logprob-path probe
+PASS  G1.A all gated arms ran
+PASS  G1.R strict repeatable (logp, selected)
+PASS  G1.N passthrough == native
+PASS  G1.V ARITH v3 forward == v2 forward (logp)
+PASS  G1.L readback (v3, complete, fallback-free, KDA conv/norm on cuda only)
+PASS  G1.D finite, KDA conv weights FP32 as get_model leaves them
+  cmp l13-native--l13-strict-a                 logp 1024/1024
+  cmp l13-strict-a--l13-strict-b               logp 0/1024
+  cmp l4-native--l4-native-b                   logp 0/4096
+  cmp l4-native--l4-pass                       logp 0/4096
+  cmp l4-native--l4-strict-a                   logp 4095/4096
+  cmp l4-strict-a--l4-strict-b                 logp 0/4096
+  cmp l4-strict-v1--l4-strict-a                logp 4096/4096
+  cmp l4-strict-v2--l4-strict-a                logp 0/4096
+  cmp sc-l13-native--sc-l13-strict-a           logp 1024/1024 selected 130302/132096
+  cmp sc-l13-strict-a--sc-l13-strict-b         logp 0/1024 selected 0/132096
+  cmp sc-l4-native--sc-l4-pass                 logp 0/4096 selected 0/528384
+  cmp sc-l4-native--sc-l4-strict-a             logp 4095/4096 selected 526447/528384
+  cmp sc-l4-strict-a--sc-l4-strict-b           logp 0/4096 selected 0/528384
+  reported arms rc {'l13-native': '0', 'sc-l13-native': '0'}
+  v2 vs v3 KDA norm weight grad equal: False
+  latency strict-v3-tiletree   fwd 0.058 ms  fwd+bwd 0.592 ms
+  latency strict-v2-rowfold    fwd 0.064 ms  fwd+bwd 11.414 ms
+  latency fla                  fwd 0.137 ms  fwd+bwd 0.633 ms
+K31_39_G1_PASS
