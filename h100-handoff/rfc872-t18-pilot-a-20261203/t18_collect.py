@@ -2,7 +2,9 @@
 
 The same rules as task 17's t17_collect.py (output roots, trees, bundle, model and home paths, user
 name and UID, host names to node-a/node-b, IPv4, Ray session directories), plus the t18 output root
-and tree, and the files pilot a adds per run (consistency and matching checks, the projection). The
+and tree, GPU and other UUIDs (the 2026-12-08 run's logs carried four GPU UUIDs that only the
+coordinator's second pass caught), and the files pilot a adds per run (consistency and matching
+checks, the projection). The
 task 17 runs B1 was compared with are not copied (task 17 returns them); the pilot-a report carries
 their numbers. Checkpoints, rollout dumps and name_resolve are never copied.
 
@@ -27,6 +29,13 @@ C.RUN_FILES = C.RUN_FILES + (
     "code_fingerprint.json", "projection.txt", "logs/consistency-early.log",
 )  # fmt: skip
 
+_HEX_UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+# GPU and MIG device UUIDs (nvidia-smi, NVML, NCCL and vLLM logs), then any other dashed UUID.
+UUID_RULES = [
+    (re.compile(rf"\b(GPU|MIG)-{_HEX_UUID}\b"), r"\1-<UUID>"),
+    (re.compile(rf"\b{_HEX_UUID}\b"), "<UUID>"),
+]
+
 
 def replacements(hosts: list[str], job: str) -> list:
     pairs = []
@@ -40,6 +49,7 @@ def replacements(hosts: list[str], job: str) -> list:
     pairs.sort(key=lambda item: -len(item[0]))
     rules = [(re.compile(re.escape(value)), label) for value, label in pairs]
     rules += C.replacements(hosts, "")
+    rules += UUID_RULES
     if job:
         rules.append((re.compile(rf"\b{re.escape(job)}\b"), "<JOB_T18>"))
     # Catch-all: any other path under the shared filesystems the roots live on.
@@ -101,6 +111,8 @@ def main() -> int:
                 for n in needles
                 if len(n) > 2 and n in text
             ]
+            if path.suffix != ".png" and UUID_RULES[1][0].search(text):
+                found.append(f"{path.relative_to(args.out)}: UUID")
     for line in found:
         print(f"LEAK {line}")
     print("REDACTION OK" if not found else f"REDACTION FAILED ({len(found)})")
