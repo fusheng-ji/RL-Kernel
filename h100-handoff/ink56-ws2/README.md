@@ -110,9 +110,14 @@ TAG=r1 bash $THIS/scripts/run_stage.sbatch $THIS/scripts/w2_sync.sh
   leaves the choice to NCCL / Gloo; an interface name forces it; `NCCL_SOCKET_IFNAME` in `NCCL_EXTRA` wins. The name
   is not written to the run directory: `socket_ifname_node<N>.txt` records only how it was chosen, and
   `nccl_env_node<N>.txt` shows `NCCL_SOCKET_IFNAME=<set>`.
-- Status: these in-allocation commands are written from the same scripts as the B200 dry run below but were not yet
-  run themselves when this commit was made (a 2 x 4 B200 run of exactly the block above was queued). If
-  `in_alloc_1node.sh` or `run_stage.sbatch` fails before a stage starts, report its output and stop.
+- Status: run on B200 (allocations of 1 x 4 and 2 x 4 GPUs, batch shell with `--export=NONE`). W0 on one node, and
+  W0 on node-a in parallel with W3 on node-b, were green. W1 on both nodes first failed at the NCCL bootstrap
+  (`No route to host`) and ignored `WS2_ARMS`; with the two fixes above it ran only `s1a` / `s1b` and passed (see
+  "Two-node limits"). H100 then ran W0, W1, W2 and W3 this way (results branch). If `in_alloc_1node.sh` or
+  `run_stage.sbatch` fails before a stage starts, report its output and stop.
+- Miles copies the head node's `NCCL_SOCKET_IFNAME` / `GLOO_SOCKET_IFNAME` into the job's runtime_env, so every
+  worker uses the head's interface name. If the two nodes name their routed interface differently, pass
+  `WS2_SOCKET_IFNAME=off`. Miles also prints that runtime_env in each `train.log`: redact it with the IPs.
 
 ## W0. Preflight and unit tests (1 node x 4 H100, ask 1 h)
 
@@ -184,11 +189,16 @@ mismatch list is a result: report `tp*.json` as is.
 ## Two-node limits (read before judging W1/W2 on H100)
 
 - The CUDA-IPC fixed-tree reduce-scatter (`DeterministicCollective`) works only inside one host. On 2 x 4 the dense
-  FSDP group (8 ranks) and the expert FSDP group (2 ranks, one per node; EP4 inside each node) both take the
-  all_to_all path: NCCL moves the slices unchanged and every rank folds them in the same balanced tree, so the bits
-  equal the single-node IPC result, at the cost of one input-sized receive buffer and one local fold per
-  reduce-scatter (W0 `bench_rs.txt`).
-- The EP token exchange stays inside a node (EP4); its backward fold is local and topology-independent.
+  FSDP group (8 ranks, both nodes) takes the all_to_all path: NCCL moves the slices unchanged and every rank folds
+  them in the same balanced tree, at the cost of one input-sized receive buffer and one local fold per
+  reduce-scatter (W0 `bench_rs.txt`). The recipe runs EP8 (`--expert-model-parallel-size 8`), so the expert FSDP
+  group has one rank (`local` path, no reduce-scatter).
+- The EP8 token exchange spans both nodes; NCCL only moves rows, and the backward slot fold is local and
+  topology-independent.
+- Measured on B200: the strict hooks-on W1 arm run on 2 x 4 nodes (in-allocation path) equals the same arm run on one
+  8-GPU node bit for bit: both 2 x 4 runs (`s1a`, `s1b`) match the single-node `s1a` on all 670 gradient and
+  parameter tensors, all 8 ranks, both steps, with the same input files (both used the all_to_all path). Moving from
+  one node to two changes no bit of the hooked training step.
 - Native Miles keeps its own non-deterministic kernels (flex-attention backward); W1 measures, but does not gate,
   native reproducibility.
 
@@ -208,8 +218,8 @@ memory fraction 0.55), inside the Miles image, on exactly this branch's code. Ou
 | W2 | 2 checked updates (versions 2, 3) on all 8 engines: 574 of 574 parameters equal, 0 missing, 0 engine-only, 422 vision tensors skipped by the text-only engine; one digest per version across ranks; 0.21 s hashing and 0.15 s readback per update |
 | W3 | TP1, TP2, TP4: every rank 574 of 574 parameters equal (SGLang resolves EP = TP here: attention TP-sharded, experts EP-sharded; packed `qkvr` pad rows are zero); `qualify_tp_ep` `qualified` for TP2 and TP4 |
 
-Not run on B200: the two-node launch layer itself (single node uses Miles' own Ray), so the cross-node
-all_to_all reduce-scatter and the EP4-per-node layout are first exercised on H100.
+The two-node launch layer and the cross-node all_to_all reduce-scatter / EP8 exchange were later run on 2 x 4 B200
+(the in-allocation status above and "Two-node limits").
 
 ## Return
 
@@ -217,13 +227,17 @@ Branch `handoff/h100-ink56-strict-results-20261204` (shared by the INK-56 handof
 `ink56-ws2-` prefix): folders `results/ink56-ws2-W0/`, `results/ink56-ws2-W1/`, `results/ink56-ws2-W2/`,
 `results/ink56-ws2-W3/`, plus `results/ink56-ws2-SUMMARY.md` (one line per gate). Each folder holds the whole run
 directory except
-`triton/`, `tmp/`, `*/out/` and model weights; keep `*/digests/` (JSONL and the small `.pt` samples), `ray_logs*/`,
+`triton/`, `tmp/`, `*/out/` and model weights; keep `*/digests/*.jsonl`, `ray_logs*/`,
 `gpu_mem_node*.csv`, `nccl_env_node*.txt`, `strict_env_at_ray_start_node*.txt`, `gates.json`, `gates.txt`, and the job's
 `exp-<id>.out` renamed `job.out`. Failed attempts go to `not-green-attempts/ink56-ws2-<stage>-<TAG>/`.
 
 Before pushing: **redact** cluster, partition, account, job ids, node names, user names, `/home/...`, `/data/...`,
-`<WORK>`, IP addresses, email, UID/GID and PCI bus ids in text files (hosts become `node-a` / `node-b`). Copy `*.pt`
-byte for byte (record `sha256sum` before and after). `git add -f` the logs; `git commit -s`, no AI attribution lines.
+`<WORK>`, IP addresses, interface names, email, UID/GID and PCI bus ids in text files (hosts become `node-a` /
+`node-b`). The `digests/*.pt` leading-value samples (about 2 GB for W1) stay on the H100 side: push
+`pt-sha256.txt` (path, bytes, sha256 of every `.pt`) and only `rank0-grad-step1.pt` / `rank0-param-step2.pt` of
+`s1a` and `n1a` (W1) and `rank0-grad-step2.pt` / `rank0-param-step2.pt` of `sync` (W2), byte for byte. Every gate and
+comparison reads the JSONL; the `.pt` files only size a difference that the JSONL already shows. `git add -f` the
+logs; `git commit -s`, no AI attribution lines.
 
 ## Files
 
