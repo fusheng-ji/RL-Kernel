@@ -78,6 +78,27 @@ class Redactor:
 
 
 RES = ""
+LINKS: set[tuple[str, str]] = set()
+
+
+# top-level directories of the image that may show in logs; any other top-level directory that
+# also exists on this host (a site file system such as /data or /scratch) is refused as residue
+IMAGE_ROOTS = {"opt", "tmp", "sgl-workspace", "root", "__w", "proc", "bin", "usr", "lib", "lib64"}
+IMAGE_ROOTS |= {"dev", "sys", "etc", "var", "run", "home"}  # home: user part checked separately
+ABS_PATH = re.compile(r"(?<![\w.<>%:-])/([A-Za-z_][\w.-]*)/")
+
+
+def work_links(work: str) -> set[tuple[str, str]]:
+    """Targets of symlinks under <WORK> (two levels), mapped back to their <WORK> spelling."""
+    pairs = set()
+    for d in (work, *(os.path.join(work, x) for x in os.listdir(work))):
+        if not os.path.isdir(d):
+            continue
+        for x in os.listdir(d):
+            q = os.path.join(d, x)
+            if os.path.islink(q):
+                pairs.add((os.path.realpath(q), "<WORK>" + q[len(work.rstrip("/")) :]))
+    return pairs
 
 
 def redact_paths(red: Redactor, s: str, w: str, work: str) -> str:
@@ -87,6 +108,7 @@ def redact_paths(red: Redactor, s: str, w: str, work: str) -> str:
         (w.rstrip("/"), "<W>"),
         (os.path.realpath(w), "<W>"),
     }
+    pairs |= LINKS
     pairs |= (
         {
             (RES, "<RES>"),
@@ -128,6 +150,10 @@ def residue(red: Redactor, blob: str, secrets: list[str], w: str, work: str) -> 
         bad.append("pci id")
     if re.search(r"/home/(?!user\b)", blob):
         bad.append("home path")
+    for m in ABS_PATH.finditer(blob):
+        top = m.group(1)
+        if top not in IMAGE_ROOTS and os.path.isdir("/" + top):
+            bad.append(f"site path /{top}/")
     return bad
 
 
@@ -138,8 +164,9 @@ def main() -> int:
     ap.add_argument("--work", required=True)
     ap.add_argument("--res", type=Path, required=True)
     a = ap.parse_args()
-    global RES
+    global RES, LINKS
     RES = str(a.res).rstrip("/")
+    LINKS = work_links(a.work)
     run = a.run
     secrets: list[str] = []
     for f in sorted(run.glob(".secrets-r*")):

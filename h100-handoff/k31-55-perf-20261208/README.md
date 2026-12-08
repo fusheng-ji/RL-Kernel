@@ -12,7 +12,8 @@ node-local compile caches. Each cell is then checked by Flink's tools, unchanged
 * #994 `kimi_k31_perf_report` (performance report and chart);
 * #995 `kimi_k31_evidence_bundle` (create, which refuses without a row 54 report; then create-probe + verify).
 
-On B200 (8 GPUs per node) all of this ran at 4 and 13 layers, on 1 and 2 nodes, for both losses. This handoff
+On B200 (8 GPUs per node) all of this ran at 4 and 13 layers, on 1 and 2 nodes, for both losses, on earlier item 40
+heads; on this code only a 4-GPU dry run ran (last section). This handoff
 repeats it on **Hopper (SM90) nodes with 4 GPUs**.
 
 **H100 numbers are compared with H100 numbers only.** `reference/b200-cells.json` holds the B200 medians and
@@ -29,7 +30,7 @@ Without these overrides, Miles would stretch TP8 across both nodes.
 
 | Layers | 1 x 4 (EP4) | 2 x 4 (EP8) |
 |---|---|---|
-| 4 | yes (B200 peak about 45 GiB per rank at EP8; about 60 GiB expected at EP4) | yes |
+| 4 | yes (B200 dry run at EP4 on 4 GPUs: peak 59.3 GiB per rank) | yes |
 | 13 | **no**: twice the experts per rank of the B200 EP8 run, about 96 GiB or more, over the 95 GiB of an H100 | optional; B200 peak 69 GiB per rank at EP8, so about 75 GiB expected |
 
 Out of memory in an optional cell is a result: report it.
@@ -240,5 +241,16 @@ Report back:
 
 ## B200 dry run of these scripts
 
-These scripts ran on B200 with `EXPECT_CC=10.0` and 4 of a node's 8 GPUs (`--gres=gpu:4`), before handing them off.
-See the commit message for the cells that ran. `EXPECT_CC` exists only for that dry run; leave it unset on H100.
+Before the handoff, the cell scripts ran on B200 (`EXPECT_CC=10.0`, 4 of a node's 8 GPUs) from a self-contained
+checkout of this branch: cell `l4-n1-policy`, `STEPS=3`, TP4 / EP4 / rollout TP4.
+* It ended with `K31_55_CELL_PASS` (G1, G2, G3, G5 true; G4 not applicable).
+* Strict / native medians over steps 1-2: step 1.11, rollout 1.33, train 0.99. Peak HBM per rank: 59.3 GiB native,
+  50.8 GiB strict.
+* Decode at 16 running requests: native 5,899 tok/s, strict 4,371 tok/s, both with CUDA graphs.
+* `collect.py` on that run: probe verified, no residue.
+
+`EXPECT_CC` exists only for that dry run; leave it unset on H100.
+
+**No B200 rerun of the full cell matrix on this code.** The 8-cell B200 rerun on `f0faf43f1` was cancelled by
+Wenbo's call ("取消在b200上的验证任务，直接交个h100做", 2026-12-08): this code goes to H100 directly.
+`reference/b200-cells.json` therefore holds B200 numbers from earlier item 40 heads only (`8be4935ac`, `64f10a981`).
