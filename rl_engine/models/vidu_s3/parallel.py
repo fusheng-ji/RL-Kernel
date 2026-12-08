@@ -34,7 +34,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import torch
 import torch.distributed as dist
@@ -225,13 +225,27 @@ def reduce_scatter_sequence(partial: Tensor, tp: TPGroup) -> Tensor:
     return tree_sum(parts)
 
 
+_COLLECTIVES: dict[int, Any] = {}
+
+
 def all_reduce_tree(partial: Tensor, tp: TPGroup) -> Tensor:
-    """Every rank gets ``tree_sum`` of all rank subtrees, in rank order."""
+    """Every rank gets the balanced tree of all rank subtrees, in rank order.
+
+    Main's :class:`~rl_engine.distributed.transports.rccl.TorchDistributedDeterministicCollective`
+    (``all_gather`` + ``((r0+r1)+(r2+r3))+...``; TP 1/2/4/8 are nested prefixes)
+    does exactly this on CUDA and gloo, so it is reused. One instance per group,
+    created on the first call (a collective: every rank of ``tp`` calls in order).
+    """
     if tp.size == 1:
         return partial
-    bufs = [torch.empty_like(partial) for _ in range(tp.size)]
-    dist.all_gather(bufs, partial.contiguous(), group=tp.group)
-    return tree_sum(bufs)
+    key = id(tp.group)
+    if key not in _COLLECTIVES:
+        from rl_engine.distributed.transports.rccl import TorchDistributedDeterministicCollective
+
+        _COLLECTIVES[key] = TorchDistributedDeterministicCollective(
+            tp.group, partial.device, max_size_bytes=1 << 30
+        )
+    return _COLLECTIVES[key].all_reduce(partial.contiguous())
 
 
 # ----------------------------------------------------------------------------- canonical GEMMs
