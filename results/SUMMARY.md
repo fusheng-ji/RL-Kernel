@@ -1,6 +1,6 @@
 # miles H2 H100 probe (JOB_X)
 
-Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); **H4 SGLang PASS** (21:52Z); **H5a PASS** (23:46Z, steps 1-9 mean 612.9 s); **H5b PASS** (01:41Z, 617.4 s); H8 and H6 after the maintenance; round 1: 2026-11-27T19:32:36Z FAIL b,c,d; **H6: other gates pass; live checksum for only 3 of 4 exports (no weight sync after `hf/99`), so not passed by the README** (2026-12-08 11:01 CET, 100 steps, train rc 0, no NaN, exports 32/65/98/99; accepted by the owner, no rerun)
+Gate: FAIL b3 (round 3, 2026-11-28); round 4: H2n r4 done (all variants PASS, V0 included); **b4 PASS** with NCCL_P2P_PXN_LEVEL=0 (2026-11-28T16:41Z); **H3 PASS** (17:42Z); **H4 trainer PASS** (21:36Z); **H4 SGLang PASS** (21:52Z); **H5a PASS** (23:46Z, steps 1-9 mean 612.9 s); **H5b PASS** (01:41Z, 617.4 s); H8 and H6 after the maintenance; round 1: 2026-11-27T19:32:36Z FAIL b,c,d; **H6: other gates pass; live checksum for only 3 of 4 exports (no weight sync after `hf/99`), so not passed by the README** (2026-12-08 11:01 CET, 100 steps, train rc 0, no NaN, exports 32/65/98/99; accepted by the owner, no rerun); **H7 PASS** (2026-12-08 16:14 CET; sync_compare 0 differ on exports 0–2); H8 r1 DONE (17:19 CET)
 
 - **a** (TP1 0.55): engine start failed, hybrid state cache negative; train rc=124; no perf 0.
 - **b** (TP1 0.80): engines OK; one perf 0; NCCL ALLTOALL watchdog timeout at seq 881; train rc=1; peaks ~94 GiB/GPU.
@@ -35,6 +35,49 @@ Curve (`perf/step_time` from the trainer `perf N:` lines, reward/KL/abs diff per
 100 steps: 12.50 h of step time (about 12 h 35 min wall); KL 93 of 100 steps in 0.7–1.2e-3 (min 6.98e-4, max 1.33e-3; B200: 94 of 100).
 
 Files: `H6/run100-r0/` (`train.log`, `h100_config.txt`, `gpu_mem_node*.csv`, `gpu_check_node*.txt`, `ray_gpus.txt`, `nccl_env_node*.txt`, `live_node*.json`, `sglang_metrics_node*.jsonl`, the job log, the verdict file as the code wrote it); `extra/h6-exclusive-check.txt`. Not sent (README): `run/dump` (4.0 GB), `run/hf/*` (4 x 50 GB), `run/ckpt`, `ray_logs/`, `ray_logs_node1/`. `fr/` was empty. H7 and H8 follow.
+
+## Round 4 H7 drift localization, `TAG=r0` (2026-12-08 15:42–16:14 CET)
+
+**H7 PASS.** Fresh SGLang on the exports, 1 node (`h7_fresh.sh`, 15:42–16:05 CET, exit 0, verdict `PASS`), then the trainer replay with the original weights on rollout 99, 2 nodes (`h7_replay.sh … h6_run100-r0/run/dump 99`, 16:05–16:14 CET, `train rc=0`, trainer ` - step 0: {` line present, verdict `DONE`). Both ran as the README gives them, on the H6 holder; only this job was on the nodes and the H7 step was the only one (`extra/h7-fresh-r0-exclusive-check.txt`, `extra/h7-replay-r0-exclusive-check.txt`). Setting as H5/H6: SGLang TP1, memory fraction 0.80, EP8, `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`.
+
+Gates (README):
+- every `<name>.pt` exists: yes, all 5 (`w32_r33`, `w65_r66`, `w98_r99`, `orig_r0`, `orig_r99`; 256 samples scored each);
+- `orig_r0_checksum.json` `per_engine_checksum` equals `orig_r99_checksum.json`: **yes**;
+- `sync_compare.py` (in H8 r1, `H8/report-r1/h7_sync_compare.json`): `all_equal` true for exports 0, 1, 2; 8 engines each, 574 of 574 tensors matched, 0 differ. So the live engines held the weights the trainer exported; the main-finding case did not occur.
+
+**2 x 2 table** (from `H8/report-r1/h7_*.json`; token-weighted mean |d| of the log-probs, overall and per |trainer logprob| bucket, the buckets of `cmp_points.py`; 256 of 256 samples matched in every cell):
+
+| cell | pair | tokens | overall | <1e-4 | 1e-4–1e-2 | 1e-2–0.1 | 0.1–0.5 | 0.5–1 | 1–2 | ≥2 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| original x data 0 | trainer vs fresh prefill | 717677 | 0.01558 | 1.63e-06 | 0.000279 | 0.00351 | 0.0142 | 0.0286 | 0.0441 | 0.0756 |
+| original x data 0 | trainer vs live decode | 717677 | 0.01558 | 1.64e-06 | 0.000279 | 0.00349 | 0.0141 | 0.0287 | 0.0443 | 0.0754 |
+| original x data 0 | live decode vs fresh prefill | 717677 | 0.01435 | 1.59e-06 | 0.000258 | 0.00323 | 0.0131 | 0.0262 | 0.0408 | 0.0696 |
+| original x data 99 | trainer vs fresh prefill | 284071 | 0.01557 | 1.22e-06 | 0.0003 | 0.00381 | 0.0159 | 0.0327 | 0.0503 | 0.0885 |
+| late (`hf/98`) x data 99 | trainer vs live decode | 284071 | 0.01582 | 1.21e-06 | 0.000348 | 0.00441 | 0.0183 | 0.0378 | 0.0565 | 0.0964 |
+| late (`hf/98`) x data 99 | trainer vs fresh prefill | 284071 | 0.01591 | 1.29e-06 | 0.000346 | 0.00442 | 0.0183 | 0.0378 | 0.0581 | 0.0958 |
+| late (`hf/98`) x data 99 | live decode vs fresh prefill | 284071 | 0.01446 | 1.22e-06 | 0.000312 | 0.00393 | 0.0165 | 0.0344 | 0.0526 | 0.0875 |
+| `hf/32` x data 33 | trainer vs live decode | 534438 | 0.01408 | 1.37e-06 | 0.000316 | 0.00399 | 0.0167 | 0.0343 | 0.0538 | 0.0912 |
+| `hf/32` x data 33 | trainer vs fresh prefill | 534438 | 0.01414 | 3.47e-06 | 0.000315 | 0.00401 | 0.0169 | 0.0342 | 0.0536 | 0.092 |
+| `hf/32` x data 33 | live decode vs fresh prefill | 534438 | 0.01295 | 3.42e-06 | 0.000298 | 0.00373 | 0.0155 | 0.0314 | 0.0492 | 0.0838 |
+| `hf/65` x data 66 | trainer vs live decode | 475455 | 0.01763 | 1.63e-06 | 0.000348 | 0.00439 | 0.018 | 0.0373 | 0.0571 | 0.0949 |
+| `hf/65` x data 66 | trainer vs fresh prefill | 475455 | 0.01758 | 1.73e-06 | 0.000349 | 0.00443 | 0.0182 | 0.0371 | 0.0573 | 0.094 |
+| `hf/65` x data 66 | live decode vs fresh prefill | 475455 | 0.01610 | 1.62e-06 | 0.000317 | 0.00404 | 0.0165 | 0.0338 | 0.0523 | 0.0867 |
+
+| change per bucket vs original x data 0 (same pair) | <1e-4 | 1e-4–1e-2 | 1e-2–0.1 | 0.1–0.5 | 0.5–1 | 1–2 | ≥2 |
+|---|---|---|---|---|---|---|---|
+| original x data 99, trainer vs fresh prefill | -25% | +7% | +8% | +12% | +14% | +14% | +17% |
+| late x data 99, trainer vs fresh prefill | -21% | +24% | +26% | +29% | +32% | +32% | +27% |
+| late x data 99, trainer vs live decode | -26% | +25% | +26% | +29% | +32% | +28% | +28% |
+| late x data 99, live decode vs fresh prefill | -23% | +21% | +22% | +27% | +31% | +29% | +26% |
+
+Reading:
+- original x data 99 against original x data 0 (same weights, other data): +7% to +17% per bucket above 1e-4 (B200: +6% to +17%). The overall value stays the same (0.01557 vs 0.01558) because rollout 99 has more tokens in the most confident bucket (41% vs 32%), where |d| is about 1e-6.
+- late x data 99 against original x data 0: +24% to +32% per bucket above 1e-4 for trainer vs fresh prefill (B200 late x data 99: +19% to +29%); trainer vs live decode is almost the same (+25% to +32%).
+- the fresh-prefill pair on the late weights, live decode vs fresh prefill (both SGLang, same `hf/98` weights, no trainer in the pair), rose +21% to +31% per bucket above 1e-4 against the same pair on original x data 0.
+- the bucket below 1e-4 falls 21% to 26% in every comparison; its values are about 1e-6.
+- `orig_r99` also has `trainer_vs_live_decode` = 0.148 overall: there the trainer has the original weights and the live decode of rollout 99 had the step-98 weights, so the pair compares different weights; the README does not list it for this cell.
+
+Files: `H7/fresh-r0/` (the five `<name>.log`, `<name>_checksum.json`, `gpu_mem_node0.csv`, `gpu_check_node0.txt`, the job log, the verdict file, `pt-sha256.txt`); `H7/replay-r0/` (`r99/train.log`, `r99/h100_config.txt`, `gpu_mem_node*.csv`, `gpu_check_node*.txt`, `ray_gpus.txt`, `nccl_env_node*.txt`, `sglang_metrics_node*.jsonl`, the ray head/worker logs, the job log, the verdict file). Not sent (README: no dumps, no `ray_logs/`): the five fresh-score `<name>.pt` (5–13 MB each; path, bytes and sha256 in `H7/fresh-r0/pt-sha256.txt`, kept on the cluster), `r99/dump` (51 MB), `data_99/` (a symlink to the H6 rollout 99), `ray_logs/`, `ray_logs_node1/`. `fr/` was empty.
 
 ## Round 4 H8 analysis, `TAG=r0` (2026-11-29 06:39–06:41Z, 1 node, interim)
 - `h8_analyze.sh` as handed off, `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, on node-a of `<JOB_3>`; only this job was on both nodes, and the step was the only one (`extra/h8-exclusive-check.txt`). Exit 0, verdict `DONE` (the wrapper's verdict for H8 is the exit code only).
