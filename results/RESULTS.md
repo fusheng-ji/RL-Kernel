@@ -5,8 +5,8 @@ detached worktree at `eeecece68` (PR #984 head), separate from the r1, item 31 a
 after every task (`status-*.txt`: `dirty=0`). Environment as r1: torch 2.13.0+cu130, CUDA 13.0, NCCL 2.29.7, Triton 3.7.1,
 Python 3.12.15, H100 (SM 9.0). Node-local, run-unique Triton / Inductor caches under `/tmp/k31ep-r2-*` per task
 (README "Compile caches"), removed afterwards. No NCCL variables in K0, K1, K3. Run 2026-12-08 16:29-16:35 CET; K0, K1
-and K3 on node-b (4 GPUs) of the 2 x 4 holder, one task after the other. K2 (EP8, both nodes) has not run yet; it is
-added in a later commit.
+and K3 on node-b (4 GPUs) of the 2 x 4 holder, one task after the other. K2 (EP8, both nodes of the same holder) ran
+17:15-17:16 CET, after item 31 T2/T3, and is added in a second commit.
 
 Every result is reported as it came out; nothing was rerun. The `*_tables.pt` files are not pushed (README).
 
@@ -18,7 +18,7 @@ Every result is reported as it came out; nothing was rerun. The `*_tables.pt` fi
 | K1 | 2 | sm90mx | 3072 | **true** | 71.62 ms | - |
 | K1 | 4 | sm90mx | 3072 | **true** | 36.61 ms | - |
 | K3 | 4 | ref | 1024 | **true** | 71.92 ms | - |
-| K2 | 8 | sm90mx | 3072 | not run yet | - | - |
+| K2 | 8 | sm90mx | 3072 | **true** | 23.34 ms | - |
 
 ## K0: build and tests
 
@@ -56,6 +56,23 @@ has `bytes_changed` true.
 **Result: `pass` true** (`K3/ep4_report.json`, exit 0): all five cases (prefill 2048, uneven 82, decode 4, one-rank 128,
 empty-first 96 tokens) equal to EP1 in out, logp, dx, ids and latent_combine_fp32; traces, replays and every control as
 expected (both combine-order controls with `bytes_changed` true in every case).
+
+## K2: EP8 over node-a and node-b (`--experts sm90mx --ffn 3072 --tokens 2048`)
+
+**Expected:** as K1.
+
+**Result: `pass` true** (`K2/ep8_report.json`, written by rank 0 on node-a), first attempt, exit 0 (`K2/attempts.txt`),
+so no `NCCL_P2P_PXN_LEVEL=0` retry. NCCL as allowed by the README: the cluster's interface pin and
+`NCCL_RUNTIME_CONNECT=0`, recorded in `K2/launch_env.txt` (interface names as `<IFACE>`). The two logs are renamed from
+their md5 prefixes to `K2/ep8-node-a.log` and `K2/ep8-node-b.log` (README).
+
+| Report | Case | tokens | pass | everything above equal / detected / pass |
+|---|---|---|---|---|
+| EP8 | prefill / uneven / decode / one-rank / empty-first | 2048 / 289 / 8 / 128 / 224 | true (all five) | yes |
+
+All 13 local map controls and both collective map controls (`rank1_smaller_ep`, `rank1_corrupt_map`) pass. As in K1,
+the decode case has `expert_id_asc_fp32` with `detected` true and `bytes_changed` false (an 8-token batch; recorded, not
+required); every other combine-order control has `bytes_changed` true.
 
 ## Notes
 
