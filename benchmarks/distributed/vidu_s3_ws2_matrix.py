@@ -34,6 +34,7 @@ import json
 import math
 import os
 import platform
+import re
 import time
 from typing import Any
 
@@ -283,6 +284,19 @@ def grad_rows(
     ]
 
 
+def skipped_cell(name: str, layer: int, exc: BaseException) -> dict:
+    """A reported-only cell that ran out of GPU memory: recorded as skipped so the gated cells
+    after it still run (H100 80 GB cannot hold the full-size autograd comparison)."""
+    m = re.search(r"Tried to allocate [0-9.]+ [KMGT]iB", str(exc))
+    return {
+        "cell": name,
+        "layer": layer,
+        "reported_only": True,
+        "skipped": "cuda_oom",
+        "rows": [{"name": "skipped", "reason": "cuda_oom", "detail": m.group(0) if m else ""}],
+    }
+
+
 def grad_cells(cfg, w, layer, fx, ref_w, world, rank, nodes, tps, eps, args, record) -> None:
     """Row 36 gradients: TP-sliced experts and EP against the strict TP1 backward."""
     x, g_out = fx["moe_in"], fx["moe_g"]
@@ -308,41 +322,51 @@ def grad_cells(cfg, w, layer, fx, ref_w, world, rank, nodes, tps, eps, args, rec
     )
     del rerun
     if args.golden:
-        leaves = {
-            k: w[n].clone().requires_grad_()
-            for k, n in (
-                ("proj", moe_grad.PROJ),
-                ("gate", moe_grad.GATE),
-                ("fc1", moe_grad.FC1),
-                ("fc2", moe_grad.FC2),
+        try:
+            leaves = {
+                k: w[n].clone().requires_grad_()
+                for k, n in (
+                    ("proj", moe_grad.PROJ),
+                    ("gate", moe_grad.GATE),
+                    ("fc1", moe_grad.FC1),
+                    ("fc2", moe_grad.FC2),
+                )
+            }
+            xg = x.clone().requires_grad_()
+            out, _ = ops.moe(
+                xg,
+                leaves["proj"],
+                leaves["gate"],
+                w[moe_grad.BIAS],
+                leaves["fc1"],
+                leaves["fc2"],
+                cfg.top_k,
             )
-        }
-        xg = x.clone().requires_grad_()
-        out, _ = ops.moe(
-            xg,
-            leaves["proj"],
-            leaves["gate"],
-            w[moe_grad.BIAS],
-            leaves["fc1"],
-            leaves["fc2"],
-            cfg.top_k,
-        )
-        (out.float() * g_out.float()).sum().backward()
+            (out.float() * g_out.float()).sum().backward()
 
-        def rel(a: Tensor, b: Tensor | None) -> float:
-            assert b is not None
-            return float((a.double() - b.double()).norm() / b.double().norm().clamp_min(1e-30))
+            def rel(a: Tensor, b: Tensor | None) -> float:
+                assert b is not None
+                return float((a.double() - b.double()).norm() / b.double().norm().clamp_min(1e-30))
 
-        rows = [{"name": "out_equal", "equal": bool(torch.equal(out, ref.out))}]
-        rows += [
-            {"name": f"rel_{k}", "rel": rel(getattr(ref.grads, k), t.grad)}
-            for k, t in leaves.items()
-        ]
-        rows.append({"name": "rel_x", "rel": rel(ref.grads.x, xg.grad)})
-        record(
-            {"cell": "strict-grad-vs-autograd", "layer": layer, "reported_only": True, "rows": rows}
-        )
-        del leaves, xg, out
+            rows = [{"name": "out_equal", "equal": bool(torch.equal(out, ref.out))}]
+            rows += [
+                {"name": f"rel_{k}", "rel": rel(getattr(ref.grads, k), t.grad)}
+                for k, t in leaves.items()
+            ]
+            rows.append({"name": "rel_x", "rel": rel(ref.grads.x, xg.grad)})
+            record(
+                {
+                    "cell": "strict-grad-vs-autograd",
+                    "layer": layer,
+                    "reported_only": True,
+                    "rows": rows,
+                }
+            )
+            del leaves, xg, out
+        except torch.OutOfMemoryError as exc:
+            record(skipped_cell("strict-grad-vs-autograd", layer, exc))
+            leaves, xg, out = {}, None, None  # drop what the failed attempt holds
+        torch.cuda.empty_cache()
 
     for strided in (False, True):
         if strided and nodes < 2:
@@ -425,6 +449,12 @@ def main() -> int:
     ap.add_argument(
         "--golden", action="store_true", help="also diff strict TP1 vs the golden block"
     )
+    ap.add_argument(
+        "--gpu-mem-gib",
+        type=float,
+        default=None,
+        help="cap each rank's allocator at this many GiB (emulate a smaller GPU, e.g. 80 for H100)",
+    )
     args = ap.parse_args()
 
     dist.init_process_group("nccl")
@@ -432,6 +462,11 @@ def main() -> int:
     local = int(os.environ.get("LOCAL_RANK", rank % torch.cuda.device_count()))
     torch.cuda.set_device(local)
     device = torch.device("cuda", local)
+    if args.gpu_mem_gib is not None:
+        total = torch.cuda.get_device_properties(device).total_memory
+        torch.cuda.set_per_process_memory_fraction(
+            min(1.0, args.gpu_mem_gib * 2**30 / total), device
+        )
     per_node = int(os.environ.get("LOCAL_WORLD_SIZE", torch.cuda.device_count()))
     nodes = world // per_node
     cfg = preset("avatar-pro")
@@ -443,7 +478,11 @@ def main() -> int:
         cell["rank"] = rank
         cells.append(cell)
         if rank == 0:
-            status = "PASS" if cell.get("equal", True) else "FAIL"
+            status = (
+                "SKIP " + cell["skipped"]
+                if "skipped" in cell
+                else ("PASS" if cell.get("equal", True) else "FAIL")
+            )
             print(
                 f"[{time.time() - t_start:7.1f}s] {cell['cell']:<24} L{cell.get('layer')} {status}",
                 flush=True,
@@ -488,57 +527,62 @@ def main() -> int:
             }
 
         if args.golden:
-            gv, ga, gc = fx["streams"]
-            g_out = golden.pro_avatar_block(
-                cfg,
-                w,
-                layer,
-                fx["tables"],
-                gv,
-                ga,
-                fx["refs"],
-                gc,
-                1,
-                fx["pos"],
-                fx["history"],
-            )
-            rows = [
-                compare("video", ref.video, g_out.video),
-                compare("audio", ref.audio, g_out.audio),
-            ]
-            if g_out.caption is not None:
-                rows.append(compare("caption", ref.caption, g_out.caption))
-            rows.append(compare("refs", ref.refs, g_out.refs))
-            if ref.ref_routing is not None and "refs" in g_out.routing:
-                agree = (
-                    ref.ref_routing.indices.sort(-1).values
-                    == g_out.routing["refs"].indices.sort(-1).values
+            try:
+                gv, ga, gc = fx["streams"]
+                g_out = golden.pro_avatar_block(
+                    cfg,
+                    w,
+                    layer,
+                    fx["tables"],
+                    gv,
+                    ga,
+                    fx["refs"],
+                    gc,
+                    1,
+                    fx["pos"],
+                    fx["history"],
                 )
-                rows.append(
+                rows = [
+                    compare("video", ref.video, g_out.video),
+                    compare("audio", ref.audio, g_out.audio),
+                ]
+                if g_out.caption is not None:
+                    rows.append(compare("caption", ref.caption, g_out.caption))
+                rows.append(compare("refs", ref.refs, g_out.refs))
+                if ref.ref_routing is not None and "refs" in g_out.routing:
+                    agree = (
+                        ref.ref_routing.indices.sort(-1).values
+                        == g_out.routing["refs"].indices.sort(-1).values
+                    )
+                    rows.append(
+                        {
+                            "name": "ref_router_index_sets_agree",
+                            "fraction": float(agree.all(-1).float().mean()),
+                        }
+                    )
+                if ref.routing is not None and "video" in g_out.routing:
+                    agree = (
+                        ref.routing.indices.sort(-1).values
+                        == g_out.routing["video"].indices.sort(-1).values
+                    )
+                    rows.append(
+                        {
+                            "name": "router_index_sets_agree",
+                            "fraction": float(agree.all(-1).float().mean()),
+                        }
+                    )
+                record(
                     {
-                        "name": "ref_router_index_sets_agree",
-                        "fraction": float(agree.all(-1).float().mean()),
+                        "cell": "strict-tp1-vs-golden",
+                        "layer": layer,
+                        "reported_only": True,
+                        "rows": rows,
                     }
                 )
-            if ref.routing is not None and "video" in g_out.routing:
-                agree = (
-                    ref.routing.indices.sort(-1).values
-                    == g_out.routing["video"].indices.sort(-1).values
-                )
-                rows.append(
-                    {
-                        "name": "router_index_sets_agree",
-                        "fraction": float(agree.all(-1).float().mean()),
-                    }
-                )
-            record(
-                {
-                    "cell": "strict-tp1-vs-golden",
-                    "layer": layer,
-                    "reported_only": True,
-                    "rows": rows,
-                }
-            )
+            except torch.OutOfMemoryError as exc:
+                record(skipped_cell("strict-tp1-vs-golden", layer, exc))
+                g_out = None  # drop whatever the failed attempt still holds
+            torch.cuda.empty_cache()
 
         for strided in (False, True):
             if strided and nodes < 2:
@@ -660,9 +704,11 @@ def main() -> int:
                     "equal_ranks": 0,
                     "reported_only": c.get("reported_only", False),
                     "ms_max": 0.0,
+                    "skipped_ranks": 0,
                 },
             )
             s["ranks"] += 1
+            s["skipped_ranks"] += int("skipped" in c)
             s["equal_ranks"] += int(c.get("equal", all(r.get("equal", True) for r in c["rows"])))
             s["ms_max"] = max(s["ms_max"], c.get("ms", 0.0))
         for s in summary.values():
@@ -688,6 +734,7 @@ def main() -> int:
                 "reference_grids": REF_GRIDS,
                 "seed": args.seed,
             },
+            "gpu_mem_gib_cap": args.gpu_mem_gib,
             "gated_pass": ok,
             "summary": sorted(summary.values(), key=lambda s: (s["layer"], s["cell"])),
             "cells": flat,
