@@ -1,0 +1,16 @@
+Strict v3 gated norm, one forward + backward, x/g/dy [49152, 128] BF16, sigmoid gate, tile_rows 256.
+torch.profiler, CUDA activity, self device time per call (us), mean of 20 calls after 5 warmup calls.
+1x B200, the project's torch env (not the Miles image). Code: the head's rmsnorm_gated_cuda.
+
+total us/call 329.4
+us/call  launches/call  kernel
+106.9    7  at::native direct_copy_kernel_cuda (FP32 casts: x, dy, gate, weight .float())
+ 49.9    1  rmsnorm_gated_bwd_dx_kernel<bf16, bf16, 1>
+ 46.4    3  at::native elementwise_kernel BinaryFunctor<float> (non-vectorized mul)
+ 46.2    1  rmsnorm_gated_fwd_kernel<bf16, bf16, 1>
+ 38.3    5  at::native vectorized_elementwise_kernel BinaryFunctor<float> (mul)
+ 13.5    2  at::native sigmoid_kernel_cuda (gate activation and its grad)
+ 10.9    1  reduce_rows_fp32_tile_partial_kernel (tile tree stage 1)
+  7.1    2  at::native bfloat16_copy_kernel_cuda (dw, dgate casts)
+  5.8    1  at::native CUDAFunctorOnOther_add<float>
+  4.4    1  reduce_rows_fp32_tile_tree_kernel (tile tree stage 2)
