@@ -38,5 +38,4 @@ python benchmarks/operators/linear_attn/gdn_prior_art.py --plot "$OUT/R2/round2.
 if [ -f "$REF" ]; then python "$HERE/compare_round2.py" "$OUT/R2/round2.json" "$OUT/R2/verdict.json" "$REF"
 else python "$HERE/compare_round2.py" "$OUT/R2/round2.json" "$OUT/R2/verdict.json"; fi
 echo "verdict rc=$?" | tee -a "$OUT/R2/rc.txt"
-(cd "$OUT" && find . -type f \( -name '*.png' -o -name '*.json' \) -print0 | sort -z | xargs -0 sha256sum) > "$OUT/binaries.sha256"
 $GIT -C "$W" status --porcelain --untracked-files=no > "$OUT/R0/status-after.txt"
