@@ -42,10 +42,12 @@ import torch.distributed as dist
 import torch.nn.functional as F
 from torch import Tensor
 
+from rl_engine.models.vidu_s3 import moe_grad
 from rl_engine.models.vidu_s3 import parallel as par
 from rl_engine.models.vidu_s3 import tp_block
 from rl_engine.models.vidu_s3.config import ViduS3Config, preset
 from rl_engine.reference.vidu_s3 import block as golden
+from rl_engine.reference.vidu_s3 import ops
 from rl_engine.reference.vidu_s3.block import block_weight_shapes
 
 SCHEMA = "rlkernel.vs3.ws2_matrix.v1"
@@ -110,6 +112,7 @@ def fixture(cfg: ViduS3Config, w: dict[str, Tensor], seed: int, device: torch.de
         "pos": pos,
         "sizes": tp_block.StreamSizes(tv, AUDIO, CAPTION),
         "moe_in": rnd(tv, hd),
+        "moe_g": rnd(tv, hd),
     }
 
 
@@ -227,6 +230,147 @@ def released_row(x: Tensor, w: Tensor, tp_rank: int, size: int, pg) -> Tensor:
     if size > 1:
         dist.all_reduce(y, group=pg)
     return y
+
+
+def grad_rows(
+    got: moe_grad.MoETrainOutput, ref: moe_grad.MoETrainOutput, tokens: slice, **sl: Any
+) -> list[dict]:
+    g, r = got.grads, ref.grads
+    return [
+        compare("out", got.out, ref.out[tokens]),
+        compare("grad_x", g.x, r.x[tokens]),
+        compare("grad_fc1", g.fc1, r.fc1[sl["fc1"]]),
+        compare("grad_fc2", g.fc2, r.fc2[sl["fc2"]]),
+        compare("grad_proj", g.proj, r.proj[sl["proj"]]),
+        compare("grad_gate", g.gate, r.gate[sl["gate"]]),
+    ]
+
+
+def grad_cells(cfg, w, layer, fx, ref_w, world, rank, nodes, tps, eps, args, record) -> None:
+    """Row 36 gradients: TP-sliced experts and EP against the strict TP1 backward."""
+    x, g_out = fx["moe_in"], fx["moe_g"]
+    total, hd, eh = x.shape[0], cfg.hidden_size, cfg.expert_hidden_size
+    ref = moe_grad.moe_tp_train(cfg, ref_w, x, g_out, total, par.SINGLE)
+    rerun = moe_grad.moe_tp_train(cfg, ref_w, x, g_out, total, par.SINGLE)
+    rows = grad_rows(
+        rerun,
+        ref,
+        slice(None),
+        fc1=slice(None),
+        fc2=slice(None),
+        proj=slice(None),
+        gate=slice(None),
+    )
+    record(
+        {
+            "cell": "moe-grad-tp1-rerun",
+            "layer": layer,
+            "equal": all(r["equal"] for r in rows),
+            "rows": rows,
+        }
+    )
+    del rerun
+    if args.golden:
+        leaves = {
+            k: w[n].clone().requires_grad_()
+            for k, n in (
+                ("proj", moe_grad.PROJ),
+                ("gate", moe_grad.GATE),
+                ("fc1", moe_grad.FC1),
+                ("fc2", moe_grad.FC2),
+            )
+        }
+        xg = x.clone().requires_grad_()
+        out, _ = ops.moe(
+            xg,
+            leaves["proj"],
+            leaves["gate"],
+            w[moe_grad.BIAS],
+            leaves["fc1"],
+            leaves["fc2"],
+            cfg.top_k,
+        )
+        (out.float() * g_out.float()).sum().backward()
+
+        def rel(a: Tensor, b: Tensor | None) -> float:
+            assert b is not None
+            return float((a.double() - b.double()).norm() / b.double().norm().clamp_min(1e-30))
+
+        rows = [{"name": "out_equal", "equal": bool(torch.equal(out, ref.out))}]
+        rows += [
+            {"name": f"rel_{k}", "rel": rel(getattr(ref.grads, k), t.grad)}
+            for k, t in leaves.items()
+        ]
+        rows.append({"name": "rel_x", "rel": rel(ref.grads.x, xg.grad)})
+        record(
+            {"cell": "strict-grad-vs-autograd", "layer": layer, "reported_only": True, "rows": rows}
+        )
+        del leaves, xg, out
+
+    for strided in (False, True):
+        if strided and nodes < 2:
+            continue
+        for size in tps:
+            if strided and size == 1:
+                continue
+            tp_rank, pg = make_group(world, rank, size, strided)
+            tp = par.TPGroup(size, tp_rank, pg)
+            tw = tp_block.shard_block_weights(cfg, w, layer, tp)
+            xs, gs = par.split_sequence(x, tp), par.split_sequence(g_out, tp)
+            got, ms = timed(lambda: moe_grad.moe_tp_train(cfg, tw, xs, gs, total, tp), args.repeat)
+            counts = par.sequence_counts(total, size)
+            start = par.sequence_offsets(counts)[tp_rank]
+            cols = slice(tp_rank * eh // size, (tp_rank + 1) * eh // size)
+            hdr = slice(tp_rank * hd // size, (tp_rank + 1) * hd // size)
+            rows = grad_rows(
+                got,
+                ref,
+                slice(start, start + counts[tp_rank]),
+                fc1=(slice(None), slice(None), cols),
+                fc2=(slice(None), cols),
+                proj=hdr,
+                gate=(slice(None), hdr),
+            )
+            suffix = "-xnode" if strided else ""
+            record(
+                {
+                    "cell": f"moe-grad-tp{size}{suffix}",
+                    "layer": layer,
+                    "ms": ms,
+                    "equal": all(r["equal"] for r in rows),
+                    "rows": rows,
+                }
+            )
+    for size in eps:
+        ep_rank, pg = make_group(world, rank, size, False)
+        ep = tp_block.EPGroup(size, ep_rank, pg)
+        ew = tp_block.shard_block_weights(cfg, w, layer, par.SINGLE, ep)
+        counts = par.sequence_counts(total, size)
+        start = par.sequence_offsets(counts)[ep_rank]
+        sl = slice(start, start + counts[ep_rank])
+        got, ms = timed(
+            lambda: moe_grad.moe_ep_train(cfg, ew, x[sl], g_out[sl], total, ep), args.repeat
+        )
+        rows = grad_rows(
+            got,
+            ref,
+            sl,
+            fc1=ep.owned(cfg.num_experts),
+            fc2=ep.owned(cfg.num_experts),
+            proj=slice(None),
+            gate=slice(None),
+        )
+        record(
+            {
+                "cell": f"moe-grad-ep{size}",
+                "layer": layer,
+                "ms": ms,
+                "equal": all(r["equal"] for r in rows),
+                "rows": rows,
+            }
+        )
+    del ref
+    torch.cuda.empty_cache()
 
 
 # ----------------------------------------------------------------------------- main
@@ -443,6 +587,8 @@ def main() -> int:
                     }
                 )
                 del ew
+            grad_cells(cfg, w, layer, fx, ref_w, world, rank, nodes, tps, eps, args, record)
+            del ref_w
         del w, fx, ref
         torch.cuda.empty_cache()
 
