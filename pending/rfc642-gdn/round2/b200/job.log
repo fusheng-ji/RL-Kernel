@@ -1,0 +1,48 @@
++++ readlink -f <H>/h100-handoff/rfc642-gdn-20261202/round2/run_round2.sh
+++ dirname <H>/h100-handoff/rfc642-gdn-20261202/round2/run_round2.sh
++ HERE=<H>/h100-handoff/rfc642-gdn-20261202/round2
++ REF=<H>/h100-handoff/rfc642-gdn-20261202/round2/reference/b200-round2.json
++ mkdir -p <OUT>/R0 <OUT>/R1 <OUT>/R2
++ export TRITON_CACHE_DIR=<TRITON_CACHE>
++ TRITON_CACHE_DIR=<TRITON_CACHE>
++ rm -rf <TRITON_CACHE>
++ mkdir -p <TRITON_CACHE>
++ export HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 PYTHONPATH=<SGL>/python:<W>
++ HF_HUB_OFFLINE=1
++ OMP_NUM_THREADS=1
++ PYTHONPATH=<SGL>/python:<W>
++ GIT='git -c safe.directory=*'
++ VIS=0
++ export CUDA_VISIBLE_DEVICES=0
++ CUDA_VISIBLE_DEVICES=0
+++ nvidia-smi -i 0 --query-gpu=memory.used --format=csv,noheader,nounits
+++ wc -l
+++ awk '$1 > 1024'
++ BUSY=0
++ '[' 0 '!=' 0 ']'
++ cd <W>
++ python -m pytest -q -p no:cacheprovider -rfs tests/ops/linear_attn tests/reference/linear_attn
++ tee <OUT>/R1/rc.txt
++ echo 'tests rc=0'
+tests rc=0
++ tail -1 <OUT>/R1/tests.txt
+240 passed, 1 skipped in 48.29s
++ python <H>/h100-handoff/rfc642-gdn-20261202/round2/round2_survey.py <W> <OUT>/R2/round2.json
++ echo 'survey rc=0'
++ tee <OUT>/R2/rc.txt
+survey rc=0
++ python benchmarks/operators/linear_attn/gdn_prior_art.py --plot <OUT>/R2/round2.json --figdir <OUT>/R2/figs
++ echo 'plot rc=0'
++ tee -a <OUT>/R2/rc.txt
+plot rc=0
++ '[' -f <H>/h100-handoff/rfc642-gdn-20261202/round2/reference/b200-round2.json ']'
++ python <H>/h100-handoff/rfc642-gdn-20261202/round2/compare_round2.py <OUT>/R2/round2.json <OUT>/R2/verdict.json <H>/h100-handoff/rfc642-gdn-20261202/round2/reference/b200-round2.json
+{
+ "all_must_hold": true,
+ "failed": []
+}
++ echo 'verdict rc=0'
++ tee -a <OUT>/R2/rc.txt
+verdict rc=0
++ git -c 'safe.directory=*' -C <W> status --porcelain --untracked-files=no
+stage rc=0
