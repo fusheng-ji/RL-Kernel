@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# The task-23 heterogeneous-TP probe, in priority order. One run at a time; each run gets a fresh Ray
+# cluster. A run marked `stop` ends the queue when it is not TRUSTED (rr_check.py: the run itself is
+# unusable); a run marked `go` (negative controls, exploratory tier C) is kept and the queue goes on.
+# A TRUSTED run whose consistency result differs from its expectation is a finding, not a failure:
+# the queue goes on and rr_table.py shows it. The queue also stops when the next run does not fit
+# into the allocation's remaining time. Re-running the script skips runs that already have a result.
+# usage (login shell): bash rr_queue.sh JOB [TIER ...]      tiers: A B C (default: A B C)
+set -uo pipefail
+D=$(cd "$(dirname "$0")" && pwd); source "$D/rr_env.sh"
+J=${1:?job}; shift
+TIERS=${*:-A B C}
+# Actor on the driver's node (node-a) and vLLM on node-b, as in the 2026-11-29 re-run.
+ACT=${RR_ACTOR_NODE:-head}
+
+# Canonical layouts. C4: one value >= both TPs (task 23's proposal). C8: the VIME H100 matrix value.
+# The vocab is padded to a multiple of 128 * C, as in VIME's run_arm.py.
+C4="--env RL_KERNEL_STRICT_CANONICAL_TP=4 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=152064"
+C8="--env RL_KERNEL_STRICT_CANONICAL_TP=8 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=152576"
+SYNC="--mode sync --arms rlkernel --steps 3"
+R2="--train-tp 4 --rollout-tp 2 --rollout-dp 2"
+R1="--train-tp 4 --rollout-tp 1 --rollout-dp 4"
+
+# id | expect | stop/go | minutes (estimate, for the time check) | verify args
+plan() {
+  case $1 in
+    A) cat <<PLAN
+A0-ref-t4r4-noC|clean|stop|15|$SYNC
+A1-neg-t4r2-noC|diverge|go|15|$SYNC $R2
+A2-fix-t4r2-C4|clean|stop|15|$SYNC $R2 $C4
+A3-fix-t4r2-C8|clean|stop|15|$SYNC $R2 $C8
+PLAN
+    ;;
+    B) cat <<PLAN
+B1-fix-t4r1-C4|clean|stop|15|$SYNC $R1 $C4
+B2-neg-t4r1-noC|diverge|go|15|$SYNC $R1
+B3-ref-t4r4-C4|clean|stop|15|$SYNC $C4
+B4-async-t4r2-C4|clean|stop|25|--mode async --arms rlkernel --steps 10 --max-offpolicyness 1 $R2 $C4
+PLAN
+    ;;
+    C) cat <<PLAN
+C1-rev-t2r4-C4|record|go|20|$SYNC --train-tp 2 --rollout-tp 4 $C4
+C2-cp-t2c2r4-C4|record|go|20|$SYNC --train-tp 2 --train-cp 2 --rollout-tp 4 $C4
+C3-mixed-t4r4-async|record|go|30|--mode async --arms rlkernel --steps 10 --max-offpolicyness 2 --max-new-tokens 2048 --batch-size 8 --min-same-version-tokens 1000
+PLAN
+    ;;
+    *) echo "unknown tier $1" >&2; return 1 ;;
+  esac
+}
+
+remaining_min() {  # squeue %L: [days-]hours:minutes:seconds, or minutes:seconds
+  local l; l=$(squeue -h -j "$J" -o '%L'); local d=0 h=0 m=0
+  [[ $l == *-* ]] && { d=${l%%-*}; l=${l#*-}; }
+  IFS=: read -r a b c <<<"$l"; if [ -n "${c:-}" ]; then h=$a; m=$b; else m=$a; fi
+  echo $(( 10#$d * 1440 + 10#$h * 60 + 10#$m ))
+}
+
+log "rr_queue start: tiers=$TIERS actor_node=$ACT"
+for tier in $TIERS; do
+  while IFS='|' read -r id expect policy mins vargs; do
+    [ -n "$id" ] || continue
+    if [ -e "$RR_OUT/runs/$id" ]; then
+      if grep -q '"verdict": "TRUSTED"' "$RR_OUT/runs/$id/check.json" 2>/dev/null; then log "skip $id (trusted)"; continue; fi
+      if [ "$policy" = go ] && [ -s "$RR_OUT/runs/$id/check.json" ]; then log "skip $id (kept, not trusted)"; continue; fi
+      log "STOP: runs/$id exists but is not trusted; move it to not-green/ with a reason first"; exit 1
+    fi
+    left=$(remaining_min)
+    if [ "$left" -lt $(( mins + 10 )) ]; then
+      log "STOP: $id needs ~${mins} min, ${left} min left in the allocation"; exit 3
+    fi
+    # shellcheck disable=SC2086
+    if ! bash "$D/rr_run.sh" "$J" "$id" "$expect" "$ACT" $vargs </dev/null; then
+      if [ "$policy" = stop ]; then log "STOP: $id not trusted (runs/$id/check.json)"; exit 1; fi
+      log "$id not trusted; kept (policy go), queue continues"
+    fi
+  done < <(plan "$tier")
+done
+log "rr_queue done: tiers=$TIERS"
