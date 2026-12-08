@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Copy one finished row 55 cell into the results tree, redacted, and re-probe it.
+
+    python3 collect.py --run <WORK>/runs/k31-55-<cell>-<TAG> --w <W> --work <WORK> --res <results checkout>
+
+Writes <res>/k31-55/<cell>-<TAG>/ with the cell folder (#995 layout), gates.json, summary.txt and
+the preflight records. Redacts host names (and their DNS domain), interface addresses, every
+private IPv4, the user, the job id, <W> and <WORK> paths, GPU UUIDs and PCI bus ids, then
+re-creates the #995 probe on the redacted copy and verifies it. Exit 1 (and the copy is
+removed) when anything sensitive is left; nothing is committed by this script.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+PRIVATE_IP = re.compile(
+    r"(?<![\d.])(?:10\.\d+|172\.(?:1[6-9]|2\d|3[01])|192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d+\.\d+(?![\d.])"
+)
+ANY_IP = re.compile(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])")
+UUID = re.compile(r"GPU-[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}")
+PCI = re.compile(r"\b[0-9A-Fa-f]{8}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.\d\b|\b0000:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.\d\b")
+PLACEHOLDER_IP = re.compile(r"^10\.0\.0\.\d+$")
+KEEP_IPS = {"127.0.0.1", "0.0.0.0"}
+
+
+class Redactor:
+    def __init__(self, secrets: list[str]):
+        self.ips: dict[str, str] = {}
+        hosts, self.words = [], []
+        for s in secrets:
+            if ANY_IP.fullmatch(s):
+                self.ip(s)
+            elif s.isdigit():
+                self.words.append((s, "JOB"))
+            else:
+                hosts.append(s)
+        self.user = os.environ.get("SECRET_USER") or os.environ.get("USER") or ""
+        hosts = [h for h in hosts if h != self.user]
+        self.domains = sorted({h.split(".", 1)[1] for h in hosts if "." in h}, key=len, reverse=True)
+        short = sorted({h.split(".", 1)[0] for h in hosts if h}, key=len, reverse=True)
+        self.hosts = {h: f"node{i}" for i, h in enumerate(sorted(set(short)))}
+        self.host_re = re.compile("|".join(re.escape(h) for h in short)) if short else None
+
+    def ip(self, s: str) -> str:
+        if s in KEEP_IPS or PLACEHOLDER_IP.match(s):
+            return s
+        return self.ips.setdefault(s, f"10.0.0.{len(self.ips) + 1}")
+
+    def _rest(self, s: str) -> str:
+        for d in self.domains:
+            s = s.replace("." + d, "").replace(d, "<domain>")
+        if self.host_re:
+            s = self.host_re.sub(lambda m: self.hosts[m.group(0)], s)
+        for old, new in self.words:
+            s = re.sub(rf"(?<![\d.]){re.escape(old)}(?!\d)", new, s)
+        s = PRIVATE_IP.sub(lambda m: self.ip(m.group(0)), s)
+        # public interface addresses from the secrets files (private ones are caught above)
+        s = ANY_IP.sub(lambda m: self.ips.get(m.group(0), m.group(0)), s)
+        s = UUID.sub("GPU-<uuid>", s)
+        s = PCI.sub("<pci>", s)
+        if self.user:
+            s = re.sub(rf"(?<![A-Za-z0-9]){re.escape(self.user)}(?![A-Za-z0-9])", "user", s)
+        return s
+
+
+RES = ""
+
+
+def redact_paths(red: Redactor, s: str, w: str, work: str) -> str:
+    pairs = {(work.rstrip("/"), "<WORK>"), (os.path.realpath(work), "<WORK>"), (w.rstrip("/"), "<W>"), (os.path.realpath(w), "<W>")}
+    pairs |= {(RES, "<RES>"), (os.path.realpath(RES), "<RES>"), (os.path.dirname(sys.executable), "<python>")} if RES else set()
+    for p, tag in sorted(
+        pairs,
+        key=lambda x: len(x[0]),
+        reverse=True,
+    ):
+        s = s.replace(p, tag)
+    s = re.sub(r"/home/[^/\s\"']+", "/home/user", s)
+    return red._rest(s)
+
+
+def residue(red: Redactor, blob: str, secrets: list[str], w: str, work: str) -> list[str]:
+    bad = []
+    for s in secrets:
+        if len(s) >= 4 and re.search(rf"(?<![\d.A-Za-z]){re.escape(s)}(?![\dA-Za-z])", blob):
+            bad.append(f"secret {s[:3]}...")
+    for d in red.domains:
+        if d in blob:
+            bad.append("dns domain")
+    for p in (work, w, os.path.realpath(work), os.path.realpath(w), RES):
+        if p.rstrip("/") in blob:
+            bad.append("site path")
+    if red.user and re.search(rf"(?<![A-Za-z0-9]){re.escape(red.user)}(?![A-Za-z0-9])", blob):
+        bad.append("user name")
+    for m in PRIVATE_IP.finditer(blob):
+        if not PLACEHOLDER_IP.match(m.group(0)):
+            bad.append(f"private ip {m.group(0)[:4]}...")
+    if UUID.search(blob):
+        bad.append("gpu uuid")
+    if PCI.search(blob):
+        bad.append("pci id")
+    if re.search(r"/home/(?!user\b)", blob):
+        bad.append("home path")
+    return bad
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run", type=Path, required=True)
+    ap.add_argument("--w", required=True)
+    ap.add_argument("--work", required=True)
+    ap.add_argument("--res", type=Path, required=True)
+    a = ap.parse_args()
+    global RES
+    RES = str(a.res).rstrip("/")
+    run = a.run
+    secrets: list[str] = []
+    for f in sorted(run.glob(".secrets-r*")):
+        secrets += [x.strip() for x in f.read_text().splitlines() if x.strip()]
+    secrets = sorted(set(secrets), key=len, reverse=True)
+    red = Redactor(secrets)
+    out = a.res / "k31-55" / run.name.removeprefix("k31-55-")
+    if out.exists():
+        print(f"{out} exists")
+        return 2
+    sources = [(run / "cell", "cell")]
+    sources += [(run / n, n) for n in ("gates.json", "summary.txt", "commit.txt", "stage.log")]
+    sources += [(p, p.name) for p in sorted(run.glob("preflight-r*.json"))]
+    sources += [(p, p.name) for p in sorted(run.glob("stage-r*.log"))]
+    sources += [(p, f"post/{p.name}") for p in sorted((run / "post").glob("*.log"))]
+    sources += [(p, f"post/{p.name}") for p in sorted((run / "post").glob("*.rc"))]
+    for src, rel in sources:
+        if not src.exists():
+            continue
+        files = [src] if src.is_file() else sorted(p for p in src.rglob("*") if p.is_file())
+        for f in files:
+            sub = rel if src.is_file() else f"{rel}/{f.relative_to(src)}"
+            if Path(sub).name.startswith("bundle-probe"):
+                continue  # re-created below on the redacted bytes
+            dst = out / redact_paths(red, sub, a.w, a.work)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            raw = f.read_bytes()
+            try:
+                dst.write_text(redact_paths(red, raw.decode(), a.w, a.work))
+            except UnicodeDecodeError:
+                dst.write_bytes(raw)  # charts: no text inside
+    cell = out / "cell"
+    rev = (run / "commit.txt").read_text().strip()
+    arts = sorted(str(p.relative_to(cell)) for p in cell.rglob("*") if p.is_file() and not p.name.startswith("bundle-"))
+    tool = [sys.executable, os.path.join(a.w, "tools", "validation", "kimi_k31_evidence_bundle.py"), "--root", str(cell), "--manifest", str(cell / "bundle-probe.json")]
+    art_args = [x for p in arts for x in ("--artifact", p)]
+    probe = subprocess.run(tool + ["create-probe", "--revision", rev, *art_args], capture_output=True, text=True)
+    verify = subprocess.run(tool + ["verify"], capture_output=True, text=True)
+    (out / "post").mkdir(exist_ok=True)
+    (out / "post" / "bundle-probe-redacted.log").write_text(redact_paths(red, probe.stdout + probe.stderr + verify.stdout + verify.stderr, a.w, a.work))
+    left = []
+    for f in sorted(p for p in out.rglob("*") if p.is_file()):
+        blob = f.read_bytes().decode("latin-1")
+        left += [f"{f.relative_to(out)}: {b}" for b in residue(red, blob + "\n" + str(f.relative_to(out)), secrets, a.w, a.work)]
+    if left:
+        shutil.rmtree(out)
+        print("REFUSED: sensitive residue left (copy removed):", *sorted(set(left))[:50], sep="\n  ")
+        return 1
+    ok = probe.returncode == 0 and verify.returncode == 0
+    print(json.dumps({"out": str(out.relative_to(a.res)), "files": len(arts), "probe_verified": ok, "hosts": len(red.hosts), "ips": len(red.ips)}))
+    return 0 if ok else 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

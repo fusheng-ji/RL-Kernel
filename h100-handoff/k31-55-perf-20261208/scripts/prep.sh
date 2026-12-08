@@ -13,19 +13,31 @@ export HF_HUB_OFFLINE=0 HF_HUB_DISABLE_TELEMETRY=1
 [ "$(git -C $MILES_SRC rev-parse HEAD)" = e48b55133a96758c4c3de47a21c4aa14882faa47 ] || { echo "Miles checkout missing or wrong: run M0"; exit 3; }
 python3 - "$THIS" "$WORK" <<'PY'
 import hashlib, json, os, sys
-from huggingface_hub import hf_hub_download, snapshot_download
 this, work = sys.argv[1:3]
+
+
+def sha(p):
+    return hashlib.sha256(open(p, "rb").read()).hexdigest() if os.path.isfile(p) else None
+
+
+
 exp = json.load(open(os.path.join(this, "reference", "expected_identity.json")))
 tok = os.path.join(work, "hf-k31-tokenizer")
 for f, h in exp["tokenizer_sha256"].items():
-    p = hf_hub_download(exp["model_repo"], f, revision=exp["model_revision"], local_dir=tok)
-    got = hashlib.sha256(open(p, "rb").read()).hexdigest()
+    p = os.path.join(tok, f)
+    if sha(p) != h:  # files put there by hand are kept when they match
+        from huggingface_hub import hf_hub_download
+        p = hf_hub_download(exp["model_repo"], f, revision=exp["model_revision"], local_dir=tok)
+    got = sha(p)
     print(f, "ok" if got == h else f"MISMATCH {got}")
     if got != h:
         sys.exit(3)
-d = snapshot_download(exp["dataset_repo"], repo_type="dataset", local_dir=os.path.join(work, "data", "dapo-math-17k"))
+d = os.path.join(work, "data", "dapo-math-17k")
 jl = os.path.join(d, "dapo-math-17k.jsonl")
-got = hashlib.sha256(open(jl, "rb").read()).hexdigest()
+if not os.path.isfile(jl):
+    from huggingface_hub import snapshot_download
+    snapshot_download(exp["dataset_repo"], repo_type="dataset", local_dir=d)
+got = sha(jl)
 print("dapo-math-17k.jsonl", got, "equal to B200" if got == exp["dataset_sha256_b200"] else "DIFFERS from B200 (reported)")
 PY
 cd $W

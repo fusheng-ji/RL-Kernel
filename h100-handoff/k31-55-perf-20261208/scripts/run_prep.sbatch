@@ -15,7 +15,7 @@ IMAGE=$WORK/images/miles-kimi-k31.sqsh
 [ -f $IMAGE.sha256 ] || sha256sum $IMAGE | cut -d' ' -f1 > $IMAGE.sha256
 unset SLURM_CPUS_PER_TASK SLURM_TRES_PER_TASK SLURM_CPUS_PER_GPU SLURM_MEM_PER_CPU SLURM_MEM_PER_GPU SLURM_MEM_PER_NODE
 srun --container-image="$IMAGE" --container-remap-root --no-container-mount-home \
-     --container-writable --container-mounts="$WORK:$WORK,$W:$W" --container-workdir=/root \
+     --container-writable --container-mounts="$WORK:$WORK,$W:$W${EXTRA_MOUNTS:+,$EXTRA_MOUNTS}" --container-workdir=/root \
      bash -c "unset WANDB_API_KEY; export HOME=/root; git config --global --add safe.directory '*'; \
               W=$W WORK=$WORK LAYERS='${LAYERS:-4 13}' bash $THIS/scripts/prep.sh"
 rc=$?; echo "P0 rc=$rc"; exit $rc
