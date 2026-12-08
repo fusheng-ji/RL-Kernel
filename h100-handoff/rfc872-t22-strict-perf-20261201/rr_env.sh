@@ -6,13 +6,14 @@
 : "${RR_OUT:?set RR_OUT to the output root on the shared filesystem}"
 RR_TREE_AFTER=${RR_TREE_AFTER:-$RR_OUT/trees/rlk-after}    # checkout of handoff/h100-rfc872-t22-strict-perf-20261201
 RR_TREE_BEFORE=${RR_TREE_BEFORE:-$RR_OUT/trees/rlk-before} # checkout of handoff/h100-areal-rerun-20261129 (round 1)
+RR_TREE_FIX=${RR_TREE_FIX:-$RR_OUT/trees/rlk-fix}          # round 3: checkout of handoff/h100-rfc872-t22-review-fix-20261208
 # Node-local FA4 CuTe JIT cache for both RL-Kernel arms (same path on both nodes). Not on the shared filesystem.
 RR_FA4_CACHE=${RR_FA4_CACHE:-/tmp/rlk-rr-$(id -u)/fa4-cute-cache}
 RR_BUNDLE_SCRIPTS=${RR_BUNDLE_SCRIPTS:?set RR_BUNDLE_SCRIPTS to the bundle directory holding start_ray.sh and cluster_env.sh}
 RR_RAY_PORT=${RAY_PORT:-26379}
 RR_HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # The srun steps (rr_start_ray.sh, rr_verify.sh, rr_build.sh --inner) read these from the environment.
-export AREAL_BUNDLE RR_OUT RR_TREE_AFTER RR_TREE_BEFORE RR_FA4_CACHE RR_BUNDLE_SCRIPTS RR_RAY_PORT RR_HERE
+export AREAL_BUNDLE RR_OUT RR_TREE_AFTER RR_TREE_BEFORE RR_TREE_FIX RR_FA4_CACHE RR_BUNDLE_SCRIPTS RR_RAY_PORT RR_HERE
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$RR_OUT/rr.log" >&2; }
 

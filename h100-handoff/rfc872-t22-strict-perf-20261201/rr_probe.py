@@ -2,7 +2,9 @@
 
 Prints one JSON object: the cluster's GPU count and, for every alive node, which RL-Kernel tree a
 Ray worker process on that node imports (RLK_TREE_ID next to the package), whether that tree has the
-round 1 fast path, and whether rl_engine._C loads. Run with RAY_ADDRESS set, from the driver step.
+round 1 fast path, and whether rl_engine._C loads (round 3: whether the tree has the #907 review fix
+and whether this node's vLLM parameter classes pass its registration check). Run with RAY_ADDRESS
+set, from the driver step.
 
 usage: python rr_probe.py EXPECTED_TREE_ID
 """
@@ -36,6 +38,8 @@ def _tree_report() -> dict:
         collectives = root / "rl_engine/distributed/algorithms/collectives.py"
         out["task22_python"] = "TWO_SHOT_MIN_BYTES_ENV" in collectives.read_text()
         out["two_shot_env"] = os.environ.get("RL_KERNEL_DET_ALL_REDUCE_TWO_SHOT_MIN_BYTES")
+        eager = root / "rl_engine/utils/eager_dispatch.py"
+        out["review_fix"] = "def register_dispatch_transparent_type" in eager.read_text()
         out["pythonpath_first"] = (os.environ.get("PYTHONPATH", "").split(":") or [""])[0] == str(
             root
         )
@@ -47,6 +51,17 @@ def _tree_report() -> dict:
         out["task22_c_ext"] = hasattr(c_ext, "deterministic_collective_two_shot_min_bytes")
     except Exception as exc:
         out["c_ext"] = repr(exc)
+    if out.get("review_fix"):
+        # Round 3: the check the vLLM integration runs before letting vLLM's weights take the
+        # eager fast path, against this node's vLLM.
+        try:
+            from vllm.model_executor.parameter import BasevLLMParameter
+
+            from rl_engine.utils.eager_dispatch import register_dispatch_transparent_type
+
+            out["vllm_params_transparent"] = register_dispatch_transparent_type(BasevLLMParameter)
+        except Exception as exc:
+            out["vllm_params_transparent"] = repr(exc)
     return out
 
 

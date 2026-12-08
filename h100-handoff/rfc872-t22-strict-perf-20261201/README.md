@@ -166,3 +166,49 @@ account only.
    the output of `python3 rr_table.py "$RR_OUT/runs"` for all runs in `$RR_OUT`, unchanged,
    deviations), `build/`, `rr.log`, and `runs/YB2-*/`, `runs/YA2-*/` with the file set of step 3.
    Redact as in step 3. Leave round 1's folder unchanged.
+
+## Round 3: the #907 review fix (2026-12-08)
+
+The #907 review (eager fast path vs the custom-op contract) changed the fast path: it now runs only
+under `torch.inference_mode()`, bumps the version counter of mutated tensors like the dispatcher,
+sends forward AD, `TorchFunctionMode` and unchecked tensor subclasses to the registered op, and admits
+vLLM's parameter classes only after a check (the body then runs under `DisableTorchFunctionSubclass`).
+CPU and B200 tests are green. Round 3 checks what B200 cannot: the SM90 GEMM and FFN kernels behind the
+fast path, the bundle's vLLM passing the parameter check, and the real AReaL rollout, which must keep
+the round-1/2 results (zero mismatches, strict vs fused native within the earlier numbers).
+
+| tree | branch | content |
+|---|---|---|
+| fix | `handoff/h100-rfc872-t22-review-fix-20261208` (this branch) | after + the review fix (`684e4cdbd`, merged as `60ff15493`) + round-3 scripts |
+| after | `handoff/h100-rfc872-t22-strict-perf-20261201` @ `1cafdb26d` | rounds 1 and 2, unchanged (task 22 at `16b646808`) |
+| results | `handoff/h100-rfc872-t22-review-fix-results-20261208` | expected back, created from the tip of this branch, fast-forward only |
+
+The round-1 "before" tree is not used. About **2.5 h of one 2 x 4 H100 allocation** (builds 5 min with
+`ninja`, 30 min without; tier 0F 20 min; F 56 min; H 54 min), this account only. With 1.5 h, run 0F and F.
+
+| tier | runs | what for | est. min |
+|---|---|---|---:|
+| 0F | `rr_gpu_checks_r3.sh` on node-a, fix tree | two-shot test (now with the fast-path contract on the real collective), fast-path + vLLM-parameter tests against the bundle's vLLM, SM90 linear-wrapper tests, `rr_fastpath_sm90.py` (every strict op's fast path vs `torch.ops.rl_kernel`, bitwise, plain and vLLM weights, Qwen3-8B TP4 shapes, tokens 1/65/1024; staging op version bump). Recorded: host harness and vLLM-weight per-call cost, fix vs after. **Gate: exit 0** | 20 |
+| F | SF fix, SA3 after, SN3 native fused (fix tree): sync, 10 steps | sync strict fix vs after vs native in one allocation | 56 |
+| H | YF fix, YA3 after, YN3 native fused (fix tree): async, 10 steps, `--max-offpolicyness 1` | the async rows | 54 |
+
+1. Step 0 as in round 1, with a **new** `RR_OUT`, and the two trees:
+   ```bash
+   git clone -b handoff/h100-rfc872-t22-review-fix-20261208 https://github.com/fusheng-ji/RL-Kernel.git "$RR_OUT/trees/rlk-fix"
+   git clone -b handoff/h100-rfc872-t22-strict-perf-20261201 https://github.com/fusheng-ji/RL-Kernel.git "$RR_OUT/trees/rlk-after"
+   git -C "$RR_OUT/trees/rlk-after" checkout --detach 1cafdb26d
+   ```
+   Run the scripts from `$RR_OUT/trees/rlk-fix/h100-handoff/rfc872-t22-strict-perf-20261201/` (the fix
+   tree's copy: `rr_run.sh` knows the `fix` tree, `rr_probe.py` / `rr_check.py` gate the review fix).
+2. `bash rr_build_r3.sh <JOB>`: `$RR_OUT/build/build-check-r3.txt` must end with `BUILD OK`
+   (fix: `task22_python True task22_c_ext True review_fix True`; after: `... review_fix False`).
+3. `bash rr_gpu_checks_r3.sh <JOB>`: must exit 0. If it fails, stop and report; do not start the queue.
+4. `bash rr_queue.sh <JOB> F H`. Same rules and the same `TRUSTED` gate as round 1, plus, from the
+   probe on both nodes: the review fix is present exactly in fix-tree runs, and in those the node's
+   vLLM parameter classes pass the registration check (`vllm_params_transparent: true`).
+5. Return on `handoff/h100-rfc872-t22-review-fix-results-20261208` (created from the tip of this
+   branch) in `h100-handoff/rfc872-t22-strict-perf-20261201-results-r3/`: `SUMMARY.md` (allocation,
+   `build-check-r3.txt`, the last lines of `gpu-checks-r3/gpu-checks.log`, the output of
+   `python3 rr_table.py "$RR_OUT/runs"` unchanged, deviations), `gpu-checks-r3/` (all files), `build/`,
+   `rr.log`, `runs/SF-*`, `SA3-*`, `SN3-*`, `YF-*`, `YA3-*`, `YN3-*` with the file set of step 3 of
+   round 1. Redact as in round 1. Commit with `git commit -s`, no AI attribution; push fast-forward only.

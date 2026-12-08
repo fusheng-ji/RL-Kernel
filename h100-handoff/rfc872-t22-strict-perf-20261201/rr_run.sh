@@ -7,11 +7,11 @@
 #     job's full CPUs per task (-c CPUs/Task), started from this (login) shell;
 #   - the driver runs from the run directory, CUDA_HOME is not exported;
 #   - snapshots of both nodes every 60 s from the driver start until stats.jsonl has 2 rows.
-# usage (login shell, no SLURM_* variables): bash rr_run.sh JOB RUN_ID after|before head|worker <verify args>
+# usage (login shell, no SLURM_* variables): bash rr_run.sh JOB RUN_ID after|before|fix head|worker <verify args>
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd); source "$D/rr_env.sh"
-J=${1:?job}; ID=${2:?run id}; TREE_NAME=${3:?after|before}; ACTOR_NODE=${4:?head|worker}; shift 4
-case $TREE_NAME in after) TREE=$RR_TREE_AFTER ;; before) TREE=$RR_TREE_BEFORE ;; *) echo "bad tree" >&2; exit 2 ;; esac
+J=${1:?job}; ID=${2:?run id}; TREE_NAME=${3:?after|before|fix}; ACTOR_NODE=${4:?head|worker}; shift 4
+case $TREE_NAME in after) TREE=$RR_TREE_AFTER ;; before) TREE=$RR_TREE_BEFORE ;; fix) TREE=$RR_TREE_FIX ;; *) echo "bad tree" >&2; exit 2 ;; esac
 case $ACTOR_NODE in head|worker) ;; *) echo "bad ACTOR_NODE" >&2; exit 2 ;; esac
 TREE_ID=$(cat "$TREE/RLK_TREE_ID" 2>/dev/null) || { echo "run rr_build.sh first" >&2; exit 2; }
 R=$RR_OUT/runs/$ID; RDIR=$R/run

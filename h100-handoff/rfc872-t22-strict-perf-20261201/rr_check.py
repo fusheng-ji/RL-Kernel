@@ -12,7 +12,8 @@ Prints one JSON object and exits 0 only if the run can be used ("TRUSTED"):
   - fused-RoPE native runs logged the patch, the TE THD check and path=fused_thd; other native runs
     logged none of them;
   - RL-Kernel sync runs have 0 mismatching tokens; RL-Kernel async runs 0 same-version mismatches;
-  - the task-22 code is present on both nodes exactly in "after" runs (Python and _C), and no node
+  - the task-22 code is present on both nodes exactly in "after" and "fix" runs (Python and _C), the
+    #907 review fix exactly in "fix" runs (with vLLM's parameter classes admitted), and no node
     overrides the all-reduce schedule (RL_KERNEL_DET_ALL_REDUCE_TWO_SHOT_MIN_BYTES unset).
 Everything else (timings, cpusets, capture time, cache state, profile ranges) is reported only.
 
@@ -166,7 +167,7 @@ def main() -> int:
                 k: n.get(k)
                 for k in (
                     "host", "tree_id", "round1_fast_path", "c_ext", "task22_python",
-                    "task22_c_ext", "two_shot_env",
+                    "task22_c_ext", "two_shot_env", "review_fix", "vllm_params_transparent",
                 )
             }
             for n in probe.get("nodes", [])
@@ -174,7 +175,8 @@ def main() -> int:
     }  # fmt: skip
     if not probe.get("ok"):
         problems.append("probe not ok")
-    expect_task22 = args.tree_id.startswith("after ")
+    expect_task22 = args.tree_id.startswith(("after ", "fix "))
+    expect_fix = args.tree_id.startswith("fix ")
     for n in probe.get("nodes", []):
         if (
             n.get("task22_python") is not expect_task22
@@ -183,6 +185,16 @@ def main() -> int:
             problems.append(
                 f"task-22 code on a node does not match the tree: python={n.get('task22_python')} "
                 f"_C={n.get('task22_c_ext')}, expected {expect_task22}"
+            )
+        if bool(n.get("review_fix")) is not expect_fix:
+            problems.append(
+                f"#907 review fix on a node does not match the tree: {n.get('review_fix')}, "
+                f"expected {expect_fix}"
+            )
+        if expect_fix and n.get("vllm_params_transparent") is not True:
+            problems.append(
+                "vLLM parameter classes not admitted to the eager fast path: "
+                f"{n.get('vllm_params_transparent')!r}"
             )
         if n.get("two_shot_env") is not None:
             problems.append(

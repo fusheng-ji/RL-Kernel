@@ -2,7 +2,7 @@
 # The task-22 A/B, in priority order. One run at a time; each run gets a fresh Ray cluster.
 # Stops at the first run that is not TRUSTED, or when the next run does not fit into the allocation's
 # remaining time. Re-running the script skips runs that are already TRUSTED.
-# usage (login shell): bash rr_queue.sh JOB [TIER ...]      tiers: B D C E R (default: B D C)
+# usage (login shell): bash rr_queue.sh JOB [TIER ...]      tiers: B D C E R F H (default: B D C)
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd); source "$D/rr_env.sh"
 J=${1:?job}; shift
@@ -38,6 +38,18 @@ PLAN
     R) cat <<PLAN
 YB2-async-strict-before-repeat|before|$ACT|20|--mode async --arms rlkernel --max-offpolicyness 1 --steps 10
 YA2-async-strict-after-repeat|after|$ACT|20|--mode async --arms rlkernel --max-offpolicyness 1 --steps 10
+PLAN
+    ;;
+    F) cat <<PLAN
+SF-sync-strict-fix|fix|$ACT|20|--mode sync --arms rlkernel --steps 10
+SA3-sync-strict-after-r3|after|$ACT|20|--mode sync --arms rlkernel --steps 10
+SN3-sync-native-fused-r3|fix|$ACT|16|--mode sync --arms native --native-observe --native-rope-fusion --steps 10
+PLAN
+    ;;
+    H) cat <<PLAN
+YF-async-strict-fix|fix|$ACT|20|--mode async --arms rlkernel --max-offpolicyness 1 --steps 10
+YA3-async-strict-after-r3|after|$ACT|20|--mode async --arms rlkernel --max-offpolicyness 1 --steps 10
+YN3-async-native-fused-r3|fix|$ACT|14|--mode async --arms native --native-rope-fusion --max-offpolicyness 1 --steps 10
 PLAN
     ;;
     *) echo "unknown tier $1" >&2; return 1 ;;
