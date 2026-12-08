@@ -39,7 +39,9 @@ def rc(path: str) -> int | None:
 
 
 g: dict = {}
-arms = {a: {"rc": rc(os.path.join(run, a, "rc")), "steps": len(rows(a))} for a in ("native", "strict")}
+arms = {
+    a: {"rc": rc(os.path.join(run, a, "rc")), "steps": len(rows(a))} for a in ("native", "strict")
+}
 g["G1_arms_complete"] = all(v["rc"] == 0 and v["steps"] == steps for v in arms.values())
 env = load(os.path.join(run, "env.json")) or {}
 want_cc = [int(x) for x in os.environ.get("EXPECT_CC", "9.0").split(".")]
@@ -64,14 +66,21 @@ g["G5_995_probe"] = rc(os.path.join(post, "bundle-probe.rc")) == 0
 passed = all(v for v in g.values() if v is not None)
 
 # reported, not gated
-report: dict = {"arms": arms, "checker_mode": comp.get("checker_mode"), "reason": comp.get("reason")}
+report: dict = {
+    "arms": arms,
+    "checker_mode": comp.get("checker_mode"),
+    "reason": comp.get("reason"),
+}
 med = {}
 for a in ("native", "strict"):
     r = rows(a)[1:]  # step 0 excluded (warmup), as on B200
     if r:
         med[a] = {k: st.median(x[k] for x in r) for k in ("step_s", "rollout_s", "train_s")}
         med[a]["peak_hbm_gib"] = max(max(x["peak_hbm_bytes_by_rank"]) for x in r) / 2**30
-pat = re.compile(r"TP0\] Decode batch, #running-req: (\d+),.*cuda graph: (\w+), gen throughput \(token/s\): ([\d.]+)")
+pat = re.compile(
+    r"TP0\] Decode batch, #running-req: (\d+),.*cuda graph: (\w+), "
+    r"gen throughput \(token/s\): ([\d.]+)"
+)
 for a in ("native", "strict"):
     try:
         found = [pat.search(x) for x in open(os.path.join(run, a, "runtime.log"), errors="replace")]
@@ -89,7 +98,9 @@ if "native" in med and "strict" in med and "step_s" in med["native"] and "step_s
 out = {"gates": g, "pass": passed, "report": report}
 json.dump(out, open(os.path.join(run, "gates.json"), "w"), indent=1, sort_keys=True)
 lines = [f"{k}: {v}" for k, v in g.items()]
-lines.append("report: " + json.dumps(report.get("strict_over_native")) + f" hbm {report.get('hbm_diff_gib')}")
+lines.append(
+    "report: " + json.dumps(report.get("strict_over_native")) + f" hbm {report.get('hbm_diff_gib')}"
+)
 lines.append("K31_55_CELL_PASS" if passed else "K31_55_CELL_FAIL")
 open(os.path.join(run, "summary.txt"), "w").write("\n".join(lines) + "\n")
 print("\n".join(lines))

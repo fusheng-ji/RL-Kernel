@@ -43,7 +43,9 @@ def main() -> int:
     ap.add_argument("--gpus", type=int, default=4)
     ap.add_argument("--idle-max-mib", type=int, default=1024)
     ap.add_argument("--node-only", action="store_true")
-    ap.add_argument("--capability", default="9.0", help="9.0 on H100; 10.0 only for the B200 dry run")
+    ap.add_argument(
+        "--capability", default="9.0", help="9.0 on H100; 10.0 only for the B200 dry run"
+    )
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     got: dict = {}
@@ -53,7 +55,7 @@ def main() -> int:
 
     got["torch"], got["cuda"] = torch.__version__, torch.version.cuda
     got["triton"] = importlib.import_module("triton").__version__
-    sglang_dir = os.path.dirname(importlib.import_module("sglang").__file__)
+    sglang_dir = os.path.dirname(str(importlib.import_module("sglang").__file__))
     got["sglang_commit"] = git(sglang_dir, "rev-parse", "HEAD")
     got["image_miles_commit"] = git("/root/miles", "rev-parse", "HEAD")
     got["megatron_commit"] = git("/root/Megatron-LM", "rev-parse", "HEAD")
@@ -69,7 +71,8 @@ def main() -> int:
         bad.append(f"need {a.gpus} visible GPUs of capability {want}, got {n} with {sorted(caps)}")
     used = subprocess.run(
         ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     ).stdout.split()
     got["gpu_used_mib"] = [int(x) for x in used]
     busy = [int(x) for x in used if int(x) > a.idle_max_mib]
@@ -92,9 +95,13 @@ def main() -> int:
         else:
             m = json.load(open(man))
             exp = EXPECTED["fixture_b200"][str(a.layers)]
-            got["fixture"] = {k: m.get(k) for k in ("keyset_sha256", "weights_sha256", "total_bytes")}
+            got["fixture"] = {
+                k: m.get(k) for k in ("keyset_sha256", "weights_sha256", "total_bytes")
+            }
             if m.get("keyset_sha256") != exp["keyset_sha256"]:
-                bad.append("fixture keyset differs from the B200 fixture (wrong template or layers)")
+                bad.append(
+                    "fixture keyset differs from the B200 fixture (wrong template or layers)"
+                )
             # weights: reported, not gated (generated on the local GPU)
             got["fixture_weights_equal_b200"] = m.get("weights_sha256") == exp["weights_sha256"]
             for f, h in EXPECTED["tokenizer_sha256"].items():

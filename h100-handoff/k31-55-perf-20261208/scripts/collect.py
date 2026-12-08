@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Copy one finished row 55 cell into the results tree, redacted, and re-probe it.
 
-    python3 collect.py --run <WORK>/runs/k31-55-<cell>-<TAG> --w <W> --work <WORK> --res <results checkout>
+    python3 collect.py --run <WORK>/runs/k31-55-<cell>-<TAG> --w <W> --work <WORK> --res <RES>
 
 Writes <res>/k31-55/<cell>-<TAG>/ with the cell folder (#995 layout), gates.json, summary.txt and
 the preflight records. Redacts host names (and their DNS domain), interface addresses, every
@@ -22,11 +22,15 @@ import sys
 from pathlib import Path
 
 PRIVATE_IP = re.compile(
-    r"(?<![\d.])(?:10\.\d+|172\.(?:1[6-9]|2\d|3[01])|192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d+\.\d+(?![\d.])"
+    r"(?<![\d.])(?:10\.\d+|172\.(?:1[6-9]|2\d|3[01])|192\.168"
+    r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d+\.\d+(?![\d.])"
 )
 ANY_IP = re.compile(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])")
 UUID = re.compile(r"GPU-[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}")
-PCI = re.compile(r"\b[0-9A-Fa-f]{8}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.\d\b|\b0000:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.\d\b")
+PCI = re.compile(
+    r"\b[0-9A-Fa-f]{8}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.\d\b"
+    r"|\b0000:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.\d\b"
+)
 PLACEHOLDER_IP = re.compile(r"^10\.0\.0\.\d+$")
 KEEP_IPS = {"127.0.0.1", "0.0.0.0"}
 
@@ -44,7 +48,9 @@ class Redactor:
                 hosts.append(s)
         self.user = os.environ.get("SECRET_USER") or os.environ.get("USER") or ""
         hosts = [h for h in hosts if h != self.user]
-        self.domains = sorted({h.split(".", 1)[1] for h in hosts if "." in h}, key=len, reverse=True)
+        self.domains = sorted(
+            {h.split(".", 1)[1] for h in hosts if "." in h}, key=len, reverse=True
+        )
         short = sorted({h.split(".", 1)[0] for h in hosts if h}, key=len, reverse=True)
         self.hosts = {h: f"node{i}" for i, h in enumerate(sorted(set(short)))}
         self.host_re = re.compile("|".join(re.escape(h) for h in short)) if short else None
@@ -75,8 +81,21 @@ RES = ""
 
 
 def redact_paths(red: Redactor, s: str, w: str, work: str) -> str:
-    pairs = {(work.rstrip("/"), "<WORK>"), (os.path.realpath(work), "<WORK>"), (w.rstrip("/"), "<W>"), (os.path.realpath(w), "<W>")}
-    pairs |= {(RES, "<RES>"), (os.path.realpath(RES), "<RES>"), (os.path.dirname(sys.executable), "<python>")} if RES else set()
+    pairs = {
+        (work.rstrip("/"), "<WORK>"),
+        (os.path.realpath(work), "<WORK>"),
+        (w.rstrip("/"), "<W>"),
+        (os.path.realpath(w), "<W>"),
+    }
+    pairs |= (
+        {
+            (RES, "<RES>"),
+            (os.path.realpath(RES), "<RES>"),
+            (os.path.dirname(sys.executable), "<python>"),
+        }
+        if RES
+        else set()
+    )
     for p, tag in sorted(
         pairs,
         key=lambda x: len(x[0]),
@@ -154,23 +173,53 @@ def main() -> int:
                 dst.write_bytes(raw)  # charts: no text inside
     cell = out / "cell"
     rev = (run / "commit.txt").read_text().strip()
-    arts = sorted(str(p.relative_to(cell)) for p in cell.rglob("*") if p.is_file() and not p.name.startswith("bundle-"))
-    tool = [sys.executable, os.path.join(a.w, "tools", "validation", "kimi_k31_evidence_bundle.py"), "--root", str(cell), "--manifest", str(cell / "bundle-probe.json")]
+    arts = sorted(
+        str(p.relative_to(cell))
+        for p in cell.rglob("*")
+        if p.is_file() and not p.name.startswith("bundle-")
+    )
+    tool = [
+        sys.executable,
+        os.path.join(a.w, "tools", "validation", "kimi_k31_evidence_bundle.py"),
+        "--root",
+        str(cell),
+        "--manifest",
+        str(cell / "bundle-probe.json"),
+    ]
     art_args = [x for p in arts for x in ("--artifact", p)]
-    probe = subprocess.run(tool + ["create-probe", "--revision", rev, *art_args], capture_output=True, text=True)
+    probe = subprocess.run(
+        tool + ["create-probe", "--revision", rev, *art_args], capture_output=True, text=True
+    )
     verify = subprocess.run(tool + ["verify"], capture_output=True, text=True)
     (out / "post").mkdir(exist_ok=True)
-    (out / "post" / "bundle-probe-redacted.log").write_text(redact_paths(red, probe.stdout + probe.stderr + verify.stdout + verify.stderr, a.w, a.work))
+    (out / "post" / "bundle-probe-redacted.log").write_text(
+        redact_paths(red, probe.stdout + probe.stderr + verify.stdout + verify.stderr, a.w, a.work)
+    )
     left = []
     for f in sorted(p for p in out.rglob("*") if p.is_file()):
         blob = f.read_bytes().decode("latin-1")
-        left += [f"{f.relative_to(out)}: {b}" for b in residue(red, blob + "\n" + str(f.relative_to(out)), secrets, a.w, a.work)]
+        left += [
+            f"{f.relative_to(out)}: {b}"
+            for b in residue(red, blob + "\n" + str(f.relative_to(out)), secrets, a.w, a.work)
+        ]
     if left:
         shutil.rmtree(out)
-        print("REFUSED: sensitive residue left (copy removed):", *sorted(set(left))[:50], sep="\n  ")
+        print(
+            "REFUSED: sensitive residue left (copy removed):", *sorted(set(left))[:50], sep="\n  "
+        )
         return 1
     ok = probe.returncode == 0 and verify.returncode == 0
-    print(json.dumps({"out": str(out.relative_to(a.res)), "files": len(arts), "probe_verified": ok, "hosts": len(red.hosts), "ips": len(red.ips)}))
+    print(
+        json.dumps(
+            {
+                "out": str(out.relative_to(a.res)),
+                "files": len(arts),
+                "probe_verified": ok,
+                "hosts": len(red.hosts),
+                "ips": len(red.ips),
+            }
+        )
+    )
     return 0 if ok else 3
 
 

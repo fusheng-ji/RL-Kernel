@@ -63,8 +63,9 @@ the default).
 
 ## Tree
 
-`<W>` is this branch's tip. Its parent is the code under test: the row 55 branch with item 40's fixed #1008 head
-merged (item 39 is inside item 40's head). This folder adds only the runbook and scripts. Two more files come
+`<W>` is this branch's tip. The code under test is `f0faf43f1`: the row 55 branch (`8f311a004`) with draft PR
+#1008's head `4577efc9b` merged. #1008 carries strict top-128, the KDA conv pad-slot fix and the logp host-sync
+fix; item 39 (#1003) is inside it. The commits after `f0faf43f1` add only this folder and two files that come
 unchanged from row 54's branch, so that P0 can build the same fixtures:
 * `rl_engine/validation/kimi_k31/hf_fixture.py`;
 * `rl_engine/validation/kimi_k31/data/k31_tensor_template.json`.
