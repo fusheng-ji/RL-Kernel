@@ -208,3 +208,16 @@ Run 2026-12-08 13:39-13:42 CET on node-b card 2 of a Miles-image step holding th
 | moe-M3-r2 | rc=0 | CODE_OK (no gate) |
 
 M3 reuse (`moe-M3-r2/reuse.txt`): the one-group `torch._grouped_mm` dense fwd / dX are batch invariant (228 cases each, 0 failures) and dW deterministic; skewed experts (one expert with 2047 ... 65536 rows) bitwise for gate/up fwd, down dX, dW2, dW13. Dense weight gradient by the library differs from the Triton fold above 1024 rows (as the README says, that gradient stays on Triton). Speed reuse vs Triton fwd+bwd: MoE EP1 T=1024 3.85 vs 4.07 ms, T=4096 5.02 vs 5.69, T=16384 15.56 vs 13.79; EP8 rank T=4096 3.15 vs 2.94, T=16384 11.17 vs 10.82; peak memory equal. Tables: `moe-M3-r2/bench_table.md`, `dense_*_table.md`.
+
+## Revision r3 (handoff `ab1ea5990`, PR #1026: dense BF16 forward and dX back on Triton on SM90), TAG r3
+
+Run 2026-12-08 21:46-21:52 CET on node-a card 0 of a Miles-image step holding the node's 4 GPUs (no `--overlap`), REPO = fresh clean clone at `ab1ea5990`, SGLang input `inkling_moe.py` sha256 `e958f503...` (r1's). M3 alone on its card (`gpu_idle.txt`: visible=1 used_mib=0 compute_procs=0).
+
+| Stage | rc | Gate lines |
+|---|---|---|
+| moe-M0-r3 | rc=0 | VERSIONS_AS_IMAGE; CODE_OK; compile probe `"gate": true`, `"arch": "sm_90"` |
+| moe-M1-r3 | rc=0 | CODE_OK; 123 passed, 17 skipped (r2: 121 passed, the same 17 skips; 0 failed); `dispatch.txt`: DISPATCH_OK arch=sm_90 dense=triton moe=grouped_mm bits=identical |
+| moe-M2-r3 | rc=0 | CODE_OK; RUNS_IDENTICAL; SAME_AS_H100_R1 |
+| moe-M3-r3 | rc=0 | CODE_OK (no gate) |
+
+M3 dense paths (`moe-M3-r3/dense_paths_table.md`, GPU time of forward + dX + dW from a CUDA graph): shipped equals triton on SM90 (within 0.02 ms everywhere); forced `torch._grouped_mm` is 1.02-1.41x the Triton GPU time, most at 16k rows for wq (1.507 vs 1.068 ms) and wo (1.502 vs 1.093 ms). Eager autograd forward + backward is launch-bound below 16k rows (grouped_mm 0.80-0.90x of triton there) and 1.30x at 16k rows for wq / wo. Outputs and both gradients are bitwise equal across shipped / grouped_mm / triton for the 8 BF16 dense layers at 1 / 513 / 5000 rows.
