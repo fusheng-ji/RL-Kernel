@@ -1,0 +1,110 @@
+/opt/sglang/lib/python3.12/site-packages/pytest_asyncio/plugin.py:300: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the "fixture" caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.....................................................F.................. [ 76%]
+......................                                                   [100%]
+=================================== FAILURES ===================================
+______________ test_conv_decode_pad_rows_never_touch_a_live_slot _______________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ffb9aaa5cd0>
+
+    def test_conv_decode_pad_rows_never_touch_a_live_slot(monkeypatch):
+        """SGLang hands out slots 1..size and reserves row 0 for pads; a CUDA-graph pad row
+        carries slot -1, which under Python indexing is row ``size``, a live slot."""
+        from rl_engine.ops.linear_attn import k31_short_conv
+    
+        monkeypatch.setattr(k31_short_conv, "kda_short_conv_decode_", _fake_conv_decode)
+        size, C, W = 4, 3, 2
+        storage = torch.randn(size + 1, W, C)  # SGLang's [slots, K - 1, C] pool
+        weight = torch.randn(C, W + 1)
+        x = torch.randn(3, C)
+        live = torch.tensor([2, size])  # the last slot is live
+        ref_pool = storage.clone()
+        y_ref, _, _ = ks.conv_decode(x[:2], weight, ref_pool.transpose(1, 2), live)
+        padded_pool = storage.clone()
+        y, _, _ = ks.conv_decode(x, weight, padded_pool.transpose(1, 2), torch.tensor([2, size, -1]))
+>       assert torch.equal(padded_pool, ref_pool)  # live slots updated once, row 0 untouched
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert False
+E        +  where False = <built-in method equal of type object at 0x7ffef36a5640>(tensor([[[-0.2620, -0.7167, -1.2552],\n         [ 0.1835,  0.7958,  0.1336]],\n\n        [[-0.0913, -1.6846,  0.4146],\n  ...,\n         [-0.5239, -0.2751,  2.8590]],\n\n        [[-1.3839, -0.2899,  1.5618],\n         [-0.3784, -0.7016, -1.3312]]]), tensor([[[-0.2620, -0.7167, -1.2552],\n         [ 0.1835,  0.7958,  0.1336]],\n\n        [[-0.0913, -1.6846,  0.4146],\n  ...,\n         [-0.5239, -0.2751,  2.8590]],\n\n        [[-1.3839, -0.2899,  1.5618],\n         [-0.0595, -0.9365, -0.2863]]]))
+E        +    where <built-in method equal of type object at 0x7ffef36a5640> = torch.equal
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py:1125: AssertionError
+=============================== warnings summary ===============================
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  <frozen importlib._bootstrap>:488: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  <frozen importlib._bootstrap>:488: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/fused_moe/cute_dsl/blackwell/blockscaled_contiguous_gather_grouped_gemm_act_fusion.py:3459: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    c_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/fused_moe/cute_dsl/blackwell/moe_w4a16_kernel.py:2386: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    c_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/fused_moe/cute_dsl/hopper/utils.py:29: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    a_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/fused_moe/cute_dsl/hopper/utils.py:31: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    b_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/fused_moe/cute_dsl/hopper/utils.py:34: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    c_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/fused_moe/cute_dsl/hopper/contiguous_grouped_gemm_finalize_fusion.py:968: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    a_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/fused_moe/cute_dsl/hopper/contiguous_grouped_gemm_finalize_fusion.py:970: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    b_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/gemm/kernels/grouped_gemm_masked_blackwell.py:427: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    epi_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/gemm/kernels/grouped_gemm_masked_blackwell.py:2391: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    c_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/gemm/kernels/cute_dsl/low_latency_blockscaled_gemm.py:102: DeprecationWarning: cutlass.utils.smem_allocator.get_smem_capacity_in_bytes is deprecated; use cutlass.memory.get_smem_capacity_in_bytes instead. It will be removed in a future release.
+    _SMEM_CAPACITY_BYTES = cutlass.utils.get_smem_capacity_in_bytes("sm_100")
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/gemm/kernels/grouped_gemm_masked_rubin.py:218: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    c_layout: utils.LayoutEnum,
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/gdn_kernels/blackwell/gated_delta_net_chunked.py:95: DeprecationWarning: cutlass.utils.TensorMapUpdateMode is deprecated; use cutlass.tensor_utils.TensorMapUpdateMode instead. It will be removed in a future release.
+    from cutlass.utils import TensorMapManager, TensorMapUpdateMode
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/gdn_kernels/delta_rule_dsl/collective_store_tma.py:6: DeprecationWarning: cutlass.utils.tensormap_manager.TensorMapUpdateMode is deprecated; use cutlass.tensor_utils.TensorMapUpdateMode instead. It will be removed in a future release.
+    from cutlass.utils.tensormap_manager import TensorMapManager, TensorMapUpdateMode
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/gdn_kernels/blackwell/gated_delta_net_cp_prefill.py:55: DeprecationWarning: cutlass.utils.TensorMapUpdateMode is deprecated; use cutlass.tensor_utils.TensorMapUpdateMode instead. It will be removed in a future release.
+    from cutlass.utils import TensorMapManager, TensorMapUpdateMode
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  /opt/sglang/lib/python3.12/site-packages/flashinfer/cute_dsl/availability.py:136: DeprecationWarning: Arch from arch.py is deprecated. Use Arch from enums.py instead.
+    from cutlass.base_dsl.arch import Arch
+
+tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_model_requires_extension_symbols_per_seam
+  <frozen abc>:106: DeprecationWarning: MultiPlatformOp is deprecated; subclass sglang.kernels.fused_op.BaseFusedOp instead (RFC #29630).
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/integrations/engines/rollout/sglang/test_kimi_k31_sglang_contract_seams.py::test_conv_decode_pad_rows_never_touch_a_live_slot
+1 failed, 93 passed, 20 warnings in 26.08s
+sys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
