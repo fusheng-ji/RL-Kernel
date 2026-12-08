@@ -44,6 +44,16 @@ Files: `H6/run100-r0/` (`train.log`, `h100_config.txt`, `gpu_mem_node*.csv`, `gp
 - H8 is to be rerun after H6 and H7.
 - **Files:** `H8/report-r0/` (the report directory as written, without the six empty `h7_*.json`), `H8/h8_analyze-r0.log`, `H8/h8_analyze-r0_verdict.txt`.
 
+## H8 analysis, `TAG=r1` (2026-12-08 17:16–17:19 CET, 1 node), after H6 and H7
+- `h8_analyze.sh` as handed off, `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, on node-a of the H6/H7 holder, right after W2 ended there; this job was the only one on both nodes and the step the only one (`extra/h8-r1-exclusive-check.txt`). Exit 0, verdict `DONE` (`H8/h8_analyze-r1_verdict.txt`).
+- `h8.env` now names H6 (`h6_run100-r0`, 100 steps) and H7 (`h7_fresh-r0`, `h7_replay-r0`) in addition to H1–H5.
+- **r0 vs r1.** r0 (11-29) ran before H6 and H7 existed: its `run100_*` files had no rows (`run100_drift_rows.pt` an empty list, `run100_summary.txt` empty, every `run100_drift.txt` value NaN) and the six `h7_*.json` were empty (not sent). r1 replaces that with real data; r0 stays as it was pushed. The 11 files that do not depend on H6/H7 (`h2_probe_summary.json`, `h3_consistency.json`, `h4_*`, `run10_*`, `sglang_*`) are byte-identical in r0 and r1.
+- **r1 contents** (`H8/report-r1/`, all 23 files as written):
+  - `run100_summary.txt`: reward first/last 10 steps 0.544 / 0.855 (max 0.953 at step 99), no NaN in any series; step time first/last 10 663.6 / 349.8 s; steps 0–9 618.6 s mean, 1224 tok/s.
+  - `run100_drift.txt` and `run100_drift_rows.pt` (25,600 rows; 5,269,481 bytes, copied byte for byte, sha256 `482ecba4ca011117e496317422964cf6d6fcabe5869df2ea297c6dc61c241e2b` before and after the copy): token-weighted drift 0.0150 (first) / 0.0171 (last).
+  - `h7_sync_compare.json`: exports 0–2 (fresh `w32_r33`, `w65_r66`, `w98_r99`), 8 engines each, same-engine checksum true, 574 of 574 tensors, 0 differ, no error.
+- **Files:** `H8/report-r1/`, `H8/h8_analyze-r1.log`, `H8/h8_analyze-r1_verdict.txt`, `extra/h8-r1-exclusive-check.txt`.
+
 ## Round 4 H5b, 10 steps, `TAG=b` (2026-11-28 23:47 – 2026-11-29 01:41Z)
 
 **PASS:** `train rc=0`, the trainer lines ` - step 0: {` to ` - step 9: {` are all there, and there is no OOM. The run used `h100.env` and `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, and the exclusivity check passed (`extra/h5b-exclusive-check.txt`).
