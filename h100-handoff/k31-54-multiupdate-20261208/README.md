@@ -17,23 +17,29 @@ The run streams the adapter to the rollout after every update. At every step it 
 streamed. Two negative controls check that the evidence catches a rollout that serves an older adapter: a
 stale adapter, and a skipped sync. Their lag is reported separately from kernel mismatch.
 
-On 8 B200 per node, every gate below passes. This handoff repeats them on **Hopper (SM90)** with 4 GPUs per
-node, including the K3.1 recipe loss (score centering, top-128 rollout logprobs) on 13 layers.
+On 8 B200 per node, row 54's runs on 1 and 2 nodes pass the policy-identity gates below (C.U, C.P, C.R, C.K)
+and both controls (N.*), at 4 and 13 layers. The 13-layer score-centering cell on the pinned #1008 head (S3)
+has not run on B200: strict SGLang served top-128 logprobs only from that head on, and its B200 run was
+cancelled for this handoff. This handoff runs everything on **Hopper (SM90)** with 4 GPUs per node.
 
 **H100 bits are compared with H100 bits only.** The trainer and the rollout are not bitwise equal yet, on any
 GPU: dense GEMMs, the MXFP4 experts and MLA/DSA attention are still native on both sides (items 09, 10/22,
 14, 15/17/19, 20, 26). So the gates check the **policy identity** and the evidence chain, not logprob bits.
 The logprob gap is reported per step.
 
-| Stage | What | Hardware | Time (B200 dry run) | Limit to ask |
+| Stage | What | Hardware | Time on 8 B200 per node | Limit to ask |
 |---|---|---|---|---|
 | **I0** | the Miles Kimi-K3.1 image (46 GB); the item 39 handoff already imported it | no GPU | - | - |
 | **M0** | Miles at `e48b551` (the item 39 handoff's clone), K3.1 tokenizer files, the checkout | no GPU | 5 min | 15 min |
-| **F0** | build `_C`; write the 4- and 13-layer synthetic fixtures (252 GB) | 1 node, 1 GPU | `<F0_TIME>` | 1 h |
-| **S1** | 4 layers, strict and native, 10 updates each | 1 node x 4 GPU | `<S1_TIME>` | `<S1_CAP>` |
-| **S2** | 4 layers, strict, stale-adapter and skipped-sync controls, 4 updates each | 1 node x 4 GPU | `<S2_TIME>` | `<S2_CAP>` |
-| **S3** | 13 layers, strict and native, 3 updates each, score-centering loss | 1 node x 4 GPU | `<S3_TIME>` | `<S3_CAP>` |
-| **S4** | 4 layers, strict, 10 updates, trainer DP2 x TP4, one rollout engine per node | 2 nodes x 4 GPU | `<S4_TIME>` | `<S4_CAP>` |
+| **F0** | build `_C`; write the 4- and 13-layer synthetic fixtures (252 GB) | 1 node, 1 GPU | 10 min + build | 1 h |
+| **S1** | 4 layers, strict and native, 10 updates each | 1 node x 4 GPU | 2 x 18 min | 3 h |
+| **S2** | 4 layers, strict, stale-adapter and skipped-sync controls, 4 updates each | 1 node x 4 GPU | 2 x 8 min | 1 h 30 |
+| **S3** | 13 layers, strict and native, 3 updates each, score-centering loss | 1 node x 4 GPU | 2 x 22 min | 4 h |
+| **S4** | 4 layers, strict, 10 updates, trainer DP2 x TP4, one rollout engine per node | 2 nodes x 4 GPU | 40 min | 3 h |
+
+The B200 times are from row 54's own runs on 8 B200 per node (TP8), each cell including Miles and SGLang
+start-up. On 4 H100 per node every GPU holds twice the weights and does twice the work, so the limits allow
+about 3x to 5x.
 
 Order with two nodes `a` and `b`: F0 on `a`; then S1 on `a` and S3 on `b` at the same time; then S2 on
 either; then S4 on both. All stages use the same `<W>` and `<WORK>`, which both nodes must see.
@@ -127,10 +133,10 @@ git -C <W> log -2 --format='%H %s'
 SB="sbatch <site partition/account/cpu options>"
 S=<W>/h100-handoff/k31-54-multiupdate-20261208/scripts/run_stage.sbatch
 $SB --nodes=1 --gres=gpu:1 --time=01:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=f0,TAG=r1 $S
-$SB --nodes=1 --gres=gpu:4 --time=<S1_CAP> --export=ALL,W=<W>,WORK=<WORK>,STAGE=s1,TAG=r1 $S
-$SB --nodes=1 --gres=gpu:4 --time=<S3_CAP> --export=ALL,W=<W>,WORK=<WORK>,STAGE=s3,TAG=r1 $S
-$SB --nodes=1 --gres=gpu:4 --time=<S2_CAP> --export=ALL,W=<W>,WORK=<WORK>,STAGE=s2,TAG=r1 $S
-$SB --nodes=2 --gres=gpu:4 --time=<S4_CAP> --export=ALL,W=<W>,WORK=<WORK>,STAGE=s4,TAG=r1,IFNAME=<if> $S
+$SB --nodes=1 --gres=gpu:4 --time=03:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s1,TAG=r1 $S
+$SB --nodes=1 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s3,TAG=r1 $S
+$SB --nodes=1 --gres=gpu:4 --time=01:30:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s2,TAG=r1 $S
+$SB --nodes=2 --gres=gpu:4 --time=03:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s4,TAG=r1,IFNAME=<if> $S
 ```
 
 F0 must finish before the others start; S1, S2 and S3 may run on different nodes at the same time.
@@ -202,6 +208,23 @@ paths. On any hit it deletes its output and exits 2. Report that output instead 
 
 Push `<RES>` to `handoff/h100-k31-54-multiupdate-results-20261208`, including any failed or not-green runs.
 
-## B200 dry run of this handoff
+## No B200 dry run
 
-`<DRY_RUN>`
+Skipped by Wenbo's call (2026-12-08: "取消在b200上的验证任务，直接交个h100做"). So `stage.sh` and
+`run_stage.sbatch` have not run end to end before this handoff. What was checked instead:
+* the runner, the observers and the evidence builder are the ones behind every B200 result (`--gpus-per-node`,
+  `--hardware` and `--sglang-mem-fraction-static` are the only new runner flags);
+* `check.py` on the B200 runs' outputs: it passes the controls' lag gates, and it fails the 13-layer policy-loss
+  run on the pre-fix #1008 head on C.O (sample 46 at step 2), C.S (policy loss) and, for the 4-layer runs on the
+  older #1008 heads, on C.L (the rollout readback was not `complete` there yet). That is what it should do;
+* `collect.py` on a B200 13-layer run: 33 files, nothing private left.
+
+Two things are therefore new on this hardware and only measured here:
+* **13 layers at rollout TP4 on a 95 GB GPU (S3).** Its weights take about 61 GB per GPU in SGLang and about
+  60 GB per GPU in the trainer (half of each, and the other side offloaded, at any time). Out of memory is a
+  result: report it with the cell log, and do not retry on two nodes (a rollout engine there would still hold
+  all 13 layers on 4 GPUs).
+* **The 2-node layout (S4),** with one TP4 trainer group and one TP4 rollout engine per node.
+
+If a stage fails for a reason outside the gates (Ray start, `IFNAME`, a path), report it as it is; the owner
+fixes the script and sends a new tip.
