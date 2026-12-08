@@ -25,4 +25,12 @@ before it the leftover check found our own `/dev/shm` files of ended steps, remo
 | **M1-v3** | node-b card 1, 13:43-13:50 | green: tiny (v1) 0 / 192 tokens, gradients finite, grad-mode mismatches 0; real v1, v2, v3 each 0 bit mismatches on 2 x 4,308 tokens, max abs 0, nonfinite 0, no `native:` op; v2/v3 ops `inkling2_rowwise_tc_gemm`, `inkling2_attention`, `moe_triton.grouped`; v3 `norm` `inkling_rmsnorm_tree_strict`, `attn_res` `...[rmsnorm fused]`, `message_controller` `blend_cross_pass_message_rmsnorm_strict`. Peaks Miles / strict phase: v1 58.4 / 51.3 GiB, v2 58.4 / 50.5 GiB, v3 49.7 / 49.6 GiB (B200: 58.4/51.3, 58.4/50.5, 49.7/49.5) |
 
 `m2_ep8-r1` stays in `not-green-attempts/` unchanged. M0-v3 / M1-v3 are returned beside the r1 `M0/` / `M1/` (new folder names, r1 kept). Binary files (`M1-v3/real_miles_v{1,2,3}.pt`) copied byte for byte: sha256 equal to the originals, each loads with `torch.load`. The tiny model's weights (`M1-v3/tiny/model-00001-of-00001.safetensors`) are not sent (model weights).
-M2 v3 (two nodes) not run yet.
+**M2-v3** (`TAG=v3`, `ARITH=v3`, `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, README "Inside an existing exclusive 2 x 4 allocation"; head IP on the login shell = head node's) on node-a + node-b, 2026-12-08 17:18-17:59 CET: **green**, `stage rc=0`, `all_gates True`:
+- `pass_bitwise_equal_native True`: native vs pass, 256 / 256 files, 720,971 tokens, 0 bit / 0 value mismatches in `old_log_probs`, `train_log_probs`, `rollout_log_probs`, `advantages`;
+- `bound16_ok True` and `bound_real_ok True`: readback 32 forwards on ranks 0-7, `all_48 true`, `fallback_free true`, no fallbacks;
+- `bound16_finite True`; every train `rc=0`, 1 trainer step each, finite loss;
+- `parity_bitwise True`: 46,592 tokens, 0 bit / 0 value mismatches, 0 nonfinite, max abs 0;
+- `contract_ok True`: expected and readback arith `v3`; parity contract `gemm tc`, `attention triton`, `moe triton`, `logprob lm_head_tc`, no overrides;
+- native16 vs bound16 (informational, native vs strict arithmetic): `old_log_probs` / `train_log_probs` differ in all 46,592 tokens' bits, mean abs 0.01256, max abs 1.252; `rollout_log_probs` and `advantages` equal.
+
+Files: `M2-v3/` = the whole run directory except `triton/`, `*/out/`, `dump/tokenizer`, `dump/train_data`, `dump/events` (as `m2_ep8-r1`), with `*/dump/policy_loss_debug/`, `*/dump/rollout_data/`, `data*/0.pt`, `ray_logs*/`, `readback/`, and the job's `exp-<id>.out` as `job.out`. Binary files (567 `.pt`, 90 MB) copied byte for byte: sha256 equal to the originals, each loads with `torch.load`.
