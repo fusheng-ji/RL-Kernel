@@ -11,6 +11,10 @@
 | `AK0` ... `AK4` | attention kernel | `659b4842f` / `ffc840b29` | `AK-SUMMARY.md` |
 | `ink56-sglang/` | SGLang binding v1 | S0/S1 `76337b693`, S2-S7 `c75ebf46f` / `6fd194038` | `ink56-sglang/SUMMARY.md` |
 | `miles-binding/` | Miles binding | `bc351bbec` | `miles-binding/SUMMARY.md`; M2 not green: `../not-green-attempts/m2_ep8-r1/` |
+| `AK0-r2` ... `AK4-r2` | attention kernel round 2 | `7ad1c8a03` | `AK-SUMMARY.md` (round 2) |
+| `miles-binding/M2p`, `M0-v3`, `M1-v3` | Miles binding v3 | `dc76a823f` | `miles-binding/SUMMARY.md` (v3 revision) |
+| `moe-M0-r2` ... `moe-M3-r2` | moe-kernels r2 | `6f06ca732` | `moe-SUMMARY.md` (revision r2) |
+| `ink56-ws2-W0`, `ink56-ws2-W1` | WS2 | `fa310908a` | `ink56-ws2-SUMMARY.md`; W3: H100 TP1 green, TP2/TP4 B200-only (topology): `../not-green-attempts/ink56-ws2-W3-r1/` |
 
 ## strict-model (handoff `76e34d98e`, tested code `22e79b61e`), TAG r1
 

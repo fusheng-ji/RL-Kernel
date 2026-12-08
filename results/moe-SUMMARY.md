@@ -196,3 +196,15 @@ Dense (`moe-M3/dense_train_table.md`, `dense_decode_table.md`):
 | router | 256 | 0.0191 / 0.0146 | 0.235 / 0.0291 | 0.0117 / 0.00893 | 0.0397 / 0.0333 | 0.27 / 0.0496 | 0.0562 / 0.0538 | 0.087 / 0.0633 | 2.4e-06 / 2.39e-06 | False / False |
 | lm_head | 64 | 0.614 / 0.189 | 4.54 / 0.377 | 0.661 / 0.32 | 7.46 / 4.05 | 25.9 / 6.13 | 9.47 / 4.44 | 0.576 / 0.236 | 2.38e-06 / 2.38e-06 | False / False |
 
+## Revision r2 (handoff `6f06ca732`, library reuse), TAG r2
+
+Run 2026-12-08 13:39-13:42 CET on node-b card 2 of a Miles-image step holding the node's 4 GPUs (no `--overlap`; cards 0 and 1 ran the miles-binding M2p / M0-v3 / M1-v3 stages), REPO = fresh clean clone at `6f06ca732`, SGLang input `inkling_moe.py` sha256 `e958f503...` (r1's). M3 alone on its card (`gpu_idle.txt`: visible=1 used_mib=0 compute_procs=0).
+
+| Stage | rc | Gate lines |
+|---|---|---|
+| moe-M0-r2 | rc=0 | VERSIONS_AS_IMAGE; CODE_OK |
+| moe-M1-r2 | rc=0 | CODE_OK; 121 passed, 17 skipped (r1's 17 skips, 0 failed) |
+| moe-M2-r2 | rc=0 | CODE_OK; RUNS_IDENTICAL; SAME_AS_H100_R1 |
+| moe-M3-r2 | rc=0 | CODE_OK (no gate) |
+
+M3 reuse (`moe-M3-r2/reuse.txt`): the one-group `torch._grouped_mm` dense fwd / dX are batch invariant (228 cases each, 0 failures) and dW deterministic; skewed experts (one expert with 2047 ... 65536 rows) bitwise for gate/up fwd, down dX, dW2, dW13. Dense weight gradient by the library differs from the Triton fold above 1024 rows (as the README says, that gradient stays on Triton). Speed reuse vs Triton fwd+bwd: MoE EP1 T=1024 3.85 vs 4.07 ms, T=4096 5.02 vs 5.69, T=16384 15.56 vs 13.79; EP8 rank T=4096 3.15 vs 2.94, T=16384 11.17 vs 10.82; peak memory equal. Tables: `moe-M3-r2/bench_table.md`, `dense_*_table.md`.

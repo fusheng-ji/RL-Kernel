@@ -15,3 +15,14 @@ Binary files (`*.pt`) copied byte for byte: sha256 equal to the originals, each 
 M2 was run from a login shell with the allocation's variables (`SLURM_JOB_ID`, `SLURM_JOB_NODELIST`, `SLURM_NNODES=2`,
 `SLURM_JOB_NUM_NODES=2`), the head IP resolved there checked equal to the head node's own, `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`;
 before it the leftover check found our own `/dev/shm` files of ended steps, removed with the user's OK.
+
+## v3 revision (handoff `dc76a823f`), 2026-12-08
+
+| Stage | Where / when (CET) | Result |
+|---|---|---|
+| **M2p** (`TAG=v2fix`, RLK = clean `bc351bbec` checkout, SRC = `m2_ep8-r1`) | node-b card 0 (`in_step.sh`), 13:37-13:39 | green: `parity_bitwise True` (0 / 46,592 tokens, max abs 0), `contract_ok True` (backends `triton` / `triton`), `evidence_ok True`, `code_ok True` (tree `651bc1ff5...`, clean), `m2p_ok True` |
+| **M0-v3** | node-b card 1, 13:37-13:43 | green: image digest, Miles `1e1d3fe8...`, `miles_status []`, `rlk dc76a823f`, `rlk_status []`, `rlk_rl_engine_tree b4e3e898...` and `rlk_tests_tree 6d48a920...` = expected, `sglang 99f0be56...` with the image's own `inkling2.py` change, `gpu NVIDIA H100 sm90 93 GiB`, `b200-rollout0.pt` sha256 `fcc7356b...`, `ptxas_on_path ... release 13.0`, `ptxas_env []`; seam as expected; `pytest` 65 passed, `pytest rc=0` |
+| **M1-v3** | node-b card 1, 13:43-13:50 | green: tiny (v1) 0 / 192 tokens, gradients finite, grad-mode mismatches 0; real v1, v2, v3 each 0 bit mismatches on 2 x 4,308 tokens, max abs 0, nonfinite 0, no `native:` op; v2/v3 ops `inkling2_rowwise_tc_gemm`, `inkling2_attention`, `moe_triton.grouped`; v3 `norm` `inkling_rmsnorm_tree_strict`, `attn_res` `...[rmsnorm fused]`, `message_controller` `blend_cross_pass_message_rmsnorm_strict`. Peaks Miles / strict phase: v1 58.4 / 51.3 GiB, v2 58.4 / 50.5 GiB, v3 49.7 / 49.6 GiB (B200: 58.4/51.3, 58.4/50.5, 49.7/49.5) |
+
+`m2_ep8-r1` stays in `not-green-attempts/` unchanged. M0-v3 / M1-v3 are returned beside the r1 `M0/` / `M1/` (new folder names, r1 kept). Binary files (`M1-v3/real_miles_v{1,2,3}.pt`) copied byte for byte: sha256 equal to the originals, each loads with `torch.load`. The tiny model's weights (`M1-v3/tiny/model-00001-of-00001.safetensors`) are not sent (model weights).
+M2 v3 (two nodes) not run yet.
