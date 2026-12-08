@@ -1,0 +1,34 @@
+gpu_check ok
++ cd /root/miles
++ export PYTHONPATH=<WORK>/ink56/clone-ws2:/opt/harbor-deps
++ PYTHONPATH=<WORK>/ink56/clone-ws2:/opt/harbor-deps
++ MEM=0.80
++ for tp in ${WS2_TPS:-1 2 4}
++ python3 -m rl_engine.integrations.common.inkling2_sglang_readback --checkpoint <WORK>/miles/models/Inkling-2-Mini-bf16 --tp 1 --mem-fraction 0.80 --expected-device cuda:0 --out <WORK>/miles/ink56-ws2/runs/w3_tp_readback-r1/tp1.json
+tp1 rc=0
++ echo 'tp1 rc=0'
++ tail -1 <WORK>/miles/ink56-ws2/runs/w3_tp_readback-r1/tp1.log
+{"tp": 1, "ranks": 1, "all_ok": true, "status": "gated"}
++ pkill -9 -f '[s]glang.launch_server'
++ sleep 5
++ for tp in ${WS2_TPS:-1 2 4}
++ python3 -m rl_engine.integrations.common.inkling2_sglang_readback --checkpoint <WORK>/miles/models/Inkling-2-Mini-bf16 --tp 2 --mem-fraction 0.80 --expected-device cuda:0 --out <WORK>/miles/ink56-ws2/runs/w3_tp_readback-r1/tp2.json
+tp2 rc=1
++ echo 'tp2 rc=1'
++ tail -1 <WORK>/miles/ink56-ws2/runs/w3_tp_readback-r1/tp2.log
+RuntimeError: sglang server exited with -9
++ pkill -9 -f '[s]glang.launch_server'
++ sleep 5
++ for tp in ${WS2_TPS:-1 2 4}
++ python3 -m rl_engine.integrations.common.inkling2_sglang_readback --checkpoint <WORK>/miles/models/Inkling-2-Mini-bf16 --tp 4 --mem-fraction 0.80 --expected-device cuda:0 --out <WORK>/miles/ink56-ws2/runs/w3_tp_readback-r1/tp4.json
+tp4 rc=1
++ echo 'tp4 rc=1'
++ tail -1 <WORK>/miles/ink56-ws2/runs/w3_tp_readback-r1/tp4.log
+RuntimeError: sglang server exited with -9
++ pkill -9 -f '[s]glang.launch_server'
++ sleep 5
++ python3 <WORK>/ink56/clone-ws2/h100-handoff/ink56-ws2/scripts/gates.py <WORK>/miles/ink56-ws2/runs/w3_tp_readback-r1
++ tee <WORK>/miles/ink56-ws2/runs/w3_tp_readback-r1/gates.txt
+tp1 {"all_ok": true, "ranks": 1, "status": "gated", "matched": [574], "mismatched": [[]], "timings": {"server_ready_s": 201.1, "readback_s": 12.7, "expected_s": 59.6}}
+gates {}
+stage rc=0
