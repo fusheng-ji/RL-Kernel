@@ -185,3 +185,14 @@ Readback of every v2 strict arm: `complete` and `fallback_free`.
 
 Selected-logp SHA-256 under v2: 4L `99f7f791…` and 13L `56dc8991…`. The policy and score-centering strict arms are
 the same bits on the sampled token, as under v1.
+
+## ARITH v3: KDA gated norm dweight by the tile tree (`k31-image-gates-v3/`)
+
+Code tree of `8a9eb2935` (the next commit only adds the `profile_id` lookup helper), Miles Kimi-K3.1
+image, Miles `e48b551`, 1 x B200. Same layout as `k31-image-gates-kda/`, plus:
+
+- `arms/l4-strict-v2/`: a 4-layer strict arm under `ARITH=v2` (left-fold norm dweight), compared with
+  the v3 arm in `compare/cmp-l4-strict-v2--l4-strict-a.json` (logp 0/4096: same forward);
+- `kda_norm_latency.json`: forward and forward + backward of the gated norm at [49152, 128], strict
+  v3, strict v2 and fla, CUDA events, median of 50;
+- `kda_norm_profile.txt`: per-kernel CUDA time of v2 and v3.

@@ -1,0 +1,19 @@
+Gated KDA output norm, forward + backward, x/g/dy [49152, 128] BF16, sigmoid gate, eps 1e-5
+1 x B200, torch.profiler CUDA time per call (mean of 10), rlkernel environment, code 8a9eb2935
+
+dweight_tile_rows=0 (ARITH v2, #468 ascending-row left fold): total GPU 10.674 ms/call
+   10.342 ms  reduce_rows_fp32_left_fold_kernel            (one thread per column walks 49152 rows)
+    0.108 ms  direct_copy_kernel (dtype casts)
+    0.051 ms  rmsnorm_gated_bwd_dx_kernel
+    0.047 ms  rmsnorm_gated_fwd_kernel
+    0.047 ms  elementwise (row contributions)
+    0.038 ms  elementwise (row contributions)
+
+dweight_tile_rows=256 (ARITH v3, tile tree): total GPU 0.347 ms/call
+    0.108 ms  direct_copy_kernel (dtype casts)
+    0.050 ms  rmsnorm_gated_bwd_dx_kernel
+    0.047 ms  rmsnorm_gated_fwd_kernel
+    0.046 ms  elementwise (row contributions)
+    0.038 ms  elementwise (row contributions)
+    0.016 ms  elementwise add
+    (reduce_rows_fp32_tile_partial_kernel and reduce_rows_fp32_tile_tree_kernel: below 0.016 ms each)
