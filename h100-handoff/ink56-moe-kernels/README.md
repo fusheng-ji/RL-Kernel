@@ -1,4 +1,27 @@
-# H100 handoff: INK-56 MoE kernels for Inkling 2 Mini, 1 H100 (2026-12-04)
+# H100 handoff: INK-56 MoE kernels for Inkling 2 Mini, 1 H100 (2026-12-04; r3 2026-12-08)
+
+## Revision r3 (2026-12-08): dense BF16 forward and dX back on Triton on SM90. Run this round with `TAG=r3`
+
+r2 passed on H100 (results `af894506a`): every gate was green, and the hashes were equal to H100 r1 and to B200. Its timings showed that on H100 the dense layers are slower on `torch._grouped_mm` than on the Triton kernel: +31–34% GPU time for wq/wo at 16k rows. So the dense BF16-output forward and input gradient now use the Triton kernel on SM90 and stay on `torch._grouped_mm` on SM100. The bits are the same either way.
+
+- **Code:** PR #1026 head `f83cbb8ee`, cherry-picked here.
+- **Changed files:** `dense_linear.py`, its test and two benchmark docstrings.
+- **Unchanged:** MoE experts, dense dW and FP32 outputs.
+- **Code ids:** `reference/code-ids.txt` is updated, so r2 trees no longer pass `CODE_OK`.
+- **Kernel id:** the dense id's suffix is now `+bf16-fwd-dx[sm100]=torch._grouped_mm[cutlass,no-split-k]`.
+
+Same four stages, one GPU each, same rules, setup, launch lines and time caps as r1/r2, with `TAG=r3`. What is new per stage:
+
+| Stage | New in r3 | Gate |
+| --- | --- | --- |
+| M0 | nothing (Triton kernels and launch configs unchanged) | as r1 |
+| M1 | `test_bf16_forward_and_dx_dispatch_by_arch[9\|10]` (2 new tests). `test_bf16_grouped_mm_reuse_matches_triton_kernel` now calls the grouped_mm helpers directly, so it still compares `torch._grouped_mm` with Triton on H100. Also `dispatch.txt` (`scripts/dense_paths.py check`), which on this GPU: counts `torch._grouped_mm` calls in a dense forward + backward and in an MoE forward + backward; checks the kernel id; compares the dense outputs and both gradients bitwise across shipped / forced grouped_mm / forced Triton, for the 8 BF16 dense layers at 1 / 513 / 5000 rows. Expect r2's 17 skips and 2 more passes than r2 | **0 failed** and `dispatch.txt` ends with `DISPATCH_OK arch=sm_90 dense=triton moe=grouped_mm bits=identical` |
+| M2 | nothing new: same fingerprints and comparison as r2 | `RUNS_IDENTICAL` **and** `SAME_AS_H100_R1` |
+| M3 | `dense_paths.jsonl` / `dense_paths_table.md` (`scripts/dense_paths.py time`): the 8 BF16 dense layers at 1k / 4k / 16k rows, shipped vs forced `torch._grouped_mm` vs forced Triton. It records eager autograd forward + backward (CUDA events) and the direct forward + dX + dW replayed from a CUDA graph (GPU time). On SM90, shipped should equal triton. In `dense_*.jsonl`, `fast` (the model path) is now the Triton kernel on SM90, the same as the `triton` row | no gate; idle GPU as before |
+
+A `DISPATCH_FAIL`, a `DIFFERS_FROM_H100_R1` line or any failed M1 test is a finding. Keep the attempt as it is under `not-green-attempts/`, and report it. Results go to the same results branch, under `results/moe-M*-r3/`.
+
+B200 dry run of r3 in the image (`TAG=img-r3`): see the r3 handoff message for the job outcome. On B200, `dispatch.txt` expects `dense=grouped_mm`.
 
 ## Revision r2 (2026-12-06): library reuse. Run this round with `TAG=r2`
 

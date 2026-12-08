@@ -27,4 +27,8 @@ done
 # bit checks behind it (one-group batch invariance, dense dW, hot expert).
 "$PY" -m benchmarks.operators.moe.reuse_vs_triton_inkling2 --out "$OUT/reuse.jsonl" > "$OUT/reuse.txt" 2>&1
 echo "reuse rc=$?"
+# r3: dense layers, shipped vs forced torch._grouped_mm vs forced Triton
+# (eager autograd and CUDA-graph GPU time).
+"$PY" "$THIS_DIR/scripts/dense_paths.py" time --out "$OUT/dense_paths.jsonl" > "$OUT/dense_paths.txt" 2>&1
+echo "dense_paths rc=$?"; grep '^|' "$OUT/dense_paths.txt" > "$OUT/dense_paths_table.md"
 finish
