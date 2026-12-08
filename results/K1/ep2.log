@@ -1,0 +1,82 @@
+
+*****************************************
+Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+*****************************************
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/c10d_logger.py:83: FutureWarning: `torch.distributed.all_gather_into_tensor` is deprecated. Please use `torch.distributed.all_gather_single` instead.
+  return func(*args, **kwargs)
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/c10d_logger.py:83: FutureWarning: `torch.distributed.all_gather_into_tensor` is deprecated. Please use `torch.distributed.all_gather_single` instead.
+  return func(*args, **kwargs)
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[ep2] prefill: pass=False wall=1380.7 ms
+[ep2] uneven: pass=True wall=71.4 ms
+[rank0]:[W1208 12:39:14.521361062 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 4932501504 bytes (free: 1387593728, total: 99949674496).
+[rank0]:[W1208 12:39:14.638737332 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 2466250752 bytes (free: 599064576, total: 99949674496).
+[rank0]:[W1208 12:39:14.641614850 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 2466250752 bytes (free: 626327552, total: 99949674496).
+[rank0]: Traceback (most recent call last):
+[rank0]:   File "<RLK>/scripts/check_k31_moe_ep.py", line 441, in <module>
+[rank0]:     sys.exit(main())
+[rank0]:              ^^^^^^
+[rank0]:   File "<RLK>/scripts/check_k31_moe_ep.py", line 329, in main
+[rank0]:     r1 = ref.forward(xg, tg, token_base=0, dout=dg, diag=True)
+[rank0]:          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "<RLK>/rl_engine/models/kimi_k31/moe_ep.py", line 894, in forward
+[rank0]:     y_local, ctx = self.experts.forward(rows, ex.local_ids, p_s)
+[rank0]:                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "<RLK>/rl_engine/models/kimi_k31/moe_ep.py", line 494, in forward
+[rank0]:     return self.backend.forward(batch, x_q), (batch, x_q)
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "<RLK>/rl_engine/moe/backends/sm90_fused_mlp.py", line 253, in forward
+[rank0]:     return self.fc3(batch, self.fc1_swiglu_quant(batch, x_q))
+[rank0]:                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "<RLK>/rl_engine/moe/backends/sm90_fused_mlp.py", line 171, in fc1_swiglu_quant
+[rank0]:     w1 = self.prepare(batch.w1)
+[rank0]:          ^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "<RLK>/rl_engine/moe/backends/sm90_fused_mlp.py", line 143, in prepare
+[rank0]:     ref, res = self._ext.sm90_moe_prepare_weight_ref(w.scales.contiguous())
+[rank0]:                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.30 GiB. GPU 0 has a total capacity of 93.09 GiB of which 597.31 MiB is free. Including non-PyTorch memory, this process has 92.49 GiB memory in use. Of the allocated memory 89.40 GiB is allocated by PyTorch, and 1.85 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
+[rank0]:[W1208 12:39:14.024668484 ProcessGroupNCCL.cpp:1624] Warning: WARNING: destroy_process_group() was not called before program exit, which can leak resources. For more info, please see https://pytorch.org/docs/stable/distributed.html#shutdown (function operator())
+W1208 12:39:16.248000 738912 <PROJECT_FS>/<GROUP>/<GROUP_FS>/<USER>/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/api.py:1028] Sending process 739039 closing signal SIGTERM
+E1208 12:39:16.668000 738912 <PROJECT_FS>/<GROUP>/<GROUP_FS>/<USER>/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/api.py:1002] failed (exitcode: 1) local_rank: 0 (pid: 739038) of binary: <HOME>/datastorage/venvs/<E>/bin/python
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/run.py", line 1032, in <module>
+    main()
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py", line 367, in wrapper
+    return f(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/run.py", line 1028, in main
+    run(args)
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/run.py", line 1019, in run
+    elastic_launch(
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/launcher/api.py", line 194, in __call__
+    return launch_agent(
+           ^^^^^^^^^^^^^
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/distributed/launcher/api.py", line 383, in launch_agent
+    raise ChildFailedError(
+torch.distributed.elastic.multiprocessing.errors.ChildFailedError: 
+============================================================
+scripts/check_k31_moe_ep.py FAILED
+------------------------------------------------------------
+Failures:
+[1]:
+  time      : 2026-12-08_12:39:16
+  host      : node-a
+  rank      : 1 (local_rank: 1)
+  exitcode  : -15 (pid: 739039)  (SIGTERM)
+  error_file: <N/A>
+  traceback : Signal 15 (SIGTERM) received by PID 739039
+------------------------------------------------------------
+Root Cause (first observed failure):
+[0]:
+  time      : 2026-12-08_12:39:16
+  host      : node-a
+  rank      : 0 (local_rank: 0)
+  exitcode  : 1 (pid: 739038) 
+  error_file: <N/A>
+  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html
+============================================================
