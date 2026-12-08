@@ -27,6 +27,7 @@ from rl_engine.models.vidu_s3.config import preset
 from rl_engine.reference.vidu_s3.block import (
     avatar_positions,
     modulation_tables,
+    pro_avatar_block,
     random_block_weights,
 )
 
@@ -85,6 +86,52 @@ def test_select_routes_breaks_ties_by_expert_id():
     assert torch.allclose(r.weights.sum(-1), torch.ones(2))
 
 
+def test_strict_tp1_block_tracks_the_golden_block_with_references():
+    cfg, layer = _small_cfg(), 1
+    w, tables, pos, streams, hist, sizes = _inputs(cfg, layer)
+    video, audio, caption, refs = streams
+    strict = tp_block.pro_avatar_block_tp(
+        cfg,
+        tp_block.shard_block_weights(cfg, w, layer, par.SINGLE),
+        layer,
+        tables,
+        video,
+        audio,
+        caption,
+        1,
+        pos,
+        hist,
+        sizes,
+        par.SINGLE,
+        refs=refs,
+    )
+    gold = pro_avatar_block(cfg, w, layer, tables, video, audio, refs, caption, 1, pos, hist)
+    assert strict.refs is not None and strict.reference_kv is not None
+    assert strict.ref_routing is not None
+    assert gold.reference_kv is not None and gold.caption is not None and strict.routing is not None
+    # a near-tie can flip a token's expert set (strict router GEMM differs from
+    # cuBLAS/eager by an ulp); such tokens legitimately differ, all others match
+    flipped = (
+        strict.routing.indices.sort(-1).values != gold.routing["video"].indices.sort(-1).values
+    ).any(-1)
+    assert flipped.float().mean() < 0.1
+    for name, a, b in (
+        ("video", strict.video[~flipped], gold.video[~flipped]),
+        ("audio", strict.audio, gold.audio),
+        ("caption", strict.caption, gold.caption),
+        ("refs", strict.refs, gold.refs),
+        ("ref_k", strict.reference_kv[0], gold.reference_kv[0]),
+        ("ref_v", strict.reference_kv[1], gold.reference_kv[1]),
+    ):
+        assert a is not None
+        close = ((a.float() - b.float()).abs() <= 0.05 + 0.05 * b.float().abs()).float().mean()
+        assert close == 1.0, (name, float(close))
+    same = (
+        strict.ref_routing.indices.sort(-1).values == gold.routing["refs"].indices.sort(-1).values
+    )
+    assert same.all(-1).float().mean() > 0.9
+
+
 # ----------------------------------------------------------------------------- multi process (gloo)
 
 
@@ -108,6 +155,9 @@ def _small_cfg():
     )
 
 
+REF_GRIDS = ((1, 2, 3), (1, 2, 2))
+
+
 def _inputs(cfg, layer, seed=7):
     g = torch.Generator().manual_seed(seed)
     w = random_block_weights(cfg, layer, seed=seed)
@@ -121,6 +171,7 @@ def _inputs(cfg, layer, seed=7):
         past_frames=past_frames,
         past_audio=past_audio,
         audio_tokens=audio_tokens,
+        reference_grids=REF_GRIDS,
     )
     hd, h, d = cfg.hidden_size, cfg.num_attention_heads, cfg.head_dim
     tv, tc = frames * grid[0] * grid[1], 11
@@ -128,7 +179,8 @@ def _inputs(cfg, layer, seed=7):
     def rnd(*shape):
         return torch.randn(*shape, generator=g).to(torch.bfloat16)
 
-    streams = (rnd(tv, hd), rnd(audio_tokens, hd), rnd(tc, hd))
+    tr = sum(f * a * b for f, a, b in REF_GRIDS)
+    streams = (rnd(tv, hd), rnd(audio_tokens, hd), rnd(tc, hd), rnd(tr, hd))
     hist = [
         (
             rnd(past_frames * grid[0] * grid[1], h, d),
@@ -137,7 +189,7 @@ def _inputs(cfg, layer, seed=7):
             rnd(past_audio, h, d),
         )
     ]
-    return w, tables, pos, streams, hist, tp_block.StreamSizes(tv, audio_tokens, tc)
+    return w, tables, pos, streams, hist, tp_block.StreamSizes(tv, audio_tokens, tc, tr)
 
 
 def _worker(rank: int, world: int, port: int, failures) -> None:
@@ -174,10 +226,22 @@ def _worker(rank: int, world: int, port: int, failures) -> None:
         # block: TP=world vs TP1 (eager CPU fallbacks -> tolerance), MoE layer
         cfg, layer = _small_cfg(), 1
         w, tables, pos, streams, hist, sizes = _inputs(cfg, layer)
-        video, audio, caption = streams
+        video, audio, caption, refs = streams
         ref_w = tp_block.shard_block_weights(cfg, w, layer, par.SINGLE)
         ref = tp_block.pro_avatar_block_tp(
-            cfg, ref_w, layer, tables, video, audio, caption, 1, pos, hist, sizes, par.SINGLE
+            cfg,
+            ref_w,
+            layer,
+            tables,
+            video,
+            audio,
+            caption,
+            1,
+            pos,
+            hist,
+            sizes,
+            par.SINGLE,
+            refs=refs,
         )
         sw = tp_block.shard_block_weights(cfg, w, layer, tp)
         hs = par.head_slice(cfg.num_attention_heads, tp)
@@ -194,18 +258,43 @@ def _worker(rank: int, world: int, port: int, failures) -> None:
             [tuple(t[:, hs] for t in hist[0])],
             sizes,
             tp,
+            refs=par.split_sequence(refs, tp),
         )
-        assert ref.caption is not None
+        assert ref.caption is not None and ref.refs is not None and ref.reference_kv is not None
+        assert out.reference_kv is not None and out.ref_routing is not None
+        assert ref.ref_routing is not None
         for name, got_t, ref_t in (
             ("video", out.video, par.split_sequence(ref.video, tp)),
             ("audio", out.audio, par.split_sequence(ref.audio, tp)),
             ("caption", out.caption, par.split_sequence(ref.caption, tp)),
             ("raw_k", out.current[0], ref.current[0][:, hs]),
+            ("refs", out.refs, par.split_sequence(ref.refs, tp)),
+            ("ref_k", out.reference_kv[0], ref.reference_kv[0][:, hs]),
+            ("ref_v", out.reference_kv[1], ref.reference_kv[1][:, hs]),
         ):
             torch.testing.assert_close(got_t, ref_t, atol=2e-2, rtol=2e-2, msg=name)
         assert out.routing is not None and ref.routing is not None
         # routing indices: the logits tree is exact on CPU too (fp64 per-unit GEMMs)
         assert (out.routing.indices == ref.routing.indices).float().mean() > 0.99
+        assert (out.ref_routing.indices == ref.ref_routing.indices).float().mean() > 0.99
+
+        # cached reference K/V (local heads) gives the same video as computing it
+        cached = tp_block.pro_avatar_block_tp(
+            cfg,
+            sw,
+            layer,
+            tables,
+            par.split_sequence(video, tp),
+            par.split_sequence(audio, tp),
+            par.split_sequence(caption, tp),
+            1,
+            pos,
+            [tuple(t[:, hs] for t in hist[0])],
+            sizes,
+            tp,
+            reference_kv=out.reference_kv,
+        )
+        assert torch.equal(cached.video, out.video) and cached.refs is None
 
         # EP over the same group: moe_ep on local tokens vs moe_tp on TP1
         ep = tp_block.EPGroup(world, rank, dist.group.WORLD)

@@ -52,6 +52,7 @@ from rl_engine.reference.vidu_s3.block import block_weight_shapes
 
 SCHEMA = "rlkernel.vs3.ws2_matrix.v1"
 GRID, FRAMES, AUDIO, PAST_FRAMES, PAST_AUDIO, CAPTION = (6, 11), 3, 25, 3, 25, 77
+REF_GRIDS = ((1, 9, 6), (1, 7, 5))  # two pinned reference images, 89 tokens
 
 
 # ----------------------------------------------------------------------------- fixture
@@ -87,6 +88,7 @@ def fixture(cfg: ViduS3Config, w: dict[str, Tensor], seed: int, device: torch.de
     hd, h, d = cfg.hidden_size, cfg.num_attention_heads, cfg.head_dim
     tv = FRAMES * GRID[0] * GRID[1]
     th = PAST_FRAMES * GRID[0] * GRID[1]
+    tr = sum(f * a * b for f, a, b in REF_GRIDS)
 
     def rnd(*shape: int) -> Tensor:
         return torch.randn(*shape, generator=g, device=device).to(torch.bfloat16)
@@ -103,6 +105,7 @@ def fixture(cfg: ViduS3Config, w: dict[str, Tensor], seed: int, device: torch.de
         past_frames=PAST_FRAMES,
         past_audio=PAST_AUDIO,
         audio_tokens=AUDIO,
+        reference_grids=REF_GRIDS,
         device=device,
     )
     return {
@@ -110,9 +113,10 @@ def fixture(cfg: ViduS3Config, w: dict[str, Tensor], seed: int, device: torch.de
         "history": [(rnd(th, h, d), rnd(th, h, d), rnd(PAST_AUDIO, h, d), rnd(PAST_AUDIO, h, d))],
         "tables": tables,
         "pos": pos,
-        "sizes": tp_block.StreamSizes(tv, AUDIO, CAPTION),
+        "sizes": tp_block.StreamSizes(tv, AUDIO, CAPTION, tr),
         "moe_in": rnd(tv, hd),
         "moe_g": rnd(tv, hd),
+        "refs": rnd(tr, hd),
     }
 
 
@@ -163,12 +167,32 @@ def block_rows(
     if ref.caption_kv is not None and out.caption_kv is not None:
         rows.append(compare("caption_k", out.caption_kv[0], ref.caption_kv[0][:, hs]))
         rows.append(compare("caption_v", out.caption_kv[1], ref.caption_kv[1][:, hs]))
-    if ref.routing is not None and out.routing is not None:
-        pick = (lambda t: par.split_sequence(t, tp)) if ep else (lambda t: t)
-        rows.append(compare("router_logits", out.routing.logits, pick(ref.routing.logits)))
-        rows.append(compare("router_indices", out.routing.indices, pick(ref.routing.indices)))
-        rows.append(compare("router_weights", out.routing.weights, pick(ref.routing.weights)))
+    rows.append(
+        compare("refs", out.refs, None if ref.refs is None else par.split_sequence(ref.refs, tp))
+    )
+    if ref.reference_kv is not None and out.reference_kv is not None:
+        rows.append(compare("ref_k", out.reference_kv[0], ref.reference_kv[0][:, hs]))
+        rows.append(compare("ref_v", out.reference_kv[1], ref.reference_kv[1][:, hs]))
+    pick = (lambda t: par.split_sequence(t, tp)) if ep else (lambda t: t)
+    for tag, got_r, ref_r in (
+        ("router", out.routing, ref.routing),
+        ("ref_router", out.ref_routing, ref.ref_routing),
+    ):
+        if ref_r is not None and got_r is not None:
+            rows.append(compare(f"{tag}_logits", got_r.logits, pick(ref_r.logits)))
+            rows.append(compare(f"{tag}_indices", got_r.indices, pick(ref_r.indices)))
+            rows.append(compare(f"{tag}_weights", got_r.weights, pick(ref_r.weights)))
     return rows
+
+
+def cached_ref_rows(call, out: tp_block.StrictAvatarOutput) -> list[dict]:
+    """Re-run with the reference K/V this call produced: video/audio/caption must not move."""
+    again = call(reference_kv=out.reference_kv)
+    return [
+        compare("cached_ref_video", again.video, out.video),
+        compare("cached_ref_audio", again.audio, out.audio),
+        compare("cached_ref_caption", again.caption, out.caption),
+    ]
 
 
 # ----------------------------------------------------------------------------- runners
@@ -188,11 +212,24 @@ def run_block(cfg, w, layer, fx, tp: par.TPGroup, ep: tp_block.EPGroup | None):
     sw = tp_block.shard_block_weights(cfg, w, layer, tp, ep)
     hs = par.head_slice(cfg.num_attention_heads, tp)
     streams = tuple(par.split_sequence(s, tp) for s in fx["streams"])
+    refs = par.split_sequence(fx["refs"], tp)
     hist = [tuple(t[:, hs].contiguous() for t in entry) for entry in fx["history"]]
 
-    def call():
+    def call(reference_kv=None):
         return tp_block.pro_avatar_block_tp(
-            cfg, sw, layer, fx["tables"], *streams, 1, fx["pos"], hist, fx["sizes"], tp, ep=ep
+            cfg,
+            sw,
+            layer,
+            fx["tables"],
+            *streams,
+            1,
+            fx["pos"],
+            hist,
+            fx["sizes"],
+            tp,
+            ep=ep,
+            refs=None if reference_kv is not None else refs,
+            reference_kv=reference_kv,
         )
 
     return call
@@ -459,7 +496,7 @@ def main() -> int:
                 fx["tables"],
                 gv,
                 ga,
-                ga.new_empty((0, cfg.hidden_size)),
+                fx["refs"],
                 gc,
                 1,
                 fx["pos"],
@@ -471,6 +508,18 @@ def main() -> int:
             ]
             if g_out.caption is not None:
                 rows.append(compare("caption", ref.caption, g_out.caption))
+            rows.append(compare("refs", ref.refs, g_out.refs))
+            if ref.ref_routing is not None and "refs" in g_out.routing:
+                agree = (
+                    ref.ref_routing.indices.sort(-1).values
+                    == g_out.routing["refs"].indices.sort(-1).values
+                )
+                rows.append(
+                    {
+                        "name": "ref_router_index_sets_agree",
+                        "fraction": float(agree.all(-1).float().mean()),
+                    }
+                )
             if ref.routing is not None and "video" in g_out.routing:
                 agree = (
                     ref.routing.indices.sort(-1).values
@@ -500,8 +549,9 @@ def main() -> int:
                 tp_rank, pg = make_group(world, rank, size, strided)
                 tp = par.TPGroup(size, tp_rank, pg)
                 suffix = "-xnode" if strided else ""
-                out, ms = timed(run_block(cfg, w, layer, fx, tp, None), args.repeat)
-                rows = block_rows(out, ref, tp, False)
+                call = run_block(cfg, w, layer, fx, tp, None)
+                out, ms = timed(call, args.repeat)
+                rows = block_rows(out, ref, tp, False) + cached_ref_rows(call, out)
                 record(
                     {
                         "cell": f"block-tp{size}{suffix}",
@@ -513,8 +563,9 @@ def main() -> int:
                 )
                 if cfg.is_moe_layer(layer):
                     ep = tp_block.EPGroup(size, tp_rank, pg)
-                    out, ms = timed(run_block(cfg, w, layer, fx, tp, ep), args.repeat)
-                    rows = block_rows(out, ref, tp, True)
+                    call = run_block(cfg, w, layer, fx, tp, ep)
+                    out, ms = timed(call, args.repeat)
+                    rows = block_rows(out, ref, tp, True) + cached_ref_rows(call, out)
                     record(
                         {
                             "cell": f"block-tp{size}-ep{suffix}",
@@ -634,6 +685,7 @@ def main() -> int:
                 "caption": CAPTION,
                 "past_frames": PAST_FRAMES,
                 "past_audio": PAST_AUDIO,
+                "reference_grids": REF_GRIDS,
                 "seed": args.seed,
             },
             "gated_pass": ok,

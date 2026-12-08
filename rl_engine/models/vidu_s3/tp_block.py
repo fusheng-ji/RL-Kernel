@@ -304,6 +304,7 @@ class StreamSizes(NamedTuple):
     video: int
     audio: int
     caption: int
+    refs: int = 0
 
 
 class StrictAvatarOutput(NamedTuple):
@@ -312,7 +313,10 @@ class StrictAvatarOutput(NamedTuple):
     caption: Tensor | None
     current: tuple[Tensor, Tensor, Tensor, Tensor]  # raw_k, v, raw_ak, av: all tokens, local heads
     caption_kv: tuple[Tensor, Tensor] | None  # local heads
-    routing: ops.Routing | None  # all video tokens
+    routing: ops.Routing | None  # video tokens (TP: all, EP: local)
+    refs: Tensor | None = None  # local reference tokens
+    reference_kv: tuple[Tensor, Tensor] | None = None  # roped K, V: all ref tokens, local heads
+    ref_routing: ops.Routing | None = None  # reference tokens (TP: all, EP: local)
 
 
 def pro_avatar_block_tp(
@@ -331,25 +335,33 @@ def pro_avatar_block_tp(
     *,
     caption_kv: tuple[Tensor, Tensor] | None = None,
     ep: EPGroup | None = None,
+    refs: Tensor | None = None,
+    reference_kv: tuple[Tensor, Tensor] | None = None,
 ) -> StrictAvatarOutput:
     """Strict Pro Avatar block on this rank's shard; ``w`` from :func:`shard_block_weights`.
 
     ``history`` entries and ``caption_kv`` hold this rank's heads for every
-    token. References are not covered yet (fails closed). With ``ep`` the MoE
+    token, and so does a cached ``reference_kv``. Reference tokens (``refs``,
+    this rank's slice of ``sizes.refs``) follow the released path: step-0
+    modulation, ``x_qkv``, per-reference attention over every reference key,
+    ``x_proj`` and the video FFN; their roped K/V join the video keys after
+    the history. With ``ep`` the MoE
     FFN runs expert-parallel on this rank's tokens instead of on TP-sliced
     experts (``w`` sharded with the same ``ep``), and ``routing`` then covers
     the local tokens only.
     """
     if not (cfg.is_pro and cfg.is_avatar):
         raise ValueError("pro_avatar_block_tp needs an Avatar-Pro config")
-    if pos.references is not None:
-        raise NotImplementedError("reference tokens are not covered by the strict TP block yet")
+    has_refs = pos.references is not None and reference_kv is None
+    if has_refs and (refs is None or sizes.refs != int(sum(pos.reference_sizes))):
+        raise ValueError("reference positions need refs and sizes.refs = sum(reference_sizes)")
     if caption_kv is None and caption is None:
         raise ValueError("caption tokens are required when caption_kv is not cached")
     last = layer == cfg.num_layers - 1
     xs, xg, xms, xmg = tables["x"][step].unbind(0)
     aas, ag, ams, amg = tables["a"].unbind(0)
     cs, cg, cms, cmg = tables["c"].unbind(0)
+    rs, rg, rms, rmg = tables["x"][0].unbind(0)
     rot = apply_rotary
 
     v_in = par.gather_sequence(_norm(cfg, video) * xs, sizes.video, tp)
@@ -388,6 +400,26 @@ def pro_avatar_block_tp(
         video_values += [hav]
         audio_keys += [hak]
         audio_values += [hav]
+    ref_x = None
+    new_reference_kv = None
+    if reference_kv is not None:
+        video_keys.append(reference_kv[0])
+        video_values.append(reference_kv[1])
+    elif has_refs:
+        assert refs is not None and pos.references is not None
+        r_in = par.gather_sequence(_norm(cfg, refs) * rs, sizes.refs, tp)
+        rq, rk, rv = _qkv(cfg, r_in, w["self_attention.x_qkv.weight"])
+        rid = w["self_attention.r_embed.weight"][pos.reference_ids].to(rk.dtype).unsqueeze(1)
+        rk = rot(_norm(cfg, rk, kn), pos.references) + rid
+        new_reference_kv = (rk, rv)
+        video_keys.append(rk)
+        video_values.append(rv)
+        if not last:
+            rq = rot(_norm(cfg, rq, qn), pos.references) + rid
+            ro = torch.cat([strict_attention(qq, rk, rv) for qq in rq.split(pos.reference_sizes)])
+            ref_x = par.col_linear(
+                par.heads_to_sequence(ro, tp).flatten(1), w["self_attention.x_proj.weight"]
+            )
     video_keys += [k, ak, ck]
     video_values += [v, av, cv]
     audio_keys += [ak, ck]
@@ -407,18 +439,22 @@ def pro_avatar_block_tp(
             co.flatten(1), w["self_attention.c_proj.weight"], tp, cfg.hidden_size
         )
 
-    routing = None
-    video = video + _norm(cfg, vx) * xg
-    ffn_in = _norm(cfg, video) * xms
-    if cfg.is_moe_layer(layer):
+    def video_ffn(x_local: Tensor, total: int) -> tuple[Tensor, ops.Routing | None]:
+        if not cfg.is_moe_layer(layer):
+            fc1, fc2 = w["x_mlp.linear_fc1.weight"], w["x_mlp.linear_fc2.weight"]
+            return dense_ffn(x_local, fc1, fc2, total, tp), None
         if ep is None:
-            ffn, routing = moe_tp(cfg, w, ffn_in, sizes.video, tp)
-        else:
-            ffn, routing = moe_ep(cfg, w, ffn_in, ep)
-    else:
-        ffn = dense_ffn(
-            ffn_in, w["x_mlp.linear_fc1.weight"], w["x_mlp.linear_fc2.weight"], sizes.video, tp
-        )
+            return moe_tp(cfg, w, x_local, total, tp)
+        return moe_ep(cfg, w, x_local, ep)
+
+    ref_routing = None
+    if ref_x is not None:
+        assert refs is not None
+        refs = refs + _norm(cfg, ref_x) * rg
+        ref_ffn, ref_routing = video_ffn(_norm(cfg, refs) * rms, sizes.refs)
+        refs = refs + _norm(cfg, ref_ffn) * rmg
+    video = video + _norm(cfg, vx) * xg
+    ffn, routing = video_ffn(_norm(cfg, video) * xms, sizes.video)
     video = video + _norm(cfg, ffn) * xmg
 
     audio = audio + _norm(cfg, ax) * ag
@@ -454,5 +490,13 @@ def pro_avatar_block_tp(
             * cmg
         )
     return StrictAvatarOutput(
-        video, audio, caption, (raw_k, v, raw_ak, av), new_caption_kv, routing
+        video,
+        audio,
+        caption,
+        (raw_k, v, raw_ak, av),
+        new_caption_kv,
+        routing,
+        refs,
+        new_reference_kv,
+        ref_routing,
     )
