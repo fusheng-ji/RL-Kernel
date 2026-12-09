@@ -12,6 +12,7 @@ ever compared within one job on one GPU type. Paths are masked as `<ENV>`, `<RLK
 | Directory | Hardware | Command (beyond `--out`) | Code | Result |
 |---|---|---|---|---|
 | `b200-1x8/` | 1 node, 8x B200 | `--golden` | pre-squash code; same gated paths as the PR heads | 31/31 gated, `gated_pass=True` |
+| `b200-1x8-63d1fdc7a/` | 1 node, 8x B200 | `--golden` | rows 34+35 PR head 63d1fdc7a (EP and gradient code split off to row 36) | 14/14 gated on 8/8 ranks; TP1 digests, released-recipe and strict-vs-golden rows identical to `b200-1x8/` |
 | `b200-2x8/` | 2 nodes, 8x B200 each | defaults (`--layers 0,1 --tp 1,2,4,8 --ep 1,2,4,8,16`) | row 36 head minus docstring edits | 48/48 gated, every cell equal on 16/16 ranks (EP16 included) |
 | `b200-1x4-cap79/` | 1 node, 4x B200, allocator capped at 79 GiB | `--tp 1,2,4 --ep 1,2,4 --golden --gpu-mem-gib 79` | same as `b200-2x8/` | 24/24 gated; `strict-grad-vs-autograd` recorded as `SKIP cuda_oom` (reproduces the H100 out-of-memory) |
 | `h100-2x4/` | 2 nodes, 4x H100 each | `--layers 0,1 --tp 1,2,4,8 --ep 1,2,4,8` | public handoff `handoff/h100-vs3-rfc1015-20261208` (f43e3ff7e) | 46/46 gated (rank 0 on node 0 writes `ws2.json`) |
