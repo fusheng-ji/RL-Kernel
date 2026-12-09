@@ -1,0 +1,36 @@
+AREAL_ROOT=<HOME>/datastorage/areal-rlkg-1121/AReaL
+RLK_ROOT=<HOME>/datastorage/areal-rlkg-1121/RL-Kernel-areal
+PYTHON=<PROJECT_FS>/<GROUP>/<GROUP_FS>/<USER>/areal-rlkg-1121/AReaL/.venv/bin/python3
+2026-12-09T23:31:57Z arm N1 (native) start
+2026-12-09T23:35:07Z arm N1 exit=0 seconds=190
+2026-12-09T23:35:07Z arm S1 (strict) start
+2026-12-09T23:36:53Z arm S1 exit=1 seconds=106
+2026-12-09T23:36:53Z arm S2 (strict) start
+2026-12-09T23:38:41Z arm S2 exit=1 seconds=108
+2026-12-09T23:38:41Z arm N2 (native) start
+2026-12-09T23:41:39Z arm N2 exit=0 seconds=178
+| arm | phase | wall s | steps | mixed steps | mixed: tokens | mixed: exec ms | mixed: sample ms | mixed: GPU ms | mixed: period ms | mixed: sum s | decode steps | decode: tokens | decode: exec ms | decode: sample ms | decode: GPU ms | decode: period ms | decode: sum s |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| N1 | sync-0 | 8.06 | 1027 | 4 | 1624.5 | 31.2 | 1.301 | 34.192 | 34.025 | 0.255 | 1023 | 121 | 1.742 | 0.932 | 7.536 | 7.546 | 7.689 |
+| N1 | async-0 | 18.94 | 2289 | 236 | 290.5 | 23.723 | 1.26 | 20.788 | 25.256 | 6.19 | 2053 | 127 | 1.736 | 0.912 | 7.08 | 6.782 | 12.739 |
+| N1 | sync-1 | 7.94 | 1027 | 4 | 1624.5 | 27.151 | 1.224 | 28.995 | 28.795 | 0.218 | 1023 | 121 | 1.731 | 0.931 | 7.516 | 7.525 | 7.701 |
+| N1 | async-1 | 18.90 | 2289 | 238 | 287.5 | 22.806 | 1.222 | 20.638 | 24.339 | 5.963 | 2051 | 127 | 1.689 | 0.899 | 7.07 | 6.796 | 12.922 |
+| N2 | sync-0 | 8.09 | 1027 | 3 | 3274 | 32.861 | 1.216 | 39.68 | 34.764 | 0.223 | 1024 | 121.0 | 1.654 | 0.924 | 7.609 | 7.618 | 7.827 |
+| N2 | async-0 | 19.02 | 2289 | 235 | 292 | 23.153 | 1.203 | 20.43 | 24.66 | 6.083 | 2054 | 127.0 | 1.642 | 0.901 | 7.169 | 6.873 | 12.931 |
+| N2 | sync-1 | 8.04 | 1027 | 4 | 1536.5 | 29.267 | 1.336 | 32.359 | 31.886 | 0.258 | 1023 | 121 | 1.674 | 0.92 | 7.607 | 7.639 | 7.764 |
+| N2 | async-1 | 18.95 | 2289 | 237 | 291 | 22.761 | 1.199 | 20.253 | 24.291 | 5.928 | 2052 | 127.0 | 1.668 | 0.911 | 7.161 | 6.874 | 13.008 |
+
+strict vs native (medians over each arm's repeats; x / y = native / strict):
+
+| workload | wall s native | wall s strict | ratio | mixed period ms | decode period ms | mixed exec ms | decode exec ms | mixed GPU ms | decode GPU ms | mixed steps | decode steps |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+
+Profiles (rank 0; 24 steps from the first mixed step at or after the window start):
+- N1 torch: N1/steps/prof-torch (first step 154)
+- N1 cprofile: N1/steps/prof-cprofile (first step 154)
+  top self CPU over the window: cudaEventSynchronize 73.3 ms/47, aten::mm 17.8 ms/600, cudaGraphLaunch 16.0 ms/20, cudaLaunchKernel 14.6 ms/2257, vllm::unified_attention_with_output 8.4 ms/144, cudaMemcpyAsync 7.2 ms/677, cudaDeviceSynchronize 7.0 ms/2, vllm::all_reduce 6.6 ms/292
+- N2 torch: N2/steps/prof-torch (first step 154)
+- N2 cprofile: N2/steps/prof-cprofile (first step 154)
+  top self CPU over the window: cudaEventSynchronize 75.9 ms/47, aten::mm 17.6 ms/600, cudaLaunchKernel 15.9 ms/2257, cudaGraphLaunch 15.7 ms/20, vllm::unified_attention_with_output 8.1 ms/144, cudaMemcpyAsync 7.3 ms/677, vllm::all_reduce 6.7 ms/292, cudaDeviceSynchronize 5.9 ms/2
+rr_ep rc=1
+srun: error: node-b: task 0: Exited with exit code 1

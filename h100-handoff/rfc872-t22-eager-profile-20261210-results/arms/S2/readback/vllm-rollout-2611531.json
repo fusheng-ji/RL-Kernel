@@ -1,0 +1,58 @@
+{
+  "fallbacks": [],
+  "framework": "vllm",
+  "installed_hooks": {
+    "attention": "rl_engine.integrations.engines.rollout.vllm.runtime.RlKernelAttentionBackend",
+    "ffn": "vllm.model_executor.models.qwen2.Qwen2MLP.forward",
+    "logp": "vllm.model_executor.models.qwen3.Qwen3ForCausalLM.compute_logits,vllm.v1.sample.sampler.Sampler.forward"
+  },
+  "operators": {},
+  "plan": {
+    "cases": {
+      "attention": {
+        "case_id": "R/R",
+        "diagnostic_axes": [
+          "position_rope",
+          "qk_preprocessing",
+          "mask_sequence_boundary",
+          "topology_head_ownership",
+          "kv_cache_identity_layout",
+          "numerical_policy",
+          "distributed_schedule"
+        ],
+        "module": "attention",
+        "purpose": "RL-Kernel control",
+        "rollout_implementation": "rl_kernel",
+        "training_implementation": "rl_kernel"
+      },
+      "ffn": {
+        "case_id": "R/R",
+        "diagnostic_axes": [
+          "weight_shard_ownership",
+          "swiglu_rounding",
+          "gemm_reduction",
+          "token_collective"
+        ],
+        "module": "ffn",
+        "purpose": "RL-Kernel control",
+        "rollout_implementation": "rl_kernel",
+        "training_implementation": "rl_kernel"
+      },
+      "logp": {
+        "case_id": "R/R",
+        "diagnostic_axes": [
+          "vocab_shard_ownership",
+          "selected_token_identity",
+          "vocab_lse_reduction"
+        ],
+        "module": "logp",
+        "purpose": "RL-Kernel control",
+        "rollout_implementation": "rl_kernel",
+        "training_implementation": "rl_kernel"
+      }
+    },
+    "schema_version": "rlkernel.debug_matrix.v1"
+  },
+  "profile_calls": {},
+  "target": "rollout"
+}

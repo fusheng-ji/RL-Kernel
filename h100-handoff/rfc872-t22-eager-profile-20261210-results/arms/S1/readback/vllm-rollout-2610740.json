@@ -1,0 +1,91 @@
+{
+  "fallbacks": [],
+  "framework": "vllm",
+  "installed_hooks": {
+    "attention": "rl_engine.integrations.engines.rollout.vllm.runtime.RlKernelAttentionBackend",
+    "ffn": "vllm.model_executor.models.qwen2.Qwen2MLP.forward",
+    "logp": "vllm.model_executor.models.qwen3.Qwen3ForCausalLM.compute_logits,vllm.v1.sample.sampler.Sampler.forward"
+  },
+  "operators": {
+    "attention": {
+      "backend_id": "rlkernel.attention.deterministic.v1",
+      "call_count": 1,
+      "case_id": "R/R",
+      "execution_mode": "eager",
+      "framework": "vllm",
+      "implementation": "rl_kernel",
+      "module": "attention",
+      "provenance": {
+        "execution": {
+          "captured_attention_phases": []
+        },
+        "fallback": false,
+        "interface": "vllm.attention.forward",
+        "operator": "rlkernel.attention.deterministic.v1",
+        "runtime_platform": "cuda",
+        "semantic_instance": {
+          "backend_id": "rlkernel.attention.deterministic.v1",
+          "concrete_implementation": "rl_engine.reference.attention.ablation.AttentionAblationOp",
+          "descriptor_fingerprint": "49de9a9e9c4e6c367a23218bb18b777ee0973c52ddc9129dc3b16af6f5e1c9d5",
+          "factory_options": {},
+          "factory_options_fingerprint": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "factory_reference": "rl_engine.reference.attention.ablation.AttentionAblationOp",
+          "implementation_fingerprint": "5c74e76e90eaeafb7f1015e8bb1d141800b129c0f121da3b822ec129905d3713",
+          "instance_fingerprint": "85aa458663fb8a8e9aca1d9b7f8273f03ff8ed6e52941f57f36a98647e968496",
+          "schema_version": "rlkernel.semantic_operator.instance_provenance.v1",
+          "semantic_op": "attention",
+          "target": "rollout"
+        }
+      },
+      "target": "rollout"
+    }
+  },
+  "plan": {
+    "cases": {
+      "attention": {
+        "case_id": "R/R",
+        "diagnostic_axes": [
+          "position_rope",
+          "qk_preprocessing",
+          "mask_sequence_boundary",
+          "topology_head_ownership",
+          "kv_cache_identity_layout",
+          "numerical_policy",
+          "distributed_schedule"
+        ],
+        "module": "attention",
+        "purpose": "RL-Kernel control",
+        "rollout_implementation": "rl_kernel",
+        "training_implementation": "rl_kernel"
+      },
+      "ffn": {
+        "case_id": "R/R",
+        "diagnostic_axes": [
+          "weight_shard_ownership",
+          "swiglu_rounding",
+          "gemm_reduction",
+          "token_collective"
+        ],
+        "module": "ffn",
+        "purpose": "RL-Kernel control",
+        "rollout_implementation": "rl_kernel",
+        "training_implementation": "rl_kernel"
+      },
+      "logp": {
+        "case_id": "R/R",
+        "diagnostic_axes": [
+          "vocab_shard_ownership",
+          "selected_token_identity",
+          "vocab_lse_reduction"
+        ],
+        "module": "logp",
+        "purpose": "RL-Kernel control",
+        "rollout_implementation": "rl_kernel",
+        "training_implementation": "rl_kernel"
+      }
+    },
+    "schema_version": "rlkernel.debug_matrix.v1"
+  },
+  "profile_calls": {},
+  "target": "rollout"
+}
