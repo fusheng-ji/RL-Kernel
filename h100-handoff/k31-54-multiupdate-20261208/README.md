@@ -35,6 +35,7 @@ The logprob gap is reported per step.
 | **S1** | 4 layers, strict and native, 10 updates each | 1 node x 4 GPU | 2 x 18 min | 3 h |
 | **S2** | 4 layers, strict, stale-adapter and skipped-sync controls, 4 updates each | 1 node x 4 GPU | 2 x 8 min | 1 h 30 |
 | **S3** | 13 layers, strict and native, 3 updates each, score-centering loss | 1 node x 4 GPU | 2 x 22 min | 4 h |
+| **S3N2** | S3's cells on the B200 13-layer layout: trainer TP8 / EP8, one rollout engine of TP8 across both nodes | 2 nodes x 4 GPU | 2 x 22 min | 4 h |
 | **S4** | 4 layers, strict, 10 updates, trainer DP2 x TP4, one rollout engine per node | 2 nodes x 4 GPU | 40 min | 3 h |
 
 The B200 times are from row 54's own runs on 8 B200 per node (TP8), each cell including Miles and SGLang
@@ -43,6 +44,7 @@ about 3x to 5x.
 
 Order with two nodes `a` and `b`: F0 on `a`; then S1 on `a` and S3 on `b` at the same time; then S2 on
 either; then S4 on both. All stages use the same `<W>` and `<WORK>`, which both nodes must see.
+S3N2 replaces S3 after S3 failed twice on one node (see "S3 on two nodes (r3)" below).
 
 ## Tree
 
@@ -79,9 +81,10 @@ This folder only adds the runbook and its scripts. `preflight.py` checks that th
   `<cell>.failfast`, stops the Ray job, waits for the GPUs to free, and moves on to the next cell with
   `rc 97` in `<cell>.rc`. Without this, Miles retries `/generate` until `CELL_TIMEOUT` (3 h). It is a
   result: report it with `<cell>.failfast`.
-* **2-node only (S4):** the stage sets `NCCL_RUNTIME_CONNECT=0` and pins `NCCL_SOCKET_IFNAME` and
+* **2-node only (S3N2, S4):** the stage sets `NCCL_RUNTIME_CONNECT=0` and pins `NCCL_SOCKET_IFNAME` and
   `GLOO_SOCKET_IFNAME` to `IFNAME`. Pass the interface both nodes reach each other on (`IFNAME=<if>`); the
-  default is the interface of the default route. No tensor-parallel group spans the two nodes.
+  default is the interface of the default route. In S4 no tensor-parallel group spans the two nodes; in S3N2
+  the trainer's TP8 group and the rollout engine both span them.
 * Compile caches (Triton, Inductor, XDG) and `TMPDIR` live in a run-unique node-local `/tmp` directory that the
   stage removes at exit: a shared-FS cache races when ranks compile at the same time.
 * **Push only** the results branch `handoff/h100-k31-54-multiupdate-results-20261208`. No PR, no comment.
@@ -142,6 +145,7 @@ $SB --nodes=1 --gres=gpu:4 --time=03:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=
 $SB --nodes=1 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s3,TAG=r1 $S
 $SB --nodes=1 --gres=gpu:4 --time=01:30:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s2,TAG=r1 $S
 $SB --nodes=2 --gres=gpu:4 --time=03:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s4,TAG=r1,IFNAME=<if> $S
+$SB --nodes=2 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s3n2,TAG=r3,IFNAME=<if> $S
 ```
 
 F0 must finish before the others start; S1, S2 and S3 may run on different nodes at the same time.
@@ -149,6 +153,14 @@ F0 must finish before the others start; S1, S2 and S3 may run on different nodes
 **S3 rerun (r2).** Check this tip out into a new `<W2>`; do not move the `<W>` that S1, S2 or S4 run from.
 Run `f0` from `<W2>` with a new `TAG`: it builds `_C` there and keeps the existing fixtures (it prints
 "exists, kept"). Then run `s3` from `<W2>` with `TAG=r2`.
+
+**S3 on two nodes (r3).** Same steps from a new `<W3>` at this tip: `f0` with a new `TAG` (fixtures kept),
+then `s3n2` on two nodes with `TAG=r3` and `IFNAME`. Why: S3 on one node failed twice. In r1 (SGLang's base
+host copy on) freeing that copy outlasted Miles' 120 s tick; in r2 (copy off) the release took 0.3 s, but the
+first weight sync ran out of GPU memory in SGLang's LoRA stash (13 layers at rollout TP4: about 61 GB of
+weights per GPU of 93 GB). S3N2 runs the same two cells with the B200 13-layer layout, so each GPU holds about
+30 GB of weights, as on B200. The copy stays off (`S3_BASE_BACKUP`); SGLang keeps the launcher's memory
+fraction (0.7). The cells are `n2-l13-strict-sc-u3` (gated) and `n2-l13-native-sc-u3` (reported).
 Inside an existing allocation of the image you can run a stage by hand, once per node:
 
 ```bash
@@ -173,7 +185,7 @@ pinned host memory inside Miles' 120 s cell tick. In the first S3 attempt that c
 engine paused anyway, Miles never resumed it, and the next rollout's prefill hit the paused pool
 (`Pointer argument cannot be accessed from Triton`). With `off` the trainer keeps the base copy and
 re-sends the base at every weight sync, outside the tick. The B200 13-layer runs (TP8, 30 GB per GPU)
-finished that release in 15 s with the copy on.
+finished that release in 15 s with the copy on. S3N2 keeps the copy off.
 
 ### Pass
 
@@ -185,13 +197,13 @@ finished that release in 15 s with the copy on.
 | F0.K | F0 | both fixtures have the release schema: the B200 tensor count and key-set digest |
 | F0.C | F0 | `_C` is the checkout's build and has the #979 audit and base freeze guard |
 | C.rc | S1-S4 | every cell rc=0 and wrote its report |
-| C.U | S1, S3, S4 | every update valid (10, or 3 on 13 layers): the rollout acknowledged the new adapter, the frozen base digest unchanged, LoRA elements changed |
-| C.P | S1, S3, S4 | every rollout on the trainer's just-streamed policy: version lag 0, adapter lag 0 |
-| C.R | S1, S3, S4 | every step's adapter digest identical on all SGLang ranks (4 per engine; 8 in S4) |
-| C.K | S1, S3, S4 | the #993 checker accepts the run |
+| C.U | S1, S3, S3N2, S4 | every update valid (10, or 3 on 13 layers): the rollout acknowledged the new adapter, the frozen base digest unchanged, LoRA elements changed |
+| C.P | S1, S3, S3N2, S4 | every rollout on the trainer's just-streamed policy: version lag 0, adapter lag 0 |
+| C.R | S1, S3, S3N2, S4 | every step's adapter digest identical on all SGLang ranks (4 per engine; 8 in S3N2 and S4) |
+| C.K | S1, S3, S3N2, S4 | the #993 checker accepts the run |
 | C.L | strict cells | trainer and rollout readback `complete` and `fallback_free` on every process that ran the model |
 | C.O | strict cells | no outlier sample: no sample's mean logprob gap above 3x its step's median |
-| C.S | S3 | the cells used the recipe loss: score centering with `--rollout-top-logprobs-num 128` |
+| C.S | S3, S3N2 | the cells used the recipe loss: score centering with `--rollout-top-logprobs-num 128` |
 | N.C | S2 | the checker refuses both controls |
 | N.L | S2 | lag found from the control sync on (steps 2-4) and kept out of the kernel totals; 1 valid update before it |
 | N.V | S2 | skipped sync: version lag 1, 2, 3; stale adapter: version lag 0 and adapter lag 1 or more |
@@ -199,7 +211,8 @@ finished that release in 15 s with the copy on.
 C.O catches a request whose decode diverges on its own, as one sample did after another request finished
 early (the `kda_conv` pad-slot bug fixed in the pinned #1008 head). A whole-step mean hides that.
 
-The 13-layer native cell in S3 (stock Miles and SGLang kernels) is reported, not gated.
+The 13-layer native cell in S3 and S3N2 (stock Miles and SGLang kernels) is reported, not gated. S3N2's
+B200 reference is S3's (`reference/b200-reference.json`: 1 x 8 B200, the same TP8 layout).
 
 **Reported, not gates:**
 * per cell and step: the mean and max logprob gap, the share of tokens whose FP32 bits differ, the per-sample
@@ -216,6 +229,8 @@ for st in f0 s1 s2 s3 s4; do
   python3 <W>/h100-handoff/k31-54-multiupdate-20261208/scripts/collect.py <WORK>/runs/k31-54-$st-r1 <RES>/results/k31-54-$st-r1
 done
 ```
+
+Collect the reruns the same way, under their own names (`k31-54-s3-r2`, `k31-54-s3n2-r3`, ...).
 
 `collect.py` copies, per stage, the summary, gates, identity and stage logs, and per cell: `launch.json`,
 `row54/{report,checker,steps}.json`, the per-step token captures (gzipped, about 10 MB per cell), the last

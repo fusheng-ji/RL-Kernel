@@ -1,12 +1,14 @@
 #!/bin/bash
 # RFC #924 row 54 H100 handoff: one stage inside the Miles Kimi-K3.1 image, on every node of the allocation.
 #
-#   W=<W> WORK=<WORK> TAG=<tag> bash <W>/h100-handoff/k31-54-multiupdate-20261208/scripts/stage.sh f0|s1|s2|s3|s4
+#   W=<W> WORK=<WORK> TAG=<tag> bash <W>/h100-handoff/k31-54-multiupdate-20261208/scripts/stage.sh f0|s1|s2|s3|s3n2|s4
 #
 # f0: 1 GPU.  build _C for the visible GPU; write the 4- and 13-layer synthetic fixtures (MXFP4 experts).
 # s1: 1 node x 4 GPUs. 4 layers, strict and native, 10 updates each (11 rollouts).
 # s2: 1 node x 4 GPUs. 4 layers, strict, negative controls: stale adapter, skipped sync (4 updates each).
 # s3: 1 node x 4 GPUs. 13 layers, strict and native, 3 updates each, score-centering loss (top-128 logprobs).
+# s3n2: 2 nodes x 4 GPUs. S3's cells on the B200 13-layer layout: trainer TP8 / EP8 and one rollout engine of
+#       TP8 across both nodes (each GPU holds half of S3's weights).
 # s4: 2 nodes x 4 GPUs. 4 layers, strict, 10 updates.
 #
 # Run it through run_stage.sbatch (one task per node). On a multi-node stage, task 0 runs the cells and
@@ -15,7 +17,7 @@
 # (not a result: rerun with a new TAG).
 # A cell whose log shows an SGLang scheduler exception is stopped early and gets rc 97 in <cell>.rc.
 set -u
-STAGE=${1:?f0|s1|s2|s3|s4}
+STAGE=${1:?f0|s1|s2|s3|s3n2|s4}
 : "${W:?}" "${WORK:?}" "${TAG:?}"
 THIS=$W/h100-handoff/k31-54-multiupdate-20261208
 MILES=$WORK/src/miles-e48b551
@@ -28,7 +30,7 @@ NNODES=${SLURM_NNODES:-1}
 case $STAGE in
   f0) WANT_NODES=1; NGPU=1 ;;
   s1|s2|s3) WANT_NODES=1 ;;
-  s4) WANT_NODES=2 ;;
+  s3n2|s4) WANT_NODES=2 ;;
   *) echo "unknown stage $STAGE"; exit 2 ;;
 esac
 [ "$NNODES" = "$WANT_NODES" ] || { echo "stage $STAGE wants $WANT_NODES node(s), the allocation has $NNODES"; exit 96; }
@@ -42,6 +44,13 @@ case $STAGE in
   # weights, so SGLang would refuse to start
   s3) X13="--sglang-mem-fraction-static~${MEMFRAC13:-0.85}~--lora-base-cpu-backup~${S3_BASE_BACKUP:-off}"
       CELLS="l13-strict-sc-u3:13:4:strict:none:$X13 l13-native-sc-u3:13:4:native:none:$X13" ;;
+  # S3 on one node failed twice on H100 (13 layers at rollout TP4, about 61 GB of weights per GPU): with SGLang's
+  # base host copy on, freeing it outlasted Miles' 120 s tick; with it off, the first weight sync ran out of GPU
+  # memory. Two nodes halve the weights per GPU (the B200 run's TP8 layout); the trainer and the engine each span
+  # both nodes. The base host copy stays off (its release took 0.3 s on H100); SGLang keeps the launcher's
+  # memory fraction (0.7), as on B200.
+  s3n2) X13="--tp~8~--ep~8~--rollout-tp~8~--lora-base-cpu-backup~${S3_BASE_BACKUP:-off}"
+        CELLS="n2-l13-strict-sc-u3:13:4:strict:none:$X13 n2-l13-native-sc-u3:13:4:native:none:$X13" ;;
   # one trainer TP4 group and one rollout engine of TP4 per node (DP2): no tensor-parallel group spans nodes
   s4) CELLS="n2-l4-strict-u10:4:11:strict:none:--tp~4~--rollout-tp~4" ;;
 esac

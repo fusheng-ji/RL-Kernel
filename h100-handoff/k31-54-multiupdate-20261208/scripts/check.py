@@ -1,6 +1,6 @@
 """Gates of the row 54 H100 handoff. Writes <RUN>/gates.json and <RUN>/summary.txt.
 
-    python3 check.py f0|s1|s2|s3|s4 <RUN> --reference <b200-reference.json> \
+    python3 check.py f0|s1|s2|s3|s3n2|s4 <RUN> --reference <b200-reference.json> \
         [--nodes N --gpus-per-node G]
 
 summary.txt ends with K31_54_<STAGE>_PASS or K31_54_<STAGE>_FAIL. Every value the gates do not
@@ -118,7 +118,7 @@ def cell_gates(run: Path, name: str, ranks: int) -> tuple[dict, dict]:
             and u["rollout_acked_new_adapter"]
             for u in ups
         )
-        if name.startswith("l13"):
+        if launch.get("layers") == 13:
             args = launch.get("recipe_args", "")
             g["score_centering"] = (
                 launch.get("loss") == "recipe"
@@ -178,7 +178,11 @@ def main() -> int:
     ref = load(a.reference) or {}
     run = a.run
     gates: dict = {}
-    report: dict = {"stage": a.stage, "b200_reference": ref.get(a.stage)}
+    # S3N2 has the B200 13-layer layout (8 GPUs, TP8): S3's B200 numbers are its reference
+    report: dict = {
+        "stage": a.stage,
+        "b200_reference": ref.get({"s3n2": "s3"}.get(a.stage, a.stage)),
+    }
     c = (run / "rl_engine_C.txt").read_text().split() if (run / "rl_engine_C.txt").exists() else []
     gates["extension"] = len(c) >= 2 and c[-1] == "True"
     if a.stage == "f0":
@@ -218,12 +222,12 @@ def main() -> int:
     else:
         ranks = a.nodes * a.gpus_per_node
         cells = sorted(p.name[: -len(".rc")] for p in run.glob("*.rc"))
-        expected = {"s1": 2, "s2": 2, "s3": 2, "s4": 1}[a.stage]
+        expected = {"s1": 2, "s2": 2, "s3": 2, "s3n2": 2, "s4": 1}[a.stage]
         gates["cells_ran"] = len(cells) == expected
         for name in cells:
             g, info = cell_gates(run, name, ranks)
             # the 13-layer native cell is reported, not gated (stock SGLang / Miles kernels)
-            gated = not (a.stage == "s3" and info.get("arm") == "native")
+            gated = not (a.stage in ("s3", "s3n2") and info.get("arm") == "native")
             report[name] = {"gated": gated, "gates": g, **info}
             if gated:
                 for k, v in g.items():

@@ -8,6 +8,7 @@
 #     --export=ALL,W=<W>,WORK=<WORK>,STAGE=f0,TAG=r1 <W>/h100-handoff/k31-54-multiupdate-20261208/scripts/run_stage.sbatch
 #   sbatch <site options> --nodes=1 --gres=gpu:4 --time=<cap> --export=ALL,W=<W>,WORK=<WORK>,STAGE=s1,TAG=r1 <same>
 #   sbatch <site options> --nodes=2 --gres=gpu:4 --time=<cap> --export=ALL,W=<W>,WORK=<WORK>,STAGE=s4,TAG=r1,IFNAME=<if> <same>
+#   (s3n2 the same way: --nodes=2, IFNAME=<if>)
 set -u
 : "${W:?}" "${WORK:?}" "${STAGE:?}" "${TAG:?}"
 srun --ntasks-per-node=1 --container-image="$WORK/images/miles-kimi-k31.sqsh" --container-remap-root \
