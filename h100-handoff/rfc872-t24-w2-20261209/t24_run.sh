@@ -20,8 +20,14 @@ if [ "${1:-}" != "--inner" ]; then
   J=${1:?job id}; mapfile -t N < <(nodes_of "$J")
   CPN=$(scontrol show job "$J" | grep -oE 'NumCPUs=[0-9]+' | head -1 | cut -d= -f2)
   NN=$(scontrol show job "$J" | grep -oE 'NumNodes=[0-9]+' | head -1 | cut -d= -f2)
+  # GPUs for the step: what the selected stages use (W1-W3 use 1); T24_GPUS overrides.
+  # Without a GPU request the step sees no GPU on the node (S0 then fails "not an SM90 node").
+  G=${T24_GPUS:-1}
+  GPJ=$(scontrol show job "$J" | grep -oE 'AllocTRES=[^ ]*' | grep -oE 'gres/gpu=[0-9]+' | head -1 | cut -d= -f2)
+  GPN=$(( ${GPJ:-0} / NN ))
+  [ "$G" -le "$GPN" ] || { log "t24_run needs $G GPUs on one node, job $J has $GPN per node"; exit 1; }
   for v in SLURM_CPUS_PER_TASK SLURM_TRES_PER_TASK SLURM_CPUS_ON_NODE SLURM_JOB_CPUS_PER_NODE; do unset "$v"; done
-  srun --jobid="$J" --overlap -w "${N[0]}" --ntasks=1 -c $((CPN / NN)) -J t24_run \
+  srun --jobid="$J" --overlap -w "${N[0]}" --ntasks=1 -c $((CPN / NN)) --gres=gpu:"$G" -J t24_run \
     bash "$D/t24_run.sh" --inner > "$T24_OUT/t24-run.log" 2>&1
   rc=$?; log "t24_run exit=$rc"; exit $rc
 fi
@@ -73,7 +79,9 @@ export T24_STAGES=${T24_STAGES:-W1 W2 W3}
 want() { [[ " $T24_STAGES " == *" $1 "* ]]; }
 stage() {  # name cap_seconds gpus "VAR=value ..." pytest-args...
   local name=$1 cap=$2 gpus=$3 extra; read -ra extra <<< "$4"; shift 4
-  local vis; vis=$(seq -s, 0 $((gpus - 1)))
+  # The first $gpus of the GPUs this step was given (Slurm sets CUDA_VISIBLE_DEVICES; it need not start at 0).
+  local vis; vis=$(echo "${CUDA_VISIBLE_DEVICES:-$(seq -s, 0 7)}" | cut -d, -f1-"$gpus")
+  [ "$(echo "$vis" | tr ',' '\n' | grep -c .)" -ge "$gpus" ] || { st "$name SKIP needs $gpus GPUs, step has $vis"; return; }
   local t=$SECONDS
   echo "stage env: ${extra[*]:-(none)}" > "$O/stages/$name.env"
   env "${extra[@]}" CUDA_VISIBLE_DEVICES="$vis" timeout "$cap" python -m pytest -q -p no:cacheprovider -rfEs \
