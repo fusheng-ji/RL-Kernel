@@ -1,0 +1,1140 @@
+........................................................................ [ 11%]
+........................................................................ [ 22%]
+........................................................................ [ 33%]
+....ssssssssssssssssssssssssssssss................s.....ssssssssssssssss [ 44%]
+sss............FF.................s....................s.s.s.s.s..s.s.s. [ 56%]
+s.s.s.s.s.s.ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 67%]
+ssssssssssssss.......FFFFFFFF...................................ssssssss [ 78%]
+sssssss...........................ssss................s................. [ 89%]
+.......................................F.........................        [100%]
+=================================== FAILURES ===================================
+___________ test_triton_det_tp_matches_single_rank_and_replicates[2] ___________
+
+world_size = 2
+
+    @requires_triton_cuda
+    @pytest.mark.skipif(torch.cuda.device_count() < 2, reason="strict TP test needs two GPUs")
+    @pytest.mark.parametrize(
+        "world_size",
+        [2, pytest.param(4, marks=pytest.mark.skipif(torch.cuda.device_count() < 4, reason="4 GPUs"))],
+    )
+    def test_triton_det_tp_matches_single_rank_and_replicates(world_size):
+        context = mp.get_context("spawn")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            init_method = (Path(tmpdir) / "det_tp_init").as_uri()
+            result_queue = context.Queue()
+            processes = [
+                context.Process(
+                    target=_det_triton_tp_worker,
+                    args=(rank, world_size, init_method, result_queue),
+                )
+                for rank in range(world_size)
+            ]
+            results = []
+            try:
+                for process in processes:
+                    process.start()
+                for _ in range(world_size):
+                    try:
+                        results.append(result_queue.get(timeout=300))
+                    except queue.Empty:
+                        for process in processes:
+                            if process.is_alive():
+                                process.terminate()
+                        pytest.fail("timed out waiting for strict TP linear_logp workers")
+            finally:
+                for process in processes:
+                    process.join(timeout=30)
+                    if process.is_alive():
+                        process.terminate()
+        for result in results:
+>           assert result["ok"], result.get("tb")
+E           AssertionError: Traceback (most recent call last):
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 255, in _load_cuda_extension
+E                 from rl_engine import _C
+E             ImportError: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py)
+E             
+E             The above exception was the direct cause of the following exception:
+E             
+E             Traceback (most recent call last):
+E               File "<WORK>/p4/WB7/tests/ops/logprob/test_linear_logp.py", line 1590, in _det_triton_tp_worker
+E                 logp, lse = triton_deterministic_linear_logp_tp(
+E                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 859, in triton_deterministic_linear_logp_tp
+E                 return _DetTritonTensorParallelLinearLogpAutograd.apply(
+E                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/autograd/function.py", line 625, in apply
+E                 return super().apply(*args, **kwargs)  # type: ignore[misc]
+E                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 763, in forward
+E                 logp, lse, hidden_2d, weight_c, target_1d, temp = _det_tp_run(
+E                                                                   ^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 745, in _det_tp_run
+E                 logp, lse = _merge_tp_local_logp(local_lse, local_zt, tp_group=tp_group)
+E                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/reference/logprob/linear_logp.py", line 349, in _merge_tp_local_logp
+E                 collective = collective_for_group(
+E                              ^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 822, in collective_for_group
+E                 collective = create_deterministic_collective(
+E                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 778, in create_deterministic_collective
+E                 return DeterministicCollective(
+E                        ^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 220, in __init__
+E                 self._load_cuda_extension()
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 257, in _load_cuda_extension
+E                 raise RuntimeError(
+E             RuntimeError: the RL-Kernel CUDA extension is required; rebuild with `pip install --no-build-isolation -e .`
+E             
+E           assert False
+
+tests/ops/logprob/test_linear_logp.py:1701: AssertionError
+----------------------------- Captured stdout call -----------------------------
+WARNING 12-09 02:28:10 [RL-Kernel]: Core binary extension (_C) unavailable: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py). Falling back to native code.
+WARNING 12-09 02:28:10 [RL-Kernel]: Core binary extension (_C) unavailable: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py). Falling back to native code.
+WARNING 12-09 02:28:10 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+WARNING 12-09 02:28:10 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-09 02:28:11 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-09 02:28:11 [RL-Kernel]: KernelRegistry initialized for cuda
+INFO 12-09 02:28:11 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-09 02:28:11 [RL-Kernel]: KernelRegistry initialized for cuda
+----------------------------- Captured stderr call -----------------------------
+Process SpawnProcess-6:
+Traceback (most recent call last):
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 255, in _load_cuda_extension
+    from rl_engine import _C
+ImportError: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "<WORK>/p4/WB7/tests/ops/logprob/test_linear_logp.py", line 1590, in _det_triton_tp_worker
+    logp, lse = triton_deterministic_linear_logp_tp(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 859, in triton_deterministic_linear_logp_tp
+    return _DetTritonTensorParallelLinearLogpAutograd.apply(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/autograd/function.py", line 625, in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 763, in forward
+    logp, lse, hidden_2d, weight_c, target_1d, temp = _det_tp_run(
+                                                      ^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 745, in _det_tp_run
+    logp, lse = _merge_tp_local_logp(local_lse, local_zt, tp_group=tp_group)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/reference/logprob/linear_logp.py", line 349, in _merge_tp_local_logp
+    collective = collective_for_group(
+                 ^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 822, in collective_for_group
+    collective = create_deterministic_collective(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 778, in create_deterministic_collective
+    return DeterministicCollective(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 220, in __init__
+    self._load_cuda_extension()
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 257, in _load_cuda_extension
+    raise RuntimeError(
+RuntimeError: the RL-Kernel CUDA extension is required; rebuild with `pip install --no-build-isolation -e .`
+Process SpawnProcess-5:
+Traceback (most recent call last):
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 255, in _load_cuda_extension
+    from rl_engine import _C
+ImportError: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "<WORK>/p4/WB7/tests/ops/logprob/test_linear_logp.py", line 1590, in _det_triton_tp_worker
+    logp, lse = triton_deterministic_linear_logp_tp(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 859, in triton_deterministic_linear_logp_tp
+    return _DetTritonTensorParallelLinearLogpAutograd.apply(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/autograd/function.py", line 625, in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 763, in forward
+    logp, lse, hidden_2d, weight_c, target_1d, temp = _det_tp_run(
+                                                      ^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 745, in _det_tp_run
+    logp, lse = _merge_tp_local_logp(local_lse, local_zt, tp_group=tp_group)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/reference/logprob/linear_logp.py", line 349, in _merge_tp_local_logp
+    collective = collective_for_group(
+                 ^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 822, in collective_for_group
+    collective = create_deterministic_collective(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 778, in create_deterministic_collective
+    return DeterministicCollective(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 220, in __init__
+    self._load_cuda_extension()
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 257, in _load_cuda_extension
+    raise RuntimeError(
+RuntimeError: the RL-Kernel CUDA extension is required; rebuild with `pip install --no-build-isolation -e .`
+___________ test_triton_det_tp_matches_single_rank_and_replicates[4] ___________
+
+world_size = 4
+
+    @requires_triton_cuda
+    @pytest.mark.skipif(torch.cuda.device_count() < 2, reason="strict TP test needs two GPUs")
+    @pytest.mark.parametrize(
+        "world_size",
+        [2, pytest.param(4, marks=pytest.mark.skipif(torch.cuda.device_count() < 4, reason="4 GPUs"))],
+    )
+    def test_triton_det_tp_matches_single_rank_and_replicates(world_size):
+        context = mp.get_context("spawn")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            init_method = (Path(tmpdir) / "det_tp_init").as_uri()
+            result_queue = context.Queue()
+            processes = [
+                context.Process(
+                    target=_det_triton_tp_worker,
+                    args=(rank, world_size, init_method, result_queue),
+                )
+                for rank in range(world_size)
+            ]
+            results = []
+            try:
+                for process in processes:
+                    process.start()
+                for _ in range(world_size):
+                    try:
+                        results.append(result_queue.get(timeout=300))
+                    except queue.Empty:
+                        for process in processes:
+                            if process.is_alive():
+                                process.terminate()
+                        pytest.fail("timed out waiting for strict TP linear_logp workers")
+            finally:
+                for process in processes:
+                    process.join(timeout=30)
+                    if process.is_alive():
+                        process.terminate()
+        for result in results:
+>           assert result["ok"], result.get("tb")
+E           AssertionError: Traceback (most recent call last):
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 255, in _load_cuda_extension
+E                 from rl_engine import _C
+E             ImportError: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py)
+E             
+E             The above exception was the direct cause of the following exception:
+E             
+E             Traceback (most recent call last):
+E               File "<WORK>/p4/WB7/tests/ops/logprob/test_linear_logp.py", line 1590, in _det_triton_tp_worker
+E                 logp, lse = triton_deterministic_linear_logp_tp(
+E                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 859, in triton_deterministic_linear_logp_tp
+E                 return _DetTritonTensorParallelLinearLogpAutograd.apply(
+E                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/autograd/function.py", line 625, in apply
+E                 return super().apply(*args, **kwargs)  # type: ignore[misc]
+E                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 763, in forward
+E                 logp, lse, hidden_2d, weight_c, target_1d, temp = _det_tp_run(
+E                                                                   ^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 745, in _det_tp_run
+E                 logp, lse = _merge_tp_local_logp(local_lse, local_zt, tp_group=tp_group)
+E                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/reference/logprob/linear_logp.py", line 349, in _merge_tp_local_logp
+E                 collective = collective_for_group(
+E                              ^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 822, in collective_for_group
+E                 collective = create_deterministic_collective(
+E                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 778, in create_deterministic_collective
+E                 return DeterministicCollective(
+E                        ^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 220, in __init__
+E                 self._load_cuda_extension()
+E               File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 257, in _load_cuda_extension
+E                 raise RuntimeError(
+E             RuntimeError: the RL-Kernel CUDA extension is required; rebuild with `pip install --no-build-isolation -e .`
+E             
+E           assert False
+
+tests/ops/logprob/test_linear_logp.py:1701: AssertionError
+----------------------------- Captured stdout call -----------------------------
+WARNING 12-09 02:28:20 [RL-Kernel]: Core binary extension (_C) unavailable: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py). Falling back to native code.
+WARNING 12-09 02:28:20 [RL-Kernel]: Core binary extension (_C) unavailable: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py). Falling back to native code.
+WARNING 12-09 02:28:20 [RL-Kernel]: Core binary extension (_C) unavailable: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py). Falling back to native code.
+WARNING 12-09 02:28:20 [RL-Kernel]: Core binary extension (_C) unavailable: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py). Falling back to native code.
+WARNING 12-09 02:28:20 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+WARNING 12-09 02:28:20 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+WARNING 12-09 02:28:21 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+WARNING 12-09 02:28:21 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-09 02:28:21 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-09 02:28:21 [RL-Kernel]: KernelRegistry initialized for cuda
+INFO 12-09 02:28:22 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-09 02:28:22 [RL-Kernel]: KernelRegistry initialized for cuda
+INFO 12-09 02:28:22 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-09 02:28:22 [RL-Kernel]: KernelRegistry initialized for cuda
+INFO 12-09 02:28:22 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
+INFO 12-09 02:28:22 [RL-Kernel]: KernelRegistry initialized for cuda
+----------------------------- Captured stderr call -----------------------------
+Process SpawnProcess-10:
+Traceback (most recent call last):
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 255, in _load_cuda_extension
+    from rl_engine import _C
+ImportError: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "<WORK>/p4/WB7/tests/ops/logprob/test_linear_logp.py", line 1590, in _det_triton_tp_worker
+    logp, lse = triton_deterministic_linear_logp_tp(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 859, in triton_deterministic_linear_logp_tp
+    return _DetTritonTensorParallelLinearLogpAutograd.apply(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/autograd/function.py", line 625, in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 763, in forward
+    logp, lse, hidden_2d, weight_c, target_1d, temp = _det_tp_run(
+                                                      ^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 745, in _det_tp_run
+    logp, lse = _merge_tp_local_logp(local_lse, local_zt, tp_group=tp_group)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/reference/logprob/linear_logp.py", line 349, in _merge_tp_local_logp
+    collective = collective_for_group(
+                 ^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 822, in collective_for_group
+    collective = create_deterministic_collective(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 778, in create_deterministic_collective
+    return DeterministicCollective(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 220, in __init__
+    self._load_cuda_extension()
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 257, in _load_cuda_extension
+    raise RuntimeError(
+RuntimeError: the RL-Kernel CUDA extension is required; rebuild with `pip install --no-build-isolation -e .`
+Process SpawnProcess-8:
+Traceback (most recent call last):
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 255, in _load_cuda_extension
+    from rl_engine import _C
+ImportError: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "<WORK>/p4/WB7/tests/ops/logprob/test_linear_logp.py", line 1590, in _det_triton_tp_worker
+    logp, lse = triton_deterministic_linear_logp_tp(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 859, in triton_deterministic_linear_logp_tp
+    return _DetTritonTensorParallelLinearLogpAutograd.apply(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/autograd/function.py", line 625, in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 763, in forward
+    logp, lse, hidden_2d, weight_c, target_1d, temp = _det_tp_run(
+                                                      ^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 745, in _det_tp_run
+    logp, lse = _merge_tp_local_logp(local_lse, local_zt, tp_group=tp_group)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/reference/logprob/linear_logp.py", line 349, in _merge_tp_local_logp
+    collective = collective_for_group(
+                 ^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 822, in collective_for_group
+    collective = create_deterministic_collective(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 778, in create_deterministic_collective
+    return DeterministicCollective(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 220, in __init__
+    self._load_cuda_extension()
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 257, in _load_cuda_extension
+    raise RuntimeError(
+RuntimeError: the RL-Kernel CUDA extension is required; rebuild with `pip install --no-build-isolation -e .`
+Process SpawnProcess-9:
+Process SpawnProcess-7:
+Traceback (most recent call last):
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 255, in _load_cuda_extension
+    from rl_engine import _C
+ImportError: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "<WORK>/p4/WB7/tests/ops/logprob/test_linear_logp.py", line 1590, in _det_triton_tp_worker
+    logp, lse = triton_deterministic_linear_logp_tp(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 859, in triton_deterministic_linear_logp_tp
+    return _DetTritonTensorParallelLinearLogpAutograd.apply(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/autograd/function.py", line 625, in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 763, in forward
+    logp, lse, hidden_2d, weight_c, target_1d, temp = _det_tp_run(
+                                                      ^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 745, in _det_tp_run
+    logp, lse = _merge_tp_local_logp(local_lse, local_zt, tp_group=tp_group)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/reference/logprob/linear_logp.py", line 349, in _merge_tp_local_logp
+    collective = collective_for_group(
+                 ^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 822, in collective_for_group
+    collective = create_deterministic_collective(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 778, in create_deterministic_collective
+    return DeterministicCollective(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 220, in __init__
+    self._load_cuda_extension()
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 257, in _load_cuda_extension
+    raise RuntimeError(
+RuntimeError: the RL-Kernel CUDA extension is required; rebuild with `pip install --no-build-isolation -e .`
+Traceback (most recent call last):
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 255, in _load_cuda_extension
+    from rl_engine import _C
+ImportError: cannot import name '_C' from 'rl_engine' (<WORK>/p4/WB7/rl_engine/__init__.py)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "<WORK>/p4/WB7/tests/ops/logprob/test_linear_logp.py", line 1590, in _det_triton_tp_worker
+    logp, lse = triton_deterministic_linear_logp_tp(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 859, in triton_deterministic_linear_logp_tp
+    return _DetTritonTensorParallelLinearLogpAutograd.apply(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/autograd/function.py", line 625, in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 763, in forward
+    logp, lse, hidden_2d, weight_c, target_1d, temp = _det_tp_run(
+                                                      ^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/backends/shared/triton/logprob/linear_logp.py", line 745, in _det_tp_run
+    logp, lse = _merge_tp_local_logp(local_lse, local_zt, tp_group=tp_group)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/reference/logprob/linear_logp.py", line 349, in _merge_tp_local_logp
+    collective = collective_for_group(
+                 ^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 822, in collective_for_group
+    collective = create_deterministic_collective(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 778, in create_deterministic_collective
+    return DeterministicCollective(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 220, in __init__
+    self._load_cuda_extension()
+  File "<WORK>/p4/WB7/rl_engine/distributed/algorithms/collectives.py", line 257, in _load_cuda_extension
+    raise RuntimeError(
+RuntimeError: the RL-Kernel CUDA extension is required; rebuild with `pip install --no-build-isolation -e .`
+__________ test_accelerator_bins_preserve_exact_sum_under_repartition __________
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    def test_accelerator_bins_preserve_exact_sum_under_repartition():
+        generator = torch.Generator(device="cuda").manual_seed(71)
+        values = torch.randn(32769, generator=generator, device="cuda")
+        values[:4] = torch.tensor([2.0**-149, -(2.0**-126), 2.0**127, 0.0], device="cuda")
+>       full = integer_square_bins([values])
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:55: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL 'libnvrtc.so.12', handle 0 at 0x7fe20cce0ce0>
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/ctypes/__init__.py:379: OSError
+_________________ test_accelerator_device_context_is_restored __________________
+
+    @pytest.mark.skipif(torch.cuda.device_count() < 2, reason="two accelerators required")
+    def test_accelerator_device_context_is_restored():
+        current = torch.cuda.current_device()
+        other = (current + 1) % torch.cuda.device_count()
+        values = torch.tensor([3.0, -4.0], device=f"cuda:{other}")
+>       assert norm_from_bins(integer_square_bins([values]).cpu().tolist()) == 5.0
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:66: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL 'libnvrtc.so.12', handle 0 at 0x7fdfc0172b10>
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/ctypes/__init__.py:379: OSError
+_______ test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[1] _______
+
+length = 1
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length >= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+>       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL 'libnvrtc.so.12', handle 0 at 0x7fdfc0197ef0>
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/ctypes/__init__.py:379: OSError
+______ test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[31] _______
+
+length = 31
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length >= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+>       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL 'libnvrtc.so.12', handle 0 at 0x7fdf5e5a4950>
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/ctypes/__init__.py:379: OSError
+______ test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[32] _______
+
+length = 32
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length >= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+>       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL 'libnvrtc.so.12', handle 0 at 0x7fdf5e5a5e50>
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/ctypes/__init__.py:379: OSError
+______ test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[33] _______
+
+length = 33
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length >= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+>       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL 'libnvrtc.so.12', handle 0 at 0x7fdf5e5a6060>
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/ctypes/__init__.py:379: OSError
+______ test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[257] ______
+
+length = 257
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length >= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+>       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL 'libnvrtc.so.12', handle 0 at 0x7fdfc0171d90>
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/ctypes/__init__.py:379: OSError
+_____ test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[32771] _____
+
+length = 32771
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length >= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+>       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL 'libnvrtc.so.12', handle 0 at 0x7fdf5e5210a0>
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/ctypes/__init__.py:379: OSError
+______________ TestSingleRank.test_dispatch_resolves_this_backend ______________
+
+self = <tests.distributed.tp.test_distributed_grpo_loss.TestSingleRank object at 0x7fe20c977380>
+
+    def test_dispatch_resolves_this_backend(self):
+        from rl_engine.runtime.registry import kernel_registry
+    
+        _, _, contract = _run_single_rank()
+>       dispatched = kernel_registry.get_loss_op(contract)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'KernelRegistry' object has no attribute 'get_loss_op'
+
+tests/distributed/tp/test_distributed_grpo_loss.py:549: AttributeError
+=========================== short test summary info ============================
+FAILED tests/ops/logprob/test_linear_logp.py::test_triton_det_tp_matches_single_rank_and_replicates[2]
+FAILED tests/ops/logprob/test_linear_logp.py::test_triton_det_tp_matches_single_rank_and_replicates[4]
+FAILED tests/ops/norm/test_reproducible_norm.py::test_accelerator_bins_preserve_exact_sum_under_repartition
+FAILED tests/ops/norm/test_reproducible_norm.py::test_accelerator_device_context_is_restored
+FAILED tests/ops/norm/test_reproducible_norm.py::test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[1]
+FAILED tests/ops/norm/test_reproducible_norm.py::test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[31]
+FAILED tests/ops/norm/test_reproducible_norm.py::test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[32]
+FAILED tests/ops/norm/test_reproducible_norm.py::test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[33]
+FAILED tests/ops/norm/test_reproducible_norm.py::test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[257]
+FAILED tests/ops/norm/test_reproducible_norm.py::test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[32771]
+FAILED tests/distributed/tp/test_distributed_grpo_loss.py::TestSingleRank::test_dispatch_resolves_this_backend
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:895: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:904: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:913: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:921: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:933: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:940: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:948: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:957: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:974: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:991: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1007: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1025: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1036: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1052: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1072: batch_invariant_logp_sm90 kernel not compiled (needs KERNEL_ALIGN_FORCE_SM90=1 on an SM90/Hopper device).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1096: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1105: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1114: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1122: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1130: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1139: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1146: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1168: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1185: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1201: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1221: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1232: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1250: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1263: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_batch_invariant_logp.py:1286: batch_invariant_logp_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:620: Triton linear log-prob requires a MUSA device and Triton.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:707: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:721: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:732: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:769: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:808: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:833: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:863: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [2] tests/ops/logprob/test_linear_logp.py:896: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:926: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:953: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:978: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:1005: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:1030: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:1074: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:1086: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:1098: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:1121: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_linear_logp.py:1139: Fused linear log-prob SM90 kernel requires a Hopper (sm_90) GPU with the extension built KERNEL_ALIGN_FORCE_SM90=1.
+SKIPPED [1] tests/ops/logprob/test_logp.py:154: CUDA dispatch may select fused logp
+SKIPPED [4] tests/ops/norm/test_rms_norm.py:281: CUDA RMSNorm extension is not available
+SKIPPED [1] tests/ops/norm/test_rms_norm.py:320: CUDA RMSNorm extension is not available
+SKIPPED [10] tests/ops/norm/test_rms_norm.py:374: CUDA RMSNorm extension is not available
+SKIPPED [1] tests/ops/norm/test_rms_norm.py:415: CUDA RMSNorm extension is not available
+SKIPPED [12] tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [48] tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [6] tests/ops/norm/test_rms_norm.py:527: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [6] tests/ops/norm/test_rms_norm.py:551: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).
+SKIPPED [15] tests/ops/autograd/test_vjp_fp32.py:163: CUDA left-fold extension is unavailable
+SKIPPED [2] tests/distributed/tp/test_vocab_parallel_logp.py:601: requires a ROCm PyTorch build
+SKIPPED [2] tests/distributed/tp/test_vocab_parallel_logp.py:608: requires a ROCm PyTorch build
+SKIPPED [1] tests/validation/common/test_distributed_logprob_comparison.py:319: requires a ROCm PyTorch build
+11 failed, 471 passed, 159 skipped in 327.19s (0:05:27)
