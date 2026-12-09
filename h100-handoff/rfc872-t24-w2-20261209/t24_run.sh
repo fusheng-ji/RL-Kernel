@@ -7,6 +7,7 @@
 #       TP4 vocab shard and full vocab (12 cases)
 # Each stage has its own time cap; a failed stage does not stop the next one.
 # T24_STAGES selects stages (default "W1 W2 W3"; S0 always runs).
+# _C is built with KERNEL_ALIGN_DET_GEMM_SM90=1 and KERNEL_ALIGN_FORCE_SM90=1; S0 checks all three SM90 entry points.
 # All stages run with the cuBLASLt no-split-K startup contract (CUBLAS_WORKSPACE_CONFIG=:16:8,
 # CUBLASLT_WORKSPACE_SIZE=1), as the strict runtime does.
 # usage (login shell): bash t24_run.sh JOB     -> one srun step on the job's first node
@@ -46,7 +47,10 @@ git merge-base --is-ancestor "$EXPECT_BASE" HEAD || { st "S0 FAIL tree $head doe
   command -v ninja >/dev/null && echo "ninja: yes" || echo "ninja: no (slow build)"; } > "$O/build/build-check.txt" 2>&1
 grep -q "9.0" "$O/build/build-check.txt" || { st "S0 FAIL not an SM90 node"; exit 1; }
 t0=$SECONDS
-timeout 1800 env MAX_JOBS="${MAX_JOBS:-32}" python setup.py build_ext --inplace > "$O/build/build.log" 2>&1 \
+# KERNEL_ALIGN_DET_GEMM_SM90=1 compiles the det_gemm TMA kernels (W1 sm90 backend); KERNEL_ALIGN_FORCE_SM90=1
+# compiles rope_apply_sm90 (W2) and fused_linear_logp_sm90 (W3). Neither implies the other.
+timeout 1800 env KERNEL_ALIGN_DET_GEMM_SM90=1 KERNEL_ALIGN_FORCE_SM90=1 MAX_JOBS="${MAX_JOBS:-32}" \
+  python setup.py build_ext --inplace > "$O/build/build.log" 2>&1 \
   || { st "S0 FAIL build_ext (see build/build.log)"; exit 1; }
 echo "build seconds: $((SECONDS - t0))" >> "$O/build/build-check.txt"
 export PYTHONPATH=$T24_TREE
@@ -55,6 +59,14 @@ p = pathlib.Path(c.__file__).resolve(); root = pathlib.Path(os.environ["T24_TREE
 print("_C in tree", p.is_relative_to(root), "sha256", hashlib.sha256(p.read_bytes()).hexdigest()[:16])' \
   >> "$O/build/build-check.txt" 2>&1
 grep -q "_C in tree True" "$O/build/build-check.txt" || { st "S0 FAIL _C not loaded from this tree"; exit 1; }
+python -c 'import rl_engine._C as c
+f = getattr(c, "det_gemm_sm90_compiled", None)
+print("det_gemm_sm90_compiled", bool(f and f()))
+print("rope_apply_sm90", hasattr(c, "rope_apply_sm90"))
+print("fused_linear_logp_sm90", hasattr(c, "fused_linear_logp_sm90"))' >> "$O/build/build-check.txt" 2>&1
+for k in det_gemm_sm90_compiled rope_apply_sm90 fused_linear_logp_sm90; do
+  grep -q "^$k True" "$O/build/build-check.txt" || { st "S0 FAIL $k missing from _C (see build/build-check.txt)"; exit 1; }
+done
 st "S0 OK tree $head"
 
 export T24_STAGES=${T24_STAGES:-W1 W2 W3}
