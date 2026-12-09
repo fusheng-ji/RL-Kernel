@@ -1,0 +1,67 @@
+# Row 55 evidence (redacted)
+
+RFC #924 row 55 compares native Miles with Miles + RL-Kernel strict (items 39 #1003 and 40 #1008): per step and
+phase, throughput, and memory. It runs a reduced Kimi-K3.1 fixture (4 or 13 layers, 896 experts) on Miles
+`e48b551` for 6 steps, with step 0 excluded. Rows 53 / 57 (#992, #994, #995) are used as written.
+
+## What is where, newest first
+
+| Path | Hardware, code | Contents | Use for |
+| --- | --- | --- | --- |
+| `h100/` | H100, 4 per node. RL-Kernel `c2a940cc3`: row 55 `f0faf43f1` with #1008 `4577efc9b` (strict top-128, `kda_conv` pad-slot fix, logp host-sync fix) | Cells `l4-n1-sc-r1` and `l4-n1-policy-r1` (1 x 4, TP4 / EP4); `l4-n2-sc-r1` and `l4-n2-policy-r1` (2 x 4, TP4 / EP8, one rollout engine per node). Also `p0/prep.log` and `SUMMARY.md`. Every cell has `K31_55_CELL_PASS`, `gates.json`, a preflight record per node, `post/` (#992 / #994 / #995 logs and rc) and `cell/` in the B200 layout. `report/cells.json` and `report/charts/` come from `tools.validation.kimi_k31_perf_cells`. | **The current numbers** |
+| `dryrun-4577efc9b/` | B200, 4 of 8 GPUs (TP4 / EP4). RL-Kernel `ae0d32bd2`, the same code as `h100/` | The H100 handoff's own dry run: `l4-n1-policy`, **3 steps** (2 measured), `K31_55_CELL_PASS` | Checks that the H100 scripts run. A 3-step dry run, not a result |
+| `nsys-64f10a981/` | B200, 1 x 8. RL-Kernel at item 40 `64f10a981` | `nsys stats` exports of one 8 s strict rollout window per arm (native / strict / strict with native logp), and `summary.json` | Why rollout was 2x before the logp host-sync fix. Profiling only |
+| `item40-64f10a981/` | B200, 8 per node. Item 40 `64f10a981` | The four `policy_loss` cells rerun after strict top-128 and the pad-slot fix, but before the logp host-sync fix (rollout about 2x). `item40-caveat.json` notes the `kda_conv` pad-row bug in this revision. | Performance and memory only, not logp or consistency |
+| `l4-n1/`, `l13-n1/`, `l4-n2/`, `l13-n2/` | B200, 8 per node (TP8 = EP8 per node). RL-Kernel `8be4935ac`, before the pad-slot fix and strict top-128 | The first matched matrix, recipe `score_centering`: 4L / 13L on 1 / 2 nodes | The only 13-layer numbers. **Pre-fix** |
+| `l4-n1-policy/`, `l13-n1-policy/`, `l4-n2-policy/`, `l13-n2-policy/` | As above | The same layouts with Miles' `policy_loss` in both arms | **Pre-fix** |
+| `report/` | As the eight B200 cells | `cells.json`, per-cell charts and `perf-cells-ratio.png` over the eight `8be4935ac` cells. `seam-latency.json` / `.png` from `benchmarks/benchmark_kimi_k31_miles_seams.py` on 1 B200 at `8be4935ac` (ARITH v3) | Pre-fix |
+| `shared-cache/` | B200, earlier round | Both arms shared one JIT cache and native ran first, so their **perf numbers are NOT comparable**. Their conditions and provenance are valid. Also holds `l4-n1/aligned-sgldet/UNSUPPORTED.json` | Conditions only |
+| `flink-53-57-note.md` | | How #992 / #994 / #995 behaved on these runs | |
+
+Each cell folder, on either GPU, has the same parts:
+* `comparison.json`: #992 in its labelled scope mode. `score_centering` cells have a `comparison-check.v1`; `policy_loss` cells have a conditions-only record (loss substituted).
+* `performance.json` / `.png`: #994 `perf_report`. `score_centering` cells only.
+* Per arm: `run.json`, `command.txt`, `runtime.log`, `launch.json`, `perf.jsonl` (+ meta), and `raw/` probe and memory traces.
+* Per cell: `env.json`, `revisions.json` and `gpu-inventory.csv`; on B200 also `cotenant-jobs-per-node.txt`.
+* `bundle-probe.json`: #995 `create-probe`, verified.
+* `bundle-create-refusal.txt`: #995 `create` refused because no matching row 54 report exists.
+
+Not run:
+* The fixed-head B200 matrix (8 cells on `4577efc9b`), cancelled by Wenbo's call ("取消在b200上的验证任务，直接交个h100做").
+* The optional 13-layer 1-node B200 cells on the fixed head; B200 time went to other rows.
+* The optional 13-layer H100 cells on 2 x 4. 13 layers do not fit on 1 x 4 H100.
+
+## H100, the current numbers
+
+Strict / native, medians of steps 1-5. Decode is SGLang's batch throughput at 16 running requests, with CUDA graphs
+on in both arms. HBM is the per-GPU peak over all processes (NVML).
+
+| Cell | step | rollout | train | decode tok/s (native → strict) | peak HBM GiB (native → strict) |
+| --- | ---: | ---: | ---: | --- | --- |
+| 4L, 1 x 4, `score_centering` | 1.07 | 1.27 | 1.02 | 3463 → 2582 (0.75) | 53.1 → 47.8 |
+| 4L, 1 x 4, `policy_loss` | 1.02 | 1.20 | 0.96 | 4174 → 3444 (0.83) | 52.8 → 47.8 |
+| 4L, 2 x 4, `score_centering` | 1.00 | 1.23 | 0.85 * | 3346 → 2538 (0.76) | 35.6 → 34.5 |
+| 4L, 2 x 4, `policy_loss` | 0.97 | 1.21 | 0.52 * | 4172 → 3430 (0.82) | 35.6 → 34.5 |
+
+\* Not a strict speedup. On 2 nodes the native arm's train phase jumps between 36 s and 70-110 s from step to step,
+while the strict arm stays at 36-37 s. In the steps where native is at its floor, the two arms match (`perf.jsonl`
+per arm).
+
+Compared with B200: rollout was about 2x at `64f10a981` (`item40-64f10a981/`, `nsys-64f10a981/`) and 1.33x in the
+4-GPU dry run on the fixed code. On H100 it is 1.20-1.27x.
+
+## Provenance and redaction
+
+Every run builds `rl_engine._C` in its own source copy and loads that build (`env.json` `c_file`, preflight `G2`).
+Each arm has its own cold Triton / Inductor / XDG cache on node-local storage.
+
+The B200 cells were packed by `stages/pack_evidence.py`. `h100/` and `dryrun-4577efc9b/` were packed by the
+handoff's `collect.py` (`c271a176b`), which also re-creates and verifies the #995 probe on the redacted bytes.
+Placeholders:
+* paths: `<WORK>`, `<W>`, `<RES>`;
+* host names: `node0..`; DNS domains are removed;
+* private IPs: `10.0.0.N`;
+* the user: `user`; job IDs: `JOB`;
+* network devices: `<IFACE>`.
+
+The remaining `/data/` strings are `<WORK>/data/...` or Miles' module path `training_utils/data/rollout.py`.

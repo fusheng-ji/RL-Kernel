@@ -1,0 +1,1097 @@
+{
+  "schema": "kimi-k31.perf-cells.v1",
+  "cells": [
+    {
+      "cell": "4L-1node",
+      "checker_mode": "b200-reduced-fixture-scope-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout"
+      ],
+      "conditions_schema": "kimi-k31.comparison-conditions-only.v1",
+      "strict_provenance": {
+        "accepted": false,
+        "failures": [
+          "independent_logp is not true"
+        ],
+        "observed": {
+          "actual_mode": "strict",
+          "arm_env": [
+            "RL_KERNEL_KIMI_K31_PERF_DIR",
+            "RL_KERNEL_KIMI_K31_READBACK_DIR",
+            "RL_KERNEL_KIMI_K31_STRICT"
+          ],
+          "fallback_count": 0,
+          "independent_logp": false,
+          "rl_engine_c_sha256": "9d8e9ceb73eb1e4eef232a3f419a20e753ed93295f7cf9419afde1bf68b4ae43",
+          "rollout_backend_ids": [
+            "kda:kda-recurrent-cuda-v1",
+            "router_top16:k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+            "situ_glu:situ-glu-cuda-v1"
+          ],
+          "rollout_bound_seams": [
+            "kda",
+            "router_top16",
+            "situ_glu"
+          ],
+          "rollout_native_calls_on_bound_seams": 0,
+          "rollout_pending_seams": [
+            "attn_res",
+            "dense_projections",
+            "dsa_indexer_topk",
+            "dsa_sparse_attention",
+            "gated_mla_projections",
+            "lm_head_selected_logp",
+            "routed_experts_mxfp4"
+          ],
+          "rollout_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 8
+          },
+          "rollout_unbound_seams": [],
+          "train_backend_ids": [
+            "attn_res:cuda",
+            "dsa_topk:cuda",
+            "kda:cuda",
+            "rmsnorm:canonical",
+            "situ_glu:cuda"
+          ],
+          "trainer_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 10
+          },
+          "unbound": [
+            "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+            "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+            "entropy (miles compute_entropy_from_logits; metric only)",
+            "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+            "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+            "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)"
+          ]
+        }
+      },
+      "algorithm": "score_centering",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 1,
+          "ep": 8,
+          "pp": 1,
+          "tp": 8
+        },
+        "colocated": true,
+        "gpu": "B200",
+        "gpus_per_node": 8,
+        "nodes": 1,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 1,
+          "ep": 1,
+          "tp": 8
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-4layer-896e-fixture",
+        "layers": 4,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "l4-n1-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 620.1589624881744,
+          "measured_gpu_hours": 1.3781310277514986,
+          "generated_tokens_per_e2e_s": 1568.928385870991,
+          "optimized_tokens_per_e2e_s": 1568.928385870991,
+          "median_step_s": 128.16074132919312,
+          "median_phases_s": {
+            "rollout_s": 55.292120933532715,
+            "train_s": 44.21327304840088,
+            "logprob_s": 17.56649684906006,
+            "sync_s": 5.911936044692993
+          },
+          "peak_hbm_gib_per_rank": 44.56805419921875,
+          "peak_host_gib_per_node": 366.21106719970703,
+          "gpu_hours_per_million_generated_tokens": 1.416394936973847,
+          "trainer_allocator_peak_gib": 18.616372108459473,
+          "median_other_s": 18.901398181915283,
+          "steps_s": [
+            494.3364131450653,
+            132.78231763839722,
+            128.16074132919312,
+            131.7459373474121,
+            121.42623043060303,
+            106.04373574256897
+          ]
+        },
+        "strict": {
+          "run_id": "l4-n1-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 608.2238690853119,
+          "measured_gpu_hours": 1.3516085979673598,
+          "generated_tokens_per_e2e_s": 1579.176761748029,
+          "optimized_tokens_per_e2e_s": 1579.176761748029,
+          "median_step_s": 121.53706812858582,
+          "median_phases_s": {
+            "rollout_s": 53.28963232040405,
+            "train_s": 44.874716997146606,
+            "logprob_s": 17.240437746047974,
+            "sync_s": 5.5534422397613525
+          },
+          "peak_hbm_gib_per_rank": 38.85516357421875,
+          "peak_host_gib_per_node": 362.43115234375,
+          "gpu_hours_per_million_generated_tokens": 1.4072029655264118,
+          "trainer_allocator_peak_gib": 17.17488193511963,
+          "median_other_s": 17.913707733154297,
+          "steps_s": [
+            139.69722986221313,
+            123.0687096118927,
+            120.59049367904663,
+            129.95592188835144,
+            121.53706812858582,
+            113.0716757774353
+          ]
+        }
+      },
+      "perf_comparable": false,
+      "perf_note": "shared JIT cache between arms",
+      "deltas": {}
+    },
+    {
+      "cell": "13L-1node",
+      "checker_mode": "b200-reduced-fixture-scope-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout"
+      ],
+      "conditions_schema": "kimi-k31.comparison-conditions-only.v1",
+      "strict_provenance": {
+        "accepted": false,
+        "failures": [
+          "independent_logp is not true"
+        ],
+        "observed": {
+          "actual_mode": "strict",
+          "arm_env": [
+            "RL_KERNEL_KIMI_K31_PERF_DIR",
+            "RL_KERNEL_KIMI_K31_READBACK_DIR",
+            "RL_KERNEL_KIMI_K31_STRICT"
+          ],
+          "fallback_count": 0,
+          "independent_logp": false,
+          "rl_engine_c_sha256": "8d71258269a72e9e3235edfc91a56f47c6308e992134ed0acf631bc7482a5114",
+          "rollout_backend_ids": [
+            "kda:kda-recurrent-cuda-v1",
+            "router_top16:k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+            "situ_glu:situ-glu-cuda-v1"
+          ],
+          "rollout_bound_seams": [
+            "kda",
+            "router_top16",
+            "situ_glu"
+          ],
+          "rollout_native_calls_on_bound_seams": 0,
+          "rollout_pending_seams": [
+            "attn_res",
+            "dense_projections",
+            "dsa_indexer_topk",
+            "dsa_sparse_attention",
+            "gated_mla_projections",
+            "lm_head_selected_logp",
+            "routed_experts_mxfp4"
+          ],
+          "rollout_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 8
+          },
+          "rollout_unbound_seams": [],
+          "train_backend_ids": [
+            "attn_res:cuda",
+            "dsa_topk:cuda",
+            "kda:cuda",
+            "rmsnorm:canonical",
+            "situ_glu:cuda"
+          ],
+          "trainer_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 9
+          },
+          "unbound": [
+            "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+            "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+            "entropy (miles compute_entropy_from_logits; metric only)",
+            "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+            "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+            "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)"
+          ]
+        }
+      },
+      "algorithm": "score_centering",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 1,
+          "ep": 8,
+          "pp": 1,
+          "tp": 8
+        },
+        "colocated": true,
+        "gpu": "B200",
+        "gpus_per_node": 8,
+        "nodes": 1,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 1,
+          "ep": 1,
+          "tp": 8
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-13layer-896e-fixture",
+        "layers": 13,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "l13-n1-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 1432.5602922439575,
+          "measured_gpu_hours": 3.1834673160976834,
+          "generated_tokens_per_e2e_s": 674.663401765858,
+          "optimized_tokens_per_e2e_s": 674.663401765858,
+          "median_step_s": 286.5073199272156,
+          "median_phases_s": {
+            "rollout_s": 85.09892654418945,
+            "train_s": 143.65157961845398,
+            "logprob_s": 54.398829221725464,
+            "sync_s": 10.731730461120605
+          },
+          "peak_hbm_gib_per_rank": 68.73797607421875,
+          "peak_host_gib_per_node": 762.9931678771973,
+          "gpu_hours_per_million_generated_tokens": 3.2938235813678314,
+          "trainer_allocator_peak_gib": 40.77051067352295,
+          "median_other_s": 42.72033357620239,
+          "steps_s": [
+            630.4516582489014,
+            341.1809792518616,
+            286.70803689956665,
+            279.5559058189392,
+            286.5073199272156,
+            238.6080503463745
+          ]
+        },
+        "strict": {
+          "run_id": "l13-n1-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 1431.106270313263,
+          "measured_gpu_hours": 3.1802361562516954,
+          "generated_tokens_per_e2e_s": 675.539629763748,
+          "optimized_tokens_per_e2e_s": 675.539629763748,
+          "median_step_s": 292.7967269420624,
+          "median_phases_s": {
+            "rollout_s": 95.06565594673157,
+            "train_s": 144.51686334609985,
+            "logprob_s": 49.04134964942932,
+            "sync_s": 10.819693326950073
+          },
+          "peak_hbm_gib_per_rank": 62.65985107421875,
+          "peak_host_gib_per_node": 757.0428924560547,
+          "gpu_hours_per_million_generated_tokens": 3.2895512332849886,
+          "trainer_allocator_peak_gib": 39.33306646347046,
+          "median_other_s": 42.4739773273468,
+          "steps_s": [
+            309.2984480857849,
+            293.8755588531494,
+            292.7967269420624,
+            292.71812200546265,
+            296.1342394351959,
+            255.58162307739258
+          ]
+        }
+      },
+      "perf_comparable": false,
+      "perf_note": "shared JIT cache between arms",
+      "deltas": {}
+    },
+    {
+      "cell": "4L-2node",
+      "checker_mode": "b200-reduced-fixture-scope-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout"
+      ],
+      "conditions_schema": "kimi-k31.comparison-check.v1",
+      "strict_provenance": {
+        "accepted": true
+      },
+      "algorithm": "score_centering",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 2,
+          "ep": 8,
+          "pp": 1,
+          "tp": 8
+        },
+        "colocated": true,
+        "gpu": "B200",
+        "gpus_per_node": 8,
+        "nodes": 2,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 2,
+          "ep": 1,
+          "tp": 8
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-4layer-896e-fixture",
+        "layers": 4,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "l4-n2-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 464.3473770618439,
+          "measured_gpu_hours": 2.063766120274862,
+          "generated_tokens_per_e2e_s": 2067.36604409019,
+          "optimized_tokens_per_e2e_s": 2067.36604409019,
+          "median_step_s": 89.4021565914154,
+          "median_phases_s": {
+            "rollout_s": 31.500123739242554,
+            "train_s": 36.29404592514038,
+            "logprob_s": 17.474684953689575,
+            "sync_s": 6.173305034637451
+          },
+          "peak_hbm_gib_per_rank": 45.14031982421875,
+          "peak_host_gib_per_node": 363.13494873046875,
+          "gpu_hours_per_million_generated_tokens": 2.149810120539328,
+          "trainer_allocator_peak_gib": 18.51435613632202,
+          "median_other_s": 17.834795475006104,
+          "steps_s": [
+            354.72636008262634,
+            88.23000884056091,
+            122.7110276222229,
+            89.4021565914154,
+            91.76996636390686,
+            72.2342176437378
+          ]
+        },
+        "strict": {
+          "run_id": "l4-n2-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 409.6235246658325,
+          "measured_gpu_hours": 1.8205489985148111,
+          "generated_tokens_per_e2e_s": 2379.321355615725,
+          "optimized_tokens_per_e2e_s": 2379.321355615725,
+          "median_step_s": 84.87249875068665,
+          "median_phases_s": {
+            "rollout_s": 28.039777040481567,
+            "train_s": 33.08691668510437,
+            "logprob_s": 12.711089849472046,
+            "sync_s": 6.11636209487915
+          },
+          "peak_hbm_gib_per_rank": 39.09722900390625,
+          "peak_host_gib_per_node": 360.6037406921387,
+          "gpu_hours_per_million_generated_tokens": 1.8679462670961078,
+          "trainer_allocator_peak_gib": 17.04603862762451,
+          "median_other_s": 17.733864068984985,
+          "steps_s": [
+            98.47591257095337,
+            85.96749138832092,
+            83.32688331604004,
+            84.87249875068665,
+            86.00410151481628,
+            69.45254969596863
+          ]
+        }
+      },
+      "perf_comparable": false,
+      "perf_note": "shared JIT cache between arms",
+      "deltas": {}
+    },
+    {
+      "cell": "13L-2node",
+      "checker_mode": "b200-reduced-fixture-scope-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout"
+      ],
+      "conditions_schema": "kimi-k31.comparison-check.v1",
+      "strict_provenance": {
+        "accepted": true
+      },
+      "algorithm": "score_centering",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 2,
+          "ep": 8,
+          "pp": 1,
+          "tp": 8
+        },
+        "colocated": true,
+        "gpu": "B200",
+        "gpus_per_node": 8,
+        "nodes": 2,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 2,
+          "ep": 1,
+          "tp": 8
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-13layer-896e-fixture",
+        "layers": 13,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "l13-n2-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 941.1850917339325,
+          "measured_gpu_hours": 4.183044852150811,
+          "generated_tokens_per_e2e_s": 1024.9291116828488,
+          "optimized_tokens_per_e2e_s": 1024.9291116828488,
+          "median_step_s": 179.46735954284668,
+          "median_phases_s": {
+            "rollout_s": 44.28280830383301,
+            "train_s": 86.6005585193634,
+            "logprob_s": 33.926342487335205,
+            "sync_s": 11.45007848739624
+          },
+          "peak_hbm_gib_per_rank": 68.53472900390625,
+          "peak_host_gib_per_node": 727.3804473876953,
+          "gpu_hours_per_million_generated_tokens": 4.336343259044554,
+          "trainer_allocator_peak_gib": 40.266648292541504,
+          "median_other_s": 43.451584339141846,
+          "steps_s": [
+            423.28538966178894,
+            179.118670463562,
+            216.83222889900208,
+            212.38547277450562,
+            179.46735954284668,
+            153.3813600540161
+          ]
+        },
+        "strict": {
+          "run_id": "l13-n2-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 937.7857327461243,
+          "measured_gpu_hours": 4.167936589982775,
+          "generated_tokens_per_e2e_s": 1027.4895067750563,
+          "optimized_tokens_per_e2e_s": 1027.4895067750563,
+          "median_step_s": 189.01527571678162,
+          "median_phases_s": {
+            "rollout_s": 50.27891492843628,
+            "train_s": 88.81144165992737,
+            "logprob_s": 33.97612929344177,
+            "sync_s": 11.41921877861023
+          },
+          "peak_hbm_gib_per_rank": 62.47418212890625,
+          "peak_host_gib_per_node": 724.998477935791,
+          "gpu_hours_per_million_generated_tokens": 4.325537550640356,
+          "trainer_allocator_peak_gib": 38.81190299987793,
+          "median_other_s": 42.94272065162659,
+          "steps_s": [
+            227.66961288452148,
+            206.88745760917664,
+            187.98693370819092,
+            189.01527571678162,
+            192.6035075187683,
+            161.2925581932068
+          ]
+        }
+      },
+      "perf_comparable": false,
+      "perf_note": "shared JIT cache between arms",
+      "deltas": {}
+    },
+    {
+      "cell": "4L-1node-policy",
+      "checker_mode": "b200-reduced-fixture-scope-and-loss-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout",
+        "algorithm"
+      ],
+      "conditions_schema": "kimi-k31.comparison-conditions-only.v1",
+      "strict_provenance": {
+        "accepted": true,
+        "failures": [],
+        "observed": {
+          "actual_mode": "strict",
+          "arm_env": [
+            "RL_KERNEL_KIMI_K31_PERF_DIR",
+            "RL_KERNEL_KIMI_K31_READBACK_DIR",
+            "RL_KERNEL_KIMI_K31_STRICT"
+          ],
+          "fallback_count": 0,
+          "independent_logp": true,
+          "rl_engine_c_sha256": "56edf32829520ff6853cb8e7d8f0e26046e78a9bc582505b1430622c670ac894",
+          "rollout_backend_ids": [
+            "kda:kda-recurrent-cuda-v1",
+            "router_top16:k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+            "situ_glu:situ-glu-cuda-v1"
+          ],
+          "rollout_bound_seams": [
+            "kda",
+            "router_top16",
+            "situ_glu"
+          ],
+          "rollout_native_calls_on_bound_seams": 0,
+          "rollout_pending_seams": [
+            "attn_res",
+            "dense_projections",
+            "dsa_indexer_topk",
+            "dsa_sparse_attention",
+            "gated_mla_projections",
+            "lm_head_selected_logp",
+            "routed_experts_mxfp4"
+          ],
+          "rollout_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 8
+          },
+          "rollout_unbound_seams": [],
+          "train_backend_ids": [
+            "attn_res:cuda",
+            "dsa_topk:cuda",
+            "kda:cuda",
+            "logp:cuda",
+            "rmsnorm:canonical",
+            "situ_glu:cuda"
+          ],
+          "trainer_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 9
+          },
+          "unbound": [
+            "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+            "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+            "entropy (miles compute_entropy_from_logits; metric only)",
+            "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+            "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+            "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)"
+          ]
+        }
+      },
+      "algorithm": "policy_loss",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 1,
+          "ep": 8,
+          "pp": 1,
+          "tp": 8
+        },
+        "colocated": true,
+        "gpu": "B200",
+        "gpus_per_node": 8,
+        "nodes": 1,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 1,
+          "ep": 1,
+          "tp": 8
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-4layer-896e-fixture",
+        "layers": 4,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "l4-n1-policy-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 570.6906101703644,
+          "measured_gpu_hours": 1.268201355934143,
+          "generated_tokens_per_e2e_s": 1696.9177041670716,
+          "optimized_tokens_per_e2e_s": 1696.9177041670716,
+          "median_step_s": 105.26431560516357,
+          "median_phases_s": {
+            "rollout_s": 37.34713387489319,
+            "train_s": 44.459083557128906,
+            "logprob_s": 17.097853422164917,
+            "sync_s": 5.841090679168701
+          },
+          "peak_hbm_gib_per_rank": 44.61883544921875,
+          "peak_host_gib_per_node": 358.7597198486328,
+          "gpu_hours_per_million_generated_tokens": 1.3095639327500534,
+          "trainer_allocator_peak_gib": 18.593780040740967,
+          "median_other_s": 17.454441785812378,
+          "steps_s": [
+            434.03835916519165,
+            105.22523951530457,
+            107.14815783500671,
+            155.85754251480103,
+            105.26431560516357,
+            97.1953547000885
+          ]
+        },
+        "strict": {
+          "run_id": "l4-n1-policy-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 509.6252670288086,
+          "measured_gpu_hours": 1.1325005933973524,
+          "generated_tokens_per_e2e_s": 1878.7981325617327,
+          "optimized_tokens_per_e2e_s": 1878.7981325617327,
+          "median_step_s": 104.82316875457764,
+          "median_phases_s": {
+            "rollout_s": 36.795081615448,
+            "train_s": 45.54610991477966,
+            "logprob_s": 17.24916648864746,
+            "sync_s": 5.524506330490112
+          },
+          "peak_hbm_gib_per_rank": 38.96258544921875,
+          "peak_host_gib_per_node": 354.43830490112305,
+          "gpu_hours_per_million_generated_tokens": 1.1827892436704908,
+          "trainer_allocator_peak_gib": 17.174309730529785,
+          "median_other_s": 17.147963285446167,
+          "steps_s": [
+            133.19966983795166,
+            106.47249460220337,
+            105.32723712921143,
+            104.506422996521,
+            104.82316875457764,
+            88.49594354629517
+          ]
+        }
+      },
+      "perf_comparable": false,
+      "perf_note": "shared JIT cache between arms",
+      "deltas": {}
+    },
+    {
+      "cell": "13L-1node-policy",
+      "checker_mode": "b200-reduced-fixture-scope-and-loss-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout",
+        "algorithm"
+      ],
+      "conditions_schema": "kimi-k31.comparison-conditions-only.v1",
+      "strict_provenance": {
+        "accepted": true,
+        "failures": [],
+        "observed": {
+          "actual_mode": "strict",
+          "arm_env": [
+            "RL_KERNEL_KIMI_K31_PERF_DIR",
+            "RL_KERNEL_KIMI_K31_READBACK_DIR",
+            "RL_KERNEL_KIMI_K31_STRICT"
+          ],
+          "fallback_count": 0,
+          "independent_logp": true,
+          "rl_engine_c_sha256": "5f81fa60acd3234e6b45a538031cb2f9024ebc167bb81b1045fb5b8529dec707",
+          "rollout_backend_ids": [
+            "kda:kda-recurrent-cuda-v1",
+            "router_top16:k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+            "situ_glu:situ-glu-cuda-v1"
+          ],
+          "rollout_bound_seams": [
+            "kda",
+            "router_top16",
+            "situ_glu"
+          ],
+          "rollout_native_calls_on_bound_seams": 0,
+          "rollout_pending_seams": [
+            "attn_res",
+            "dense_projections",
+            "dsa_indexer_topk",
+            "dsa_sparse_attention",
+            "gated_mla_projections",
+            "lm_head_selected_logp",
+            "routed_experts_mxfp4"
+          ],
+          "rollout_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 8
+          },
+          "rollout_unbound_seams": [],
+          "train_backend_ids": [
+            "attn_res:cuda",
+            "dsa_topk:cuda",
+            "kda:cuda",
+            "logp:cuda",
+            "rmsnorm:canonical",
+            "situ_glu:cuda"
+          ],
+          "trainer_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 9
+          },
+          "unbound": [
+            "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+            "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+            "entropy (miles compute_entropy_from_logits; metric only)",
+            "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+            "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+            "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)"
+          ]
+        }
+      },
+      "algorithm": "policy_loss",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 1,
+          "ep": 8,
+          "pp": 1,
+          "tp": 8
+        },
+        "colocated": true,
+        "gpu": "B200",
+        "gpus_per_node": 8,
+        "nodes": 1,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 1,
+          "ep": 1,
+          "tp": 8
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-13layer-896e-fixture",
+        "layers": 13,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "l13-n1-policy-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 1360.5354754924774,
+          "measured_gpu_hours": 3.023412167761061,
+          "generated_tokens_per_e2e_s": 711.3118455435313,
+          "optimized_tokens_per_e2e_s": 711.3118455435313,
+          "median_step_s": 282.7800281047821,
+          "median_phases_s": {
+            "rollout_s": 75.99351954460144,
+            "train_s": 151.6440863609314,
+            "logprob_s": 57.82690763473511,
+            "sync_s": 11.175469636917114
+          },
+          "peak_hbm_gib_per_rank": 68.73211669921875,
+          "peak_host_gib_per_node": 763.3403816223145,
+          "gpu_hours_per_million_generated_tokens": 3.1241181152046837,
+          "trainer_allocator_peak_gib": 40.76957082748413,
+          "median_other_s": 42.63994336128235,
+          "steps_s": [
+            660.126627445221,
+            285.13391757011414,
+            284.0311496257782,
+            282.7800281047821,
+            268.4881591796875,
+            240.10222101211548
+          ]
+        },
+        "strict": {
+          "run_id": "l13-n1-policy-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 1430.826814174652,
+          "measured_gpu_hours": 3.179615142610338,
+          "generated_tokens_per_e2e_s": 678.5573141219371,
+          "optimized_tokens_per_e2e_s": 678.5573141219371,
+          "median_step_s": 291.65865564346313,
+          "median_phases_s": {
+            "rollout_s": 89.71735620498657,
+            "train_s": 147.95317006111145,
+            "logprob_s": 49.95089507102966,
+            "sync_s": 11.213561296463013
+          },
+          "peak_hbm_gib_per_rank": 63.15985107421875,
+          "peak_host_gib_per_node": 758.8106842041016,
+          "gpu_hours_per_million_generated_tokens": 3.274921920335955,
+          "trainer_allocator_peak_gib": 39.333411693573,
+          "median_other_s": 42.87336277961731,
+          "steps_s": [
+            312.70953917503357,
+            292.4532594680786,
+            291.65865564346313,
+            299.85790610313416,
+            288.1649532318115,
+            258.6920397281647
+          ]
+        }
+      },
+      "perf_comparable": false,
+      "perf_note": "shared JIT cache between arms",
+      "deltas": {}
+    }
+  ],
+  "pending": [
+    "all cells above: shared JIT cache between arms, perf not comparable; conditions and provenance valid",
+    "comparable cells (one cache per arm): 4L and 13L score_centering and policy_loss, 1 and 2 nodes (queued; item 39 d27736766 / ARITH v3, except 13L-1node score_centering on baa7129cf / v2)"
+  ],
+  "scope": "reduced-fixture B200 cells; measured window only; phases may overlap; not billed GPU-hours",
+  "kernel_latency": {
+    "device": "NVIDIA B200",
+    "capability": [
+      10,
+      0
+    ],
+    "torch": "2.14.1+cu130",
+    "warmup": 10,
+    "iters": 50,
+    "tokens": 4096,
+    "tp": 8,
+    "timing": "CUDA events per call, median of timed calls; forward under no_grad",
+    "rows": [
+      {
+        "op": "situ_glu",
+        "case": "dense_mlp",
+        "shape": [
+          4096,
+          8448
+        ],
+        "native_impl": "miles_plugins.models.kimi_k3.ops.situ_and_mul",
+        "strict_impl": "situ-glu-cuda-v1",
+        "native_fwd_ms": 0.40959998965263367,
+        "native_fwdbwd_ms": 0.9673120081424713,
+        "strict_fwd_ms": 0.04771199822425842,
+        "strict_fwdbwd_ms": 0.6012639999389648,
+        "strict_over_native_fwd": 0.1164843736073362,
+        "strict_over_native_fwdbwd": 0.6215822763263031
+      },
+      {
+        "op": "situ_glu",
+        "case": "routed_expert",
+        "shape": [
+          4096,
+          6144
+        ],
+        "native_impl": "miles_plugins.models.kimi_k3.ops.situ_and_mul",
+        "strict_impl": "situ-glu-cuda-v1",
+        "native_fwd_ms": 0.2955839931964874,
+        "native_fwdbwd_ms": 0.7813119888305664,
+        "strict_fwd_ms": 0.03518399968743324,
+        "strict_fwdbwd_ms": 0.5960319936275482,
+        "strict_over_native_fwd": 0.11903215497885544,
+        "strict_over_native_fwdbwd": 0.7628604221466803
+      },
+      {
+        "op": "attn_res",
+        "case": "two_block_rows",
+        "shape": [
+          4096,
+          3,
+          7168
+        ],
+        "native_impl": "miles_plugins.models.kimi_k3.ops.attn_res_aggregate",
+        "strict_impl": "attn-res-cuda-v1",
+        "native_fwd_ms": 1.429199993610382,
+        "native_fwdbwd_ms": 4.401311874389648,
+        "strict_fwd_ms": 0.10886400192975998,
+        "strict_fwdbwd_ms": 0.7993279993534088,
+        "strict_over_native_fwd": 0.07617128632554254,
+        "strict_over_native_fwdbwd": 0.18161130639356374
+      },
+      {
+        "op": "rmsnorm",
+        "case": "te_hidden",
+        "shape": [
+          4096,
+          7168
+        ],
+        "native_impl": "transformer_engine.pytorch.RMSNorm",
+        "strict_impl": "canonical-rms-norm",
+        "native_fwd_ms": 0.11619199812412262,
+        "native_fwdbwd_ms": 0.7709600031375885,
+        "strict_fwd_ms": 0.0873280018568039,
+        "strict_fwdbwd_ms": 2.6655839681625366,
+        "strict_over_native_fwd": 0.7515836139035613,
+        "strict_over_native_fwdbwd": 3.4574867143747614
+      },
+      {
+        "op": "rmsnorm",
+        "case": "kimi_latent_q",
+        "shape": [
+          4096,
+          1536
+        ],
+        "native_impl": "miles_plugins.models.kimi_k3.layers.KimiRMSNorm",
+        "strict_impl": "canonical-rms-norm",
+        "native_fwd_ms": 0.08857599645853043,
+        "native_fwdbwd_ms": 0.7920159995555878,
+        "strict_fwd_ms": 0.029664000496268272,
+        "strict_fwdbwd_ms": 1.3607040047645569,
+        "strict_over_native_fwd": 0.3348988629233924,
+        "strict_over_native_fwdbwd": 1.7180259054464413
+      },
+      {
+        "op": "dsa_topk",
+        "case": "top2048_fp32",
+        "shape": [
+          4096,
+          4096
+        ],
+        "native_impl": "torch.topk (Miles torch DSA top-k backend semantics)",
+        "strict_impl": "stable-topk-cuda-dsa-k31",
+        "native_fwd_ms": 0.5196320116519928,
+        "strict_fwd_ms": 0.38737601041793823,
+        "strict_over_native_fwd": 0.7454814209509694
+      },
+      {
+        "op": "logp",
+        "case": "tp8_vocab_shard",
+        "shape": [
+          4096,
+          20480
+        ],
+        "native_impl": "miles...math_utils.compute_log_probs",
+        "strict_impl": "cuda-vocab-parallel-logp-ws2",
+        "native_fwd_ms": 0.7895679771900177,
+        "native_fwdbwd_ms": 1.0884159803390503,
+        "strict_fwd_ms": 0.8922400176525116,
+        "strict_fwdbwd_ms": 1.6617119908332825,
+        "strict_over_native_fwd": 1.130035720075543,
+        "strict_over_native_fwdbwd": 1.5267250948627618
+      },
+      {
+        "op": "kda",
+        "case": "12h_x_128",
+        "shape": [
+          4096,
+          12,
+          128
+        ],
+        "native_impl": "miles_plugins.models.linear_attn.kda_recurrence (fla chunk_kda)",
+        "strict_impl": "kda-recurrent-cuda-v1",
+        "native_fwd_ms": 0.6605440080165863,
+        "native_fwdbwd_ms": 2.4765759706497192,
+        "strict_fwd_ms": 3.294543981552124,
+        "strict_fwdbwd_ms": 15.444144248962402,
+        "strict_over_native_fwd": 4.987622234958488,
+        "strict_over_native_fwdbwd": 6.236087417463998
+      },
+      {
+        "op": "kda_conv",
+        "case": "1536ch_k4",
+        "shape": [
+          4096,
+          1536,
+          4
+        ],
+        "native_impl": "miles_plugins.models.linear_attn.causal_short_conv (fla, mix)",
+        "strict_impl": "k31-kda-short-conv-v1",
+        "native_fwd_ms": 0.11366400122642517,
+        "native_fwdbwd_ms": 0.9043200016021729,
+        "strict_fwd_ms": 0.08339200168848038,
+        "strict_fwdbwd_ms": 0.7309280037879944,
+        "strict_over_native_fwd": 0.7336711781099343,
+        "strict_over_native_fwdbwd": 0.8082625646817698
+      },
+      {
+        "op": "kda_norm",
+        "case": "12h_x_128_dwfold",
+        "shape": [
+          49152,
+          128
+        ],
+        "native_impl": "fla.modules.fused_norm_gate.rms_norm_gated (sigmoid)",
+        "strict_impl": "rmsnorm-gated-sigmoid-cuda-v1",
+        "native_fwd_ms": 0.07518399879336357,
+        "native_fwdbwd_ms": 0.38710400462150574,
+        "strict_fwd_ms": 0.049215998500585556,
+        "strict_fwdbwd_ms": 10.8023042678833,
+        "strict_over_native_fwd": 0.6546073538313821,
+        "strict_over_native_fwdbwd": 27.90543145748478
+      },
+      {
+        "op": "kda_norm",
+        "case": "12h_x_128_dw256",
+        "shape": [
+          49152,
+          128
+        ],
+        "native_impl": "fla.modules.fused_norm_gate.rms_norm_gated (sigmoid)",
+        "strict_impl": "rmsnorm-gated-sigmoid-cuda-v2",
+        "native_fwd_ms": 0.06841599941253662,
+        "native_fwdbwd_ms": 0.38655999302864075,
+        "strict_fwd_ms": 0.0490880012512207,
+        "strict_fwdbwd_ms": 0.4375680088996887,
+        "strict_over_native_fwd": 0.7174930085465617,
+        "strict_over_native_fwdbwd": 1.1319536858209451
+      }
+    ]
+  }
+}
