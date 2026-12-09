@@ -20,7 +20,23 @@ cache node-local and new per B. Times CET, 2026-12-09.
 - Peak MiB per GPU (`B<n>-smi.csv`, all four GPUs equal): B4 47,645; B1 48,677; B2 47,645; B3 47,645. `off` is about 1 GiB
   higher, as on B200 (49,348 vs 48,316): the switch takes effect.
 - **So the control did not reproduce H1 on this node:** `on` passes like `off`, `sync` and `copy`. A rerun of B4 on 8q node-a,
-  where H1 failed, follows (B4q, two arms, added to this branch when done).
+  where H1 failed, follows (B4q, two arms, below).
+
+## B4q: B4 again on 8q node-a, where H1 failed (2026-12-09)
+
+`on`, the H1 configuration, on `<JOB_7>` node-a (the node of round 1's H1), same `<RLK6>` build, one step holding the 4 GPUs each.
+Two arms: B4q-shared with `TRITON_CACHE_DIR` and `VLLM_CACHE_ROOT` unset, so the shared defaults `~/.triton/cache` and
+`~/.cache/vllm` as in H1; then B4q-local with a node-local Triton cache (`B4q-*/B4q-*-cache-env.txt`).
+
+| Arm | Result | Wall time (CET) |
+|---|---|---|
+| B4q-shared | **pass**: engine exit 0, `engine.json` pass true; canonical exit 0, `pass: true`; call0 / call1 video and audio bitwise (max_abs_video 0.0); `calls/*` sha256 = G1; peak 47,645 MiB on each GPU; no new file in the shared caches during the run (`B4q-shared-cache-new-files.txt` is empty) | 18:16-18:25 |
+| B4q-local | **pass**: same as B4q-shared; `calls/*` sha256 = G1; peak 47,645 MiB on each GPU; no new file in the shared caches | 18:25-18:34 |
+
+- `video_digest` in both: call0 `d10a4ce08d71b72b…`, call1 `984749c991ed1d1e…`, as B1-B4.
+- **So H1 did not reproduce on its own node either**, with the shared caches as in H1 or a node-local one. Round 2's H1r2 (other
+  node, node-local caches) also equals G1. `leftover-8q-node-a.txt` is the check before B4q-shared (our own `/dev/shm` files
+  of earlier steps removed); `outs/bisect-B4q-*.out` are the two step outputs.
 
 ## Node and cache checks (for H1)
 
@@ -37,4 +53,4 @@ cache node-local and new per B. Times CET, 2026-12-09.
   that were already there. B1-B4 used a node-local Triton cache. `cache/cache-snapshot.txt` is the newest 50 entries and the
   sizes at 17:30 CET; the two directories are kept as they are.
 
-Not included: `calls/` (tensors), the full cache file list. `outs/` holds the five step outputs.
+Not included: `calls/` (tensors), the full cache file list. `outs/` holds the seven step outputs.
