@@ -17,7 +17,9 @@ Evidence for the PR from `fusheng-ji:feat/h3-grid-staged-rs` (commit `1196b3409`
 `tools/`: `compare_digests.py` compares two digest runs row by row; `nvlink_bench.py`, `overlap_bench.py` and
 `staged_rs_diag.py` produced the probes.
 
-## H100
+## H100 (1 x 4 H100, one node per round)
 
-Added when the H100 results branches are pushed: round 1 (rollout check failed once, generation, tests), round 2
-(rollout check passed, generation), and the bisection that did not reproduce the failure.
+| Folder | What |
+|---|---|
+| `h100/rounds/` | round 1 (2026-12-09, the node of #1058's H100 round): `H0/env.txt` (build), `H2/` generation (`rlk` 768p 48.85 s, `omni-stock` 21.87 s), `H3/tests.txt` (505 passed, 2 skipped), `not-green-attempts/H1/` (the rollout check that failed once: replay not bitwise). Round 2 (another node): `H1r2/` the rollout check (pass, calls equal G1, peak 47,645 MiB), `H2r2/` generation (`rlk` 768p 49.27 s, `omni-stock` 23.14 s). `SUMMARY.md` has both rounds and the note on H1 |
+| `h100/bisect/` | the bisection with a diagnostic switch on round 2's node: `B1` off, `B2` sync, `B3` copy, `B4` on, all pass with the calls equal to G1; `B4q-shared` and `B4q-local` the on configuration on round 1's node with round 1's shared caches and with node-local ones, both pass, calls equal to G1. `SUMMARY.md`, `times.txt` |
