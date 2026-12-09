@@ -2,11 +2,19 @@
 
 An offline vLLM engine, set up like AReaL's rollout server.
 
-The engine uses the server arguments AReaL passed in rounds 1-3 (Qwen3-8B, TP4, mp executor, bf16,
-seed 1, max_model_len 32768, block 16, no prefix caching, max_num_seqs 128, gpu_memory_utilization
-0.9, ``--optimization-level 0`` and FULL_DECODE_ONLY CUDA graphs at sizes 1..128). It runs under the
-arm environment that ``launch.arm_environment`` (rl_engine.integrations.orchestrators.areal) builds
-for AReaL: the same function, from the same tree.
+The engine uses the server arguments AReaL passed in rounds 1-3: Qwen3-8B, TP4, mp executor,
+bf16, seed 1, max_model_len 32768, block 16, no prefix caching, max_num_seqs 128,
+gpu_memory_utilization 0.9, max LoRA rank 16 / 8 LoRAs (LoRA itself off),
+``--optimization-level 0`` and FULL_DECODE_ONLY CUDA graphs at sizes 1..128.
+
+``max_num_batched_tokens`` is set to 8192, the value the round-3 server logged. AReaL passes none,
+and vLLM's API server defaults to 8192 on 80 GB GPUs, but the offline ``LLM`` class defaults to
+16384 there. 16384 tokens x 4096 x bf16 = 128 MiB exceeds the strict all-reduce's 64 MiB staging
+buffer, so the strict arm cannot start without it.
+
+It runs under the arm environment that ``launch.arm_environment``
+(rl_engine.integrations.orchestrators.areal) builds for AReaL: the same function, from the same
+tree.
 
 Workloads use synthetic prompts. Prompt and output lengths come from a fixed seed, and output
 lengths are forced (``min_tokens == max_tokens``, ``ignore_eos``), so both arms do exactly the
@@ -36,6 +44,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CHILD = "RR_EP_CHILD"
+# Rounds 1-3: "Chunked prefill is enabled with max_num_batched_tokens=8192" (API-server default).
+MAX_NUM_BATCHED_TOKENS = 8192
 
 
 def parse() -> argparse.Namespace:
@@ -124,7 +134,10 @@ def child(args: argparse.Namespace, out: Path) -> int:
         block_size=16,
         enable_prefix_caching=False,
         max_num_seqs=128,
+        max_num_batched_tokens=MAX_NUM_BATCHED_TOKENS,
         gpu_memory_utilization=0.9,
+        max_lora_rank=16,
+        max_loras=8,
         worker_extension_cls="rr_ep_ext.T22StepTimer",
     )
     if "optimization_level" in server:
@@ -150,6 +163,17 @@ def child(args: argparse.Namespace, out: Path) -> int:
     import vllm
 
     meta["versions"] = {"vllm": vllm.__version__, "torch": torch.__version__}
+    sched = llm.llm_engine.vllm_config.scheduler_config
+    meta["scheduler"] = {
+        "max_num_batched_tokens": sched.max_num_batched_tokens,
+        "max_num_seqs": sched.max_num_seqs,
+        "async_scheduling": sched.async_scheduling,
+        "chunked_prefill": sched.enable_chunked_prefill,
+    }
+    print("scheduler", json.dumps(meta["scheduler"]), flush=True)
+    if sched.max_num_batched_tokens != MAX_NUM_BATCHED_TOKENS:
+        print("scheduler differs from rounds 1-3", flush=True)
+        return 1
     print("install", llm.collective_rpc("t22_install", args=(str(out / "steps"),)), flush=True)
 
     def run(kind: str, label: str, windows: dict | None = None) -> dict:

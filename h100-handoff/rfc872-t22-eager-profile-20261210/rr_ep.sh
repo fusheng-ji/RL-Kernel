@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Task-22 eager-step profile on 4 H100 of one node: build the tree, then the arms in order N1 S1 S2 N2
 # (native / strict, two of each, interleaved), then the optional tier X, then the table.
-# usage (login shell, in tmux): bash rr_ep.sh JOB [X]
-#   JOB: a 1 x 4 H100 allocation, or a 2 x 4 one (only its first node is used).
+# usage (login shell, in tmux): [RR_EP_NODE=HOST] bash rr_ep.sh JOB [X]
+#   JOB: a 1 x 4 H100 allocation, or a 2 x 4 one (one node is used: RR_EP_NODE, else the first).
 #   X:   also run the optional strict ablation (RL_KERNEL_DET_GEMM_BACKEND=sm90), recorded only.
+#   RR_EP_NODE: run on this node of JOB, e.g. the one another job of the pair leaves free.
 # Needs AREAL_BUNDLE, RR_BUNDLE_SCRIPTS and RR_OUT (README, step 0); the tree at $RR_OUT/trees/rlk-ep.
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd)
@@ -16,14 +17,16 @@ log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$RR_OUT/rr-ep.log" 
 if [ "${1:-}" != "--inner" ]; then
   J=${1:?job id}; X=${2:-}
   mkdir -p "$RR_OUT"
-  N0=$(scontrol show hostnames "$(squeue -h -j "$J" -o '%N')" | head -1)
+  nodes=$(scontrol show hostnames "$(squeue -h -j "$J" -o '%N')")
+  N0=${RR_EP_NODE:-$(head -1 <<<"$nodes")}
+  grep -qxF "$N0" <<<"$nodes" || { log "STOP: node $N0 is not in job $J"; exit 1; }
   info=$(scontrol show job "$J")
   cpus=$(grep -oE 'NumCPUs=[0-9]+' <<<"$info" | head -1 | cut -d= -f2)
   nn=$(grep -oE 'NumNodes=[0-9]+' <<<"$info" | head -1 | cut -d= -f2)
   CPN=$(( cpus / nn ))
   for v in SLURM_CPUS_PER_TASK SLURM_TRES_PER_TASK SLURM_CPUS_ON_NODE SLURM_JOB_CPUS_PER_NODE \
            $(env | grep -oE '^SLURM_CPU_BIND[A-Z_]*'); do unset "$v"; done
-  log "rr_ep start job nodes=$nn cpus_per_node=$CPN tier_x=${X:-no}"
+  log "rr_ep start job nodes=$nn run_node=$N0 cpus_per_node=$CPN tier_x=${X:-no}"
   srun --jobid="$J" --overlap -w "$N0" --ntasks=1 -c "$CPN" -J rr_ep \
     bash "$D/rr_ep.sh" --inner "$X" > "$RR_OUT/rr-ep-inner.log" 2>&1
   rc=$?; log "rr_ep exit=$rc (log: rr-ep-inner.log)"; exit $rc
