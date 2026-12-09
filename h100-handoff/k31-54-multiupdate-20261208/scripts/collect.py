@@ -129,7 +129,8 @@ def main() -> int:
             )
             or re.fullmatch(r"(identity|stage)-node\d+\.(json|log)", f.name)
             or re.fullmatch(r"fixture-\d+l-manifest\.json", f.name)
-            or f.suffix in (".rc",)
+            or f.suffix in (".rc", ".failfast")
+            or f.name == "ray-stop-jobs.log"
         ):
             put(f, f.name)
         elif f.is_file() and re.fullmatch(r"fixture-\d+l\.log", f.name):

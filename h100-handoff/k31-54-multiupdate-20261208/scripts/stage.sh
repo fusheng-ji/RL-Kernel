@@ -13,6 +13,7 @@
 # every other task joins its Ray cluster. Exit codes: 0 the stage ran (the verdict is in summary.txt),
 # 3 identity check failed, 4 run dir exists, 5 fixtures missing, 96 GPUs not idle or not the requested count
 # (not a result: rerun with a new TAG).
+# A cell whose log shows an SGLang scheduler exception is stopped early and gets rc 97 in <cell>.rc.
 set -u
 STAGE=${1:?f0|s1|s2|s3|s4}
 : "${W:?}" "${WORK:?}" "${TAG:?}"
@@ -152,14 +153,48 @@ done
 echo "ray job agent ready: $ok"
 [ $ok = 1 ] && [ "$n" = "$NNODES" ] || { tail -20 "$RUN/ray-probe.log"; touch "$RUN/done"; ray stop --force > /dev/null 2>&1; exit 1; }
 
+FAILFAST_PATTERN=${FAILFAST_PATTERN:-Scheduler hit an exception}
+stop_ray_jobs() {
+  python3 - > "$RUN/ray-stop-jobs.log" 2>&1 <<'PY'
+from ray.job_submission import JobStatus, JobSubmissionClient
+c = JobSubmissionClient("http://127.0.0.1:8265")
+for j in c.list_jobs():
+    if j.status in (JobStatus.PENDING, JobStatus.RUNNING) and j.submission_id:
+        print("stop", j.submission_id, c.stop_job(j.submission_id))
+PY
+  # the next cell needs the GPUs back: wait until every GPU of this node holds under 1 GiB (10 min at most)
+  for i in $(seq 60); do
+    m=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | sort -n | tail -1)
+    [ "${m:-0}" -lt 1024 ] && break; sleep 10
+  done
+  echo "after stop: max GPU memory used ${m:-?} MiB" >> "$RUN/ray-stop-jobs.log"
+}
+
 for spec in $CELLS; do
   IFS=: read -r name L N arm ctl extra <<< "$spec"
   echo "=== cell $name $(date +%T)"
   t0=$(date +%s)
-  (cd "$MILES" && timeout ${CELL_TIMEOUT:-10800} python3 "$W/scripts/kimi_k31_multiupdate_run.py" \
+  (cd "$MILES" && exec timeout ${CELL_TIMEOUT:-10800} python3 "$W/scripts/kimi_k31_multiupdate_run.py" \
      --fixture "$FIX/k31-${L}l-896e" --layers $L --num-rollout $N --arm $arm --control $ctl \
-     --out "$RUN/$name" --nodes $NNODES --gpus-per-node $NGPU --hardware $HW ${extra//\~/ }) > "$RUN/$name.log" 2>&1
+     --out "$RUN/$name" --nodes $NNODES --gpus-per-node $NGPU --hardware $HW ${extra//\~/ }) > "$RUN/$name.log" 2>&1 &
+  cpid=$!
+  # Fail fast: once an SGLang scheduler has died the Miles driver retries /generate until CELL_TIMEOUT
+  # (the first H100 S3 attempt hung that way). Keep the traceback, stop the Ray job, end the cell.
+  while kill -0 $cpid 2>/dev/null; do
+    sleep 30
+    if grep -q -m1 "$FAILFAST_PATTERN" "$RUN/$name.log" 2>/dev/null; then
+      sleep 60
+      grep -n -m40 -E "$FAILFAST_PATTERN|Error|error:|cannot be accessed|Traceback|torch_memory_saver" \
+        "$RUN/$name.log" > "$RUN/$name.failfast" 2>/dev/null
+      echo "cell $name: SGLang scheduler exception, stopping the cell (see $name.failfast)"
+      stop_ray_jobs
+      sleep 20; kill -TERM $cpid 2>/dev/null; sleep 30; kill -KILL $cpid 2>/dev/null
+      break
+    fi
+  done
+  wait $cpid
   rc=$?
+  [ -f "$RUN/$name.failfast" ] && rc=97
   echo "$rc $(( $(date +%s) - t0 ))" > "$RUN/$name.rc"
   echo "cell $name rc=$rc seconds=$(( $(date +%s) - t0 ))"
   if [ -d "$RUN/$name/evidence" ]; then

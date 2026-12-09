@@ -74,6 +74,11 @@ This folder only adds the runbook and its scripts. `preflight.py` checks that th
     with another Ray job.
 * **Report failures as they are.** Change no script, bound or size. Keep a failed run's directory unchanged
   and rerun only with a new `TAG`. Out of memory is a result: report it.
+* **A dead SGLang scheduler ends its cell early.** The stage checks each cell's log every 30 s. When an
+  SGLang scheduler dies (`Scheduler hit an exception`), the stage saves the matching lines to
+  `<cell>.failfast`, stops the Ray job, waits for the GPUs to free, and moves on to the next cell with
+  `rc 97` in `<cell>.rc`. Without this, Miles retries `/generate` until `CELL_TIMEOUT` (3 h). It is a
+  result: report it with `<cell>.failfast`.
 * **2-node only (S4):** the stage sets `NCCL_RUNTIME_CONNECT=0` and pins `NCCL_SOCKET_IFNAME` and
   `GLOO_SOCKET_IFNAME` to `IFNAME`. Pass the interface both nodes reach each other on (`IFNAME=<if>`); the
   default is the interface of the default route. No tensor-parallel group spans the two nodes.
@@ -150,6 +155,7 @@ Output goes to `<WORK>/runs/k31-54-<stage>-<TAG>/`:
 * `stage-node<i>.log`: everything printed on node `i`;
 * `identity-node<i>.json`: the preflight record;
 * `<cell>/` and `<cell>.log`: one Miles run each, with `<cell>/row54/report.json` and `checker.json`;
+* `<cell>.rc`: the cell's exit code and seconds; `<cell>.failfast` only when a scheduler died;
 * `gates.json` and `summary.txt`: the verdict.
 
 Each cell is `scripts/kimi_k31_multiupdate_run.py`, the same runner as on B200, with `--gpus-per-node 4` and
