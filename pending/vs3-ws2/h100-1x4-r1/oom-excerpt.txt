@@ -1,0 +1,63 @@
+# S2 r1 (round 1): the out-of-memory, as in run.log lines 38-98 (unchanged; <RLK> as redacted in run.log)
+# line 38 is the last PASS line before it; lines 39-98 are the four ranks' OOM records and tracebacks
+[   22.7s] moe-grad-tp1-rerun       L1 PASS
+[rank2]:[W1208 19:25:25.456854624 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 2 while trying to allocate 16106127360 bytes (free: 359989248, total: 99949674496).
+[rank2]:[W1208 19:25:25.485325789 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 2 while trying to allocate 16106127360 bytes (free: 4829020160, total: 99949674496).
+[rank3]:[W1208 19:25:25.500126475 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 3 while trying to allocate 16106127360 bytes (free: 359989248, total: 99949674496).
+[rank2]: Traceback (most recent call last):
+[rank2]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 705, in <module>
+[rank2]:     raise SystemExit(main())
+[rank2]:                      ^^^^^^
+[rank2]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 641, in main
+[rank2]:     grad_cells(cfg, w, layer, fx, ref_w, world, rank, nodes, tps, eps, args, record)
+[rank2]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 338, in grad_cells
+[rank2]:     {"name": f"rel_{k}", "rel": rel(getattr(ref.grads, k), t.grad)}
+[rank2]:                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank2]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 334, in rel
+[rank2]:     return float((a.double() - b.double()).norm() / b.double().norm().clamp_min(1e-30))
+[rank2]:                   ~~~~~~~~~~~^~~~~~~~~~~~
+[rank2]: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 15.00 GiB. GPU 2 has a total capacity of 93.09 GiB of which 4.50 GiB is free. Including non-PyTorch memory, this process has 88.58 GiB memory in use. Of the allocated memory 71.13 GiB is allocated by PyTorch, and 15.10 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
+[rank3]:[W1208 19:25:25.525613875 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 3 while trying to allocate 16106127360 bytes (free: 4824825856, total: 99949674496).
+[rank3]: Traceback (most recent call last):
+[rank3]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 705, in <module>
+[rank3]:     raise SystemExit(main())
+[rank3]:                      ^^^^^^
+[rank3]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 641, in main
+[rank3]:     grad_cells(cfg, w, layer, fx, ref_w, world, rank, nodes, tps, eps, args, record)
+[rank3]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 338, in grad_cells
+[rank3]:     {"name": f"rel_{k}", "rel": rel(getattr(ref.grads, k), t.grad)}
+[rank3]:                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank3]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 334, in rel
+[rank3]:     return float((a.double() - b.double()).norm() / b.double().norm().clamp_min(1e-30))
+[rank3]:                   ~~~~~~~~~~~^~~~~~~~~~~~
+[rank3]: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 15.00 GiB. GPU 3 has a total capacity of 93.09 GiB of which 4.49 GiB is free. Including non-PyTorch memory, this process has 88.58 GiB memory in use. Of the allocated memory 71.13 GiB is allocated by PyTorch, and 15.10 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
+[rank1]:[W1208 19:25:25.564077953 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 1 while trying to allocate 16106127360 bytes (free: 359989248, total: 99949674496).
+[rank0]:[W1208 19:25:25.564164822 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 16106127360 bytes (free: 359989248, total: 99949674496).
+[rank1]:[W1208 19:25:25.592135042 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 1 while trying to allocate 16106127360 bytes (free: 4826923008, total: 99949674496).
+[rank0]:[W1208 19:25:25.592525938 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 16106127360 bytes (free: 4829020160, total: 99949674496).
+[rank1]: Traceback (most recent call last):
+[rank1]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 705, in <module>
+[rank1]:     raise SystemExit(main())
+[rank1]:                      ^^^^^^
+[rank1]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 641, in main
+[rank1]:     grad_cells(cfg, w, layer, fx, ref_w, world, rank, nodes, tps, eps, args, record)
+[rank1]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 338, in grad_cells
+[rank1]:     {"name": f"rel_{k}", "rel": rel(getattr(ref.grads, k), t.grad)}
+[rank1]:                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank1]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 334, in rel
+[rank1]:     return float((a.double() - b.double()).norm() / b.double().norm().clamp_min(1e-30))
+[rank1]:                   ~~~~~~~~~~~^~~~~~~~~~~~
+[rank1]: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 15.00 GiB. GPU 1 has a total capacity of 93.09 GiB of which 4.50 GiB is free. Including non-PyTorch memory, this process has 88.58 GiB memory in use. Of the allocated memory 71.13 GiB is allocated by PyTorch, and 15.10 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
+[rank0]: Traceback (most recent call last):
+[rank0]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 705, in <module>
+[rank0]:     raise SystemExit(main())
+[rank0]:                      ^^^^^^
+[rank0]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 641, in main
+[rank0]:     grad_cells(cfg, w, layer, fx, ref_w, world, rank, nodes, tps, eps, args, record)
+[rank0]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 338, in grad_cells
+[rank0]:     {"name": f"rel_{k}", "rel": rel(getattr(ref.grads, k), t.grad)}
+[rank0]:                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "<RLK>/benchmarks/distributed/vidu_s3_ws2_matrix.py", line 334, in rel
+[rank0]:     return float((a.double() - b.double()).norm() / b.double().norm().clamp_min(1e-30))
+[rank0]:                   ~~~~~~~~~~~^~~~~~~~~~~~
+[rank0]: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 15.00 GiB. GPU 0 has a total capacity of 93.09 GiB of which 4.50 GiB is free. Including non-PyTorch memory, this process has 88.58 GiB memory in use. Of the allocated memory 71.13 GiB is allocated by PyTorch, and 15.10 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
