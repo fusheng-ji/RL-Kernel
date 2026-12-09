@@ -19,6 +19,11 @@ forward / dX) and with the strict-model PR #1029. There is **no B200 dry run of 
 2026-12-08 to cancel the B200 validation and run it on H100 directly (the B200 numbers in the table are from the
 previous revision, `dc76a823f`, before the merge). M2p is done (green on H100, 2026-12-08) and is not repeated.
 
+**Revision 2026-12-09 (E3 = #879 arm B).** M0, M1 and M2 `v3m` are done and green on H100 (2026-12-09); do not
+rerun them. This revision enables section E for **E3 only**: 100 Miles GRPO steps on 2 x 4 H100 with the strict
+trainer (`ARITH=v3`), paired with the native arm A H6 run. Code is unchanged (`rl_engine` / `tests` trees as below,
+= binding PR #1048 head `ab5314692`); only files under `scripts/e2e/` and this README changed.
+
 How strict is turned on (`rl_engine/integrations/common/inkling2_strict_env.py`): both arms run the unchanged
 Miles `scripts/run_inkling2_mini.py` with the same arguments; only the environment differs:
 `RL_KERNEL_INKLING2_STRICT=1`, `PYTHONPATH` = `<RLK>` and `<RLK>/rl_engine/integrations/orchestrators/miles/titan_bootstrap`
@@ -28,8 +33,8 @@ also holds the strict SGLang package, it sets SGLang's `SGLANG_EXTERNAL_MODEL_PA
 stays native SGLang (M2 checks the trainer only).
 
 **What is not proven here**: the rollout side (SGLang strict binding is a separate handoff), the end-to-end
-`validate_pair` gate (that is defined on 8 x B200 only), and speed (the strict attention is the PyTorch
-reference, so no timing is a performance result).
+`validate_pair` gate (that is defined on 8 x B200 only, with the strict rollout), and speed (timings here are
+informational; E3 reports the strict / arm A step-time ratio without a performance gate).
 
 ## Placeholders and prerequisites
 
@@ -254,54 +259,134 @@ backends (31,245 / 46,592 tokens; H100: 31,133). M2p on that run's `bound16` dum
 tokens, max abs 0), `contract_ok True` (`triton` / `triton`; that revision's report has no `contract`),
 `evidence_ok True`, `code_ok True` (tree `651bc1ff5...`, clean), `m2p_ok True`, 1.5 min.
 
-## E. Strict end-to-end (reserved: enable only after the 8 x B200 end-to-end pair passes)
+## E. Strict end-to-end: E3 = #879 arm B on 2 x 4 H100 (enabled 2026-12-09)
 
-**Do not run yet.** The owner session enables this section once the B200 strict arm passes `validate_pair`.
+**E3 only** (E1 / E2 are not part of this round). It is the strict arm B of #879, paired with the native arm A
+H100 run H6 `TAG=r0` (`<WORK>/runs/h6_run100-r0`, 2026-12-07/08, 100 steps, 12.5 h of step time, about 12 h 35 min
+wall). M0, M1 and M2 `v3m` (2026-12-09) are green on this code, including one real strict GRPO step on 2 x 4 H100
+(`bound_real`), so no separate smoke run is made.
 
-The H100 native arm of the paired run is the native Miles handoff itself (`handoff/h100-miles-inkling2-20261126`):
-H3 (3-step smoke with dumps), H5a/H5b (10 steps twice) and H6 (100 steps with dumps). The strict arm runs **the
-same native scripts with the same launch layer** (native `run_stage.sbatch`, `node_entry.sh`, `lib_train.sh`,
-`<WORK>/h100.env` with `SG_TP=1 SG_MEM=0.80`, the same `NCCL_EXTRA`) and adds only the `RL_KERNEL_INKLING2_*`
-environment. The wrappers in `scripts/e2e/` set that environment (plus a `readback/` directory per run) and then
-`exec` the native stage script; they keep the native `h3_` / `h5_` / `h6_` name prefixes so the native
-`node_entry.sh` starts the same per-stage helpers (hang stacks for H3, the live-engine checksum sidecar for H6).
+**What it is and is not.** The trainer runs the RL-Kernel strict operators (`ARITH=v3`, the v3m contract); the
+rollout stays **native SGLang** (no strict SGLang package in `<RLK>`). So the per-step train/rollout bit-mismatch
+counts are informational (not 0 by design), and this run is not the `validate_pair` strict gate (which needs the
+strict rollout and, as written, 8 x B200). It shows the strict trainer through 100 real GRPO steps on H100: every
+forward 48 visits with no fallback, one contract, finite training, and the time and memory against arm A.
 
-Extra prerequisite: `<RLK>` must be inside `<WORK>` (for example `<WORK>/rlk-ink56`), because the native sbatch mounts
-only `<WORK>` and its own folder. `<NATIVE_DIR>` is the native handoff folder
-(`h100-handoff/miles-inkling2-20261126` of a checkout of `handoff/h100-miles-inkling2-20261126`); `NCCL_EXTRA` as in
-`h100.env`.
+**Same launch as arm A.** The strict arm runs arm A's own stage script `h6_run100.sh` (100 steps, `--dump-details`,
+checkpoints every 33, HF exports after rollouts 32 / 65 / 98 and the final 99) with arm A's launch layer (native
+`run_stage.sbatch`, `node_entry.sh` with the live-engine checksum sidecar, `lib_train.sh`, `<WORK>/h100.env` =
+`SG_TP=1 SG_MEM=0.80`, `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`). `scripts/e2e/h6_strict.sh` adds only the
+`RL_KERNEL_INKLING2_*` environment (`strict_stage.sh`: `STRICT=1`, `TRAIN_MODE=strict`, `ARITH` from the launch line,
+`READBACK_DIR=<run>/readback`), records the provenance, and after the run (any exit code) writes the gates
+(`e3_gates.py`) and the #1048 collector reports for this run and for arm A's H6 (`e3_collect.sh`).
+`strict_stage.sh` refuses to start without `ARITH` (exit 94) or when the TAG's run directory was used before (exit 95).
 
-| Stage | Native arm | Strict command (one at a time, idle exclusive nodes) | Ask |
-|---|---|---|---|
-| E1 | H3 | `$SB --export=ALL,WORK=<WORK>,THIS=<NATIVE_DIR>,TAG=s1,NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0 --time=04:00:00 <NATIVE_DIR>/scripts/run_stage.sbatch <THIS_DIR>/scripts/e2e/h3_strict.sh` | 4 h |
-| E2 | H5a, H5b | same with `TAG=sa` then `TAG=sb`, stage `<THIS_DIR>/scripts/e2e/h5_strict.sh 10`, `--time` from E1 (10 x its step time + 1 h) | |
-| E3 | H6 | `TAG=s0`, stage `<THIS_DIR>/scripts/e2e/h6_strict.sh`; estimate 100 x the E2 mean step time first and report it before starting if above 24 h | |
+### Paths (all follow `TAG`)
 
-Outputs land in `<WORK>/runs/h3_strict-<TAG>/`, `h5_strict-<TAG>/`, `h6_strict-<TAG>/` in the native layout
-(`train.log`, `gpu_mem_node*.csv`, `sglang_metrics_node*.jsonl`, `dump/` or `run/dump/`), so
-`rl_engine/validation/models/inkling2/miles_run_report.py --mode strict --readback <run>/readback` collects them the
-same way as the native runs, and adds per step `fallback_free` and `logical_visits`.
+Set once, in the shell that launches E3; every path below is built from these:
 
-Gates per stage: as for the native stage (train rc 0, all trainer ` - step N: {` lines, no NaN; H3's weight-update
-check passes), plus `strict_launch_env.txt` shows `RL_KERNEL_INKLING2_STRICT=1` and every readback line has 48 visits
-and `fallback_free`. The bitwise train/rollout result needs the strict SGLang binding too (separate handoff); with the
-native SGLang rollout the mismatch counts are informational. Whether the paired gate code accepts H100 is not
-decided: `e2e_acceptance.validate_pair` still requires 8 x B200, and this handoff does not change it.
+```bash
+export TAG=armb1209                       # fresh: must not appear under <WORK>/runs/ or <WORK>/ink56/
+export WORK=<WORK> ARITH=v3 NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0
+export E3=$WORK/ink56/e3-$TAG             # code for this run only
+export RLK=$E3/rlk                        # fresh clone of this branch at the handoff commit
+export NATIVE=$E3/native                  # fresh clone of handoff/h100-miles-inkling2-20261126 (f931a2b3e)
+export THIS=$NATIVE/h100-handoff/miles-inkling2-20261126
+export RUN_DIR=$WORK/runs/h6_strict-$TAG  # written by the native run_stage.sbatch (= basename of the stage - TAG)
+```
+
+`<RLK>` must sit inside `<WORK>` (the native sbatch mounts only `<WORK>` and `$THIS`). Do not set any
+`RL_KERNEL_INKLING2_*` variable in the launching shell: the Ray daemons must not carry the switch.
+
+### Before starting (about 20 min)
+
+1. `ls -d $E3 $RUN_DIR` must fail for both (otherwise pick a new `TAG`).
+2. `git clone <fork> $RLK && git -C $RLK checkout <handoff commit>` (the commit the coordinator sends with this README); `git -C $RLK rev-parse HEAD:rl_engine HEAD:tests`
+   = `89ee345747f3aaf2a46bc0babcf8872918f3e5d1`, `bef248e30ec60795c722fa786a2266602598813e`.
+   `git clone -b handoff/h100-miles-inkling2-20261126 <fork> $NATIVE`; `git -C $NATIVE rev-parse HEAD` = `f931a2b3e...`.
+3. `<WORK>/h100.env` unchanged since arm A (`SG_TP=1 SG_MEM=0.80`); `ls $WORK/runs/h6_run100-r0/run/dump` (arm A's dump,
+   for the paired report; if it is gone, E3 still runs and only arm A's report is skipped).
+4. Disk: E3 writes what arm A's H6 wrote (dump about 4 GB, 4 HF exports of about 50 GB, checkpoints): check free space
+   against `du -sh $WORK/runs/h6_run100-r0/run` first.
+5. Both nodes idle and exclusive, as for M2 (no GPU process, no `ray` / `raylet` / `gcs_server` / `sglang` / `redis`
+   process, no `sglang_loads_*` in `/dev/shm`; leftovers of earlier steps of the same allocation may be removed).
+
+### Run
+
+Own allocation:
+
+```bash
+$SB --export=ALL,WORK=$WORK,THIS=$THIS,TAG=$TAG,ARITH=$ARITH,NCCL_EXTRA=$NCCL_EXTRA --time=<see below> \
+    $THIS/scripts/run_stage.sbatch $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/h6_strict.sh
+```
+
+Inside an existing exclusive 2 x 4 allocation (as for M2, from its batch shell or with the login-node variables of
+section M2): `bash $THIS/scripts/run_stage.sbatch $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/h6_strict.sh 2>&1 | tee $WORK/ink56/jobs/exp-<alloc>-h6_strict-$TAG.out`.
+
+### Time (window ends 2026-12-11 03:00 CET)
+
+| Part | Estimate |
+|---|---|
+| setup in the job (Ray on both nodes, model load, first-step Triton compile of the strict kernels on all 8 ranks) | 10-15 min |
+| 100 steps | arm A 12.5 h x 1.05-1.20 = **13.1-15.0 h** |
+| final export, teardown, gates, the two collector reports | 15-25 min |
+| **total wall** | **about 14-16 h**; ask `--time=18:00:00` |
+
+Step-time basis: arm A's H6 steps are 36 % trainer time (H5a means: rollout 364.7 s, train 213.2 s of 612.9 s);
+the strict trainer cost 1.24 x the native one in M2 `v3m` (`bound_real` 28.5 s vs `native16` 23.0 s train time,
+16 samples, warm Triton cache), so 1.05-1.20 x per step, plus a one-time compile of about 2.5 min (M2 `bound16`).
+Latest start for `--time=18:00:00` to end inside the window: **2026-12-10 09:00 CET**. Starting later: set `--time`
+to the time left until 02:45 CET and say so in the return.
+
+**Progress checks** (on node 0, any shell with `<WORK>` mounted):
+`python3 $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/e3_eta.py $RUN_DIR 2026-12-11T02:00:00Z $WORK/runs/h6_run100-r0/run/train.log | tee $RUN_DIR/eta_step<N>.txt`
+(the window end in UTC) after trainer step 3 (about 40 min in, `N=3`) and after step 20 (`N=20`). It prints the strict / arm A step-time ratio and two
+projected ends ("paired" follows arm A's falling step times; "naive" is conservative). If "paired" says `over` at step
+20, report it to the owner with the output; do not stop the run on your own.
+
+### Gates (`e3_gates.py`, printed at the end of the job and kept in `e3_gates.json`)
+
+| gate | pass when |
+|---|---|
+| `train_ok` | `run/train.log`: `train rc=0`, trainer ` - step N: {` lines for every N in 0-99, no NaN / inf value in any |
+| `env_ok` | `strict_launch_env.txt`: `STRICT=1`, `TRAIN_MODE=strict`, `ARITH` = `arith.txt`, a readback directory, `rlk_status []`, `rl_engine` / `tests` trees as above |
+| `readback_ok` | readback from ranks 0-7, each with training (grad) forwards; every forward `logical_visits` 48, complete, `fallback_free` |
+| `contract_ok` | every readback line carries the run's `ARITH` and one backend set |
+
+`all_gates True` is green. Informational in `e3_gates.json` `info`: mean step time, train/rollout logprob gap of the
+first and last 10 steps, peak memory per node, live checksum entries (export 99 has none by design, as in arm A).
+The collector reports in `reports/` add per step: selected tokens, bit / value mismatches, `replay_sha256`, and the
+step's `fallback_free` / `logical_visits` / contract from the readback (`e3_view.py` first puts the logs' local time
+stamps and the epoch time stamps of the scrapes and readback on one clock; `reports/view_*/tz_offset.txt`).
+
+Out of memory, a hang, or any red gate is a result: keep the run directory as it is, return it under
+`not-green-attempts/E3-$TAG/`, and do not rerun without a new `TAG` and the owner's word.
 
 ## Return
 
 Branch `handoff/h100-ink56-strict-results-20261204` (shared by the INK-56 handoffs), folder
-`results/miles-binding/<stage>/` (this revision: `M0-v3m/`, `M1-v3m/`, `M2-v3m/`; red M2: `not-green-attempts/m2_ep8-v3m/`; later
-`E1/`, `E2/`, `E3/` with the same files as the native H3/H5/H6 returns plus `readback/` and
-`strict_launch_env.txt`), plus
-`not-green-attempts/` if any. Per stage, the whole run directory except `triton/`, `tmp/`, `*/out/` and model
-weights; for M2 keep `*/dump/policy_loss_debug/` and `*/dump/rollout_data/` (about 25 MB per run), `ray_logs*/`,
-`fr/`, `gpu_check_node*.txt`, `gpu_mem_node*.csv`, `nccl_env_node*.txt`, `strict_env_at_ray_start_node*.txt`, and the
-job's `exp-<id>.out` renamed `job.out`. Also `<WORK>/runs/h0/image_digest.txt`.
+`results/miles-binding/<stage>/` (done: `M0-v3m/`, `M1-v3m/`, `M2-v3m/`), plus `not-green-attempts/` if any.
+
+**E3 (this revision):** `results/miles-binding/E3-$TAG/` (red: `not-green-attempts/E3-$TAG/`), from `$RUN_DIR`:
+`e3_gates.txt`, `e3_gates.json`, `h6_rc.txt`, `arith.txt`, `strict_launch_env.txt`, `e3_collect.log`,
+`reports/*.json` and `reports/view_*/tz_offset.txt` (not the rest of `view_*`: links and shifted copies),
+`readback/` (gzip each `*.jsonl`), `run/train.log`, `run/h100_config.txt`, `gpu_mem_node*.csv`,
+`sglang_metrics_node*.jsonl`, `live_node*.json`, `sidecar_node*.log`, `gpu_check_node*.txt`, `nccl_env_node*.txt`,
+`nvidia-smi-start-node*.txt`, `ray_gpus.txt`, `ray_head.log`, `ray_worker.log`, `kill_engines.log`, `fr/` (if not
+empty), the job log renamed `job.out`, and the outputs of the two `e3_eta.py` checks (`eta_step3.txt`,
+`eta_step20.txt`). **Not sent:** `run/dump` (keep it on the cluster: about 4 GB, the reports are made from it),
+`run/hf`, `run/ckpt`, `run/out`, `ray_logs*/`, `triton/`, `tmp/`.
+
+Other stages: the whole run directory except `triton/`, `tmp/`, `*/out/` and model weights; for M2 keep
+`*/dump/policy_loss_debug/` and `*/dump/rollout_data/`, `ray_logs*/`, `fr/`, `gpu_check_node*.txt`,
+`gpu_mem_node*.csv`, `nccl_env_node*.txt`, `strict_env_at_ray_start_node*.txt`, and the job's `exp-<id>.out`
+renamed `job.out`; never `dump/events/` (it holds the full environment).
 
 Before pushing:
 - **Redact** cluster, partition, account, job ids, node names, user names, `/home/...`, `/data/...` and `<WORK>`
   itself, IP addresses, email, UID/GID and PCI bus ids, in text files. Hosts become `node-a` / `node-b`.
+  Network interface names become `<IFACE>`: `mlx5_*` and the other NIC names in `gpu_check_node*.txt`, and the
+  interface values in `train.log` (the Ray `runtime_env` / NCCL / Gloo `*_IFNAME` and `*_HCA` settings it prints).
 - **Binary files** (`*.pt`) are copied byte for byte, never edited: record `sha256sum` before and after the copy and
   check each loads (`python3 -c "import torch,sys; torch.load(sys.argv[1], weights_only=False)" <file>`).
 - `git add -f` the `*.log` files; commit with `git commit -s`, no AI attribution lines.
@@ -316,7 +401,7 @@ Before pushing:
 - Strict model PR #1029 at `258306da1`: `rl_engine/models/inkling2/strict/`, stacked on #950 (ops kernels,
   `acc52e780`), #1027 (WS1 kernels incl. the fused LM head used by v3, `85b69b7be`) and #1028 (attention kernel,
   `02609dfe3`).
-- Not needed for M0-M2: the SGLang strict package and WS2 (the bootstrap leaves SGLang native and does not touch the
+- Not needed for M0-M2 or E3: the SGLang strict package and WS2 (the bootstrap leaves SGLang native and does not touch the
   actor when they are absent).
 
 ## Files
@@ -327,6 +412,10 @@ Before pushing:
 - `scripts/in_step.sh`: runs M0 / M1 pinned to one GPU of an already running multi-GPU step.
 - `scripts/m0_preflight.sh`, `m1_binding.sh`, `m1_two_phase.py`, `m2_ep8.sh`, `m2_gates.py`, `cmp_dumps.py`,
   `slice_rollout.py`: stages and checks.
-- `scripts/e2e/h3_strict.sh`, `h5_strict.sh`, `h6_strict.sh`: reserved strict end-to-end wrappers around the native stages.
+- `scripts/e2e/strict_stage.sh`: strict switch and provenance for one native stage (refuses without `ARITH` or on a used TAG).
+- `scripts/e2e/h6_strict.sh`: E3 = native `h6_run100.sh` + strict environment, then the gates and reports.
+  `h3_strict.sh`, `h5_strict.sh`: the same for the native H3 / H5 stages (not part of this round).
+- `scripts/e2e/e3_gates.py`, `e3_eta.py`, `e3_view.py`, `e3_collect.sh`: E3 gates, progress / projected end, one-clock
+  view of a stage directory, and the #1048 collector reports for E3 and arm A.
 - `reference/b200-rollout0.pt`: rollout 0 of a B200 native Miles run (256 samples; prompts, responses, tokens,
   rollout logprobs). The same file drives the B200 runs.
