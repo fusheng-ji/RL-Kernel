@@ -22,7 +22,7 @@ kernels) next to the portable one. Layer 92 also runs the output head and the se
 H100 bits are their own qualification. The H100 TP1 cell is the reference, computed in the same
 run on the same node. The distance to the B200 dump is **reported, not a gate**.
 
-**Code:** `<RLK>` = RL-Kernel at the parent of this README's commit. That is PR #1041's head
+**Code:** `<RLK>` = RL-Kernel at `9d4c61c559431b29c1784b451ddc530770b1772d`. That is PR #1041's head
 `9d4c61c55`, branch `k31/item38-full-ws2`. The branch carries local merges of the open K3.1 PRs it
 builds on (items 31/32/33/35/37/39/40, #976, #991).
 
@@ -41,8 +41,10 @@ builds on (items 31/32/33/35/37/39/40, #976, #991).
 | **D** | download 8 checkpoint shards (100 GiB) and the 8 layer dumps (2.2 GB), check SHA-256 | no GPU (login or any node) | 60 min |
 | **S0** | build `<RLK>` with `KERNEL_ALIGN_DET_GEMM_SM90=1`; env check; tests | 4 H100, node-a | 35 min |
 | **S1** | per-layer cells, `--dsa-impl both`, on 4 GPUs | 4 H100, node-a | 60 min |
+| **S1b** | S1 again on another node; SHA-256 of every cell output on both nodes, compared | 4 H100, node-b (+ a CPU read of node-a's S1 output) | 75 min |
 
-Order: D, then S0, then S1. D can run before the allocation. S0 and S1 need one node only.
+Order: D, then S0, then S1. S1b is an addendum (added after S1 started): it needs S0's build
+and D's inputs, and can run while S1 is still running, on its own node. D can run before the allocation. S0 and S1 need one node only.
 If a stage hits its cap, stop it, keep the logs, and report it as not finished. Do not rerun it
 with other settings.
 
@@ -66,7 +68,7 @@ Same as the other handoffs:
 ```bash
 cd <REPO>
 git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-k31-38-layers-20261209
-git worktree add --detach <RLK> FETCH_HEAD~1
+git worktree add --detach <RLK> 9d4c61c559431b29c1784b451ddc530770b1772d
 git -C <RLK> log -1 --format='%H %s'
 git show FETCH_HEAD:h100-handoff/k31-38-layers-20261209/README.md > <OUT>/README-k31-38.md
 ```
@@ -229,6 +231,61 @@ Reported, not a gate:
 If a cell fails with an error (not a drift), keep the log and report it. Do not change
 `--dsa-impl`, `--layers` or `--only` to get past it.
 
+## S1b: cross-node repeat (4 H100 of another node, node-b)
+
+Same code, same inputs, same command as S1, on a node that did not run S1. The question is
+whether the per-layer cells are bitwise equal across two H100 nodes, not only within one.
+
+Prerequisites on node-b:
+
+- `<RLK>` with S0's build. If `<RLK>` is on a shared FS, reuse it. Otherwise check out the same
+  commit there and rebuild exactly as in S0.
+- D's shards and dumps, read from where D put them. If node-b cannot read them, repeat D on
+  node-b; both SHA-256 gates must pass again.
+- The digest script, which is in this README's commit (not in `<RLK>`):
+  ```bash
+  git fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-k31-38-layers-20261209
+  git show FETCH_HEAD:h100-handoff/k31-38-layers-20261209/cell_digests.py > <OUT>/cell_digests.py
+  git show FETCH_HEAD:h100-handoff/k31-38-layers-20261209/README.md > <OUT>/README-k31-38.md
+  ```
+
+On node-b, with fresh node-local caches (`<RUN>` = `s1b-...`):
+
+```bash
+cd <RLK>
+python -c "import torch; from rl_engine import _C; print(torch.cuda.get_device_name(), _C.__file__, _C.det_gemm_sm90_compiled())" > <OUT>/S1b/env.txt
+CUDA_VISIBLE_DEVICES=0,1,2,3 PYTHONPATH=<RLK> RLK_GIT_SHA=$(git rev-parse HEAD) \
+  torchrun --standalone --nproc-per-node 4 \
+  benchmarks/kimi_k31_full_model_closeout.py \
+  --checkpoint <CKPT_PARENT>/Kimi-K3.1-Pro-80aff651 \
+  --layer-cells <DUMPS> --dsa-impl both --out <OUT>/S1b/layers > <OUT>/S1b/run.log 2>&1
+```
+
+After S1 **and** S1b have finished (any node, no GPU needed; `<OUT>` of both must be readable):
+
+```bash
+cd <RLK>
+PYTHONPATH=<RLK> python <OUT>/cell_digests.py <OUT>/S1/layers  > <OUT>/S1/digests.txt  2> <OUT>/S1/digests.count
+PYTHONPATH=<RLK> python <OUT>/cell_digests.py <OUT>/S1b/layers > <OUT>/S1b/digests.txt 2> <OUT>/S1b/digests.count
+cmp <OUT>/S1/digests.txt <OUT>/S1b/digests.txt; echo "cmp exit $?" > <OUT>/S1b/cmp.txt
+diff <OUT>/S1/digests.txt <OUT>/S1b/digests.txt | head -40 >> <OUT>/S1b/cmp.txt
+```
+
+If S1's `layers/layer_cells` was on node-local storage of node-a, run the first digest line on
+node-a before that storage is cleared.
+
+**Gate S1b:**
+
+- `S1b/env.txt` names an H100, `_C` inside `<RLK>`, `det_gemm_sm90_compiled()` `True`.
+- `S1b/run.log` meets every S1 gate on its own (121 strict cells, all pass; the control as in S1).
+- `S1/digests.count` and `S1b/digests.count` show the same number of files.
+- `S1b/cmp.txt` starts with `cmp exit 0`: every saved tensor (`h_out`, `blocks_out`,
+  `selected_logp`, `lse`) and every boundary fingerprint of every cell, replica and repeat is
+  bitwise equal across the two nodes. This includes the control cell, whose drift must also be
+  the same on both nodes.
+
+If `cmp` differs, keep both digest files and report the first differing lines. Do not rerun.
+
 ## Return
 
 Push to `handoff/h100-k31-38-layers-results-20261209` under `results/`:
@@ -238,6 +295,8 @@ Push to `handoff/h100-k31-38-layers-results-20261209` under `results/`:
 - `S0/env.txt` (path of `_C` replaced by `<RLK>/...`), `S0/tests.txt` and the last 60 lines of
   `S0/build.log`;
 - `S1/layers/summary_layers.json`, `S1/run.log`;
+- S1b: `S1b/env.txt` (path of `_C` replaced by `<RLK>/...`), `S1b/layers/summary_layers.json`,
+  `S1b/run.log`, `S1/digests.txt`, `S1b/digests.txt`, both `digests.count`, `S1b/cmp.txt`;
 - per stage: start/end times, exit codes, `git status` before and after, and the launch
   environment.
 
