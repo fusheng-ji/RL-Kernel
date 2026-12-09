@@ -38,6 +38,7 @@ sequence sharding are computed from the gathered rows, so they equal the unshard
 from __future__ import annotations
 
 import functools
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -249,6 +250,20 @@ def _stages(collective) -> bool:
     )
 
 
+# Diagnostic only (not for a PR): RL_KERNEL_H3_STAGED_RS = on (default) | off (the materialized
+# sum through sp_scatter / all_reduce, in the new call order) | sync (a device sync and a barrier
+# of the TP group around every reserve, fill and reduce) | copy (the sum filled into a plain tensor,
+# then copied into the staging payload).
+_STAGED_RS = os.environ.get("RL_KERNEL_H3_STAGED_RS", "on")
+if _STAGED_RS not in ("on", "off", "sync", "copy"):
+    raise ValueError(f"RL_KERNEL_H3_STAGED_RS={_STAGED_RS!r}; expected on, off, sync or copy")
+
+
+def _fence(collective) -> None:
+    torch.cuda.synchronize()
+    dist.barrier(group=collective.group)
+
+
 def scatter_units(collective, units: Sequence[Sequence[torch.Tensor]]) -> torch.Tensor:
     """``sp_scatter(collective, unit_sum(units))``, bitwise, without materializing the sum.
 
@@ -262,7 +277,7 @@ def scatter_units(collective, units: Sequence[Sequence[torch.Tensor]]) -> torch.
     """
 
     flat = _units_shape(units)
-    if flat is None or not _stages(collective):
+    if flat is None or not _stages(collective) or _STAGED_RS == "off":
         return sp_scatter(collective, unit_sum(units))
     rows, columns = flat[0].shape
     world = collective.world_size
@@ -277,13 +292,24 @@ def scatter_units(collective, units: Sequence[Sequence[torch.Tensor]]) -> torch.
         count = min(step, share - first)
         shape = (world * count, columns)
         reserved = world * count * row_bytes > _RESERVE_MIN_BYTES
+        if reserved and _STAGED_RS == "sync":
+            _fence(collective)
         staged = (
             collective.reserve_staging(shape, torch.float32) if reserved else out.new_empty(shape)
         )
-        _C.h3_fp32_unit_sum_blocks(flat, len(units), staged, world, count, first, share, rows)
+        if reserved and _STAGED_RS == "copy":
+            filled = torch.empty_like(staged)
+            _C.h3_fp32_unit_sum_blocks(flat, len(units), filled, world, count, first, share, rows)
+            staged.copy_(filled)
+        else:
+            _C.h3_fp32_unit_sum_blocks(flat, len(units), staged, world, count, first, share, rows)
         target = out[first : first + count]
+        if reserved and _STAGED_RS == "sync":
+            _fence(collective)
         if reserved:
             collective.reduce_scatter_reserved(staged, out=target)
+            if _STAGED_RS == "sync":
+                _fence(collective)
         else:
             collective.reduce_scatter(staged, out=target)
     lo, hi = sp_span(rows, world, collective.rank)
@@ -302,6 +328,7 @@ def all_reduce_units(collective, units: Sequence[Sequence[torch.Tensor]]) -> tor
     if (
         flat is not None
         and _stages(collective)
+        and _STAGED_RS != "off"
         and flat[0].shape[0] % world == 0
         and flat[0].numel() * flat[0].element_size() >= SPLIT_ALL_REDUCE_BYTES
     ):
