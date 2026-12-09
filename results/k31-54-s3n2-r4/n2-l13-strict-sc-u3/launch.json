@@ -1,0 +1,40 @@
+{
+  "model_name": "Kimi-K3.1-13layer-fixture",
+  "fixture": "<WORK>/fixtures/k31-13l-896e",
+  "layers": 13,
+  "arm": "strict",
+  "control": "none",
+  "control_sync": 2,
+  "loss": "recipe",
+  "arith": "default",
+  "num_rollout": 4,
+  "hardware": "H100",
+  "lora_base_cpu_backup": false,
+  "nodes": 2,
+  "gpus_per_node": 4,
+  "trainer": {
+    "tp": 8,
+    "ep": 8,
+    "pp": 1,
+    "cp": 1
+  },
+  "rollout": {
+    "tp": 8,
+    "ep": 1
+  },
+  "env": {
+    "RL_KERNEL_KIMI_K31_MULTIUPDATE_DIR": "<RUN>/n2-l13-strict-sc-u3/evidence",
+    "RL_KERNEL_KIMI_K31_MULTIUPDATE_CONTROL": "none",
+    "RL_KERNEL_KIMI_K31_MULTIUPDATE_CONTROL_SYNC": "2",
+    "RL_KERNEL_KIMI_K31_READBACK_DIR": "<RUN>/n2-l13-strict-sc-u3/readback",
+    "RL_KERNEL_KIMI_K31_STRICT": "1",
+    "RL_KERNEL_KIMI_K31_MODE": "strict"
+  },
+  "recipe_args": "--sglang-kv-cache-dtype bfloat16 --sglang-chunked-prefill-size 4096 --loss-type score_centering --rollout-top-logprobs-num 128 --score-centering-is none --disable-grpo-std-normalization --calculate-per-token-loss --use-rollout-routing-replay --no-enable-sample-ownership-checker --update-weights-timeout 3600 --update-weight-engine-request-timeout 1800 --sglang-disable-radix-cache --use-miles-router --seed 1234 ",
+  "dropped_from_recipe": [
+    "--use-rollout-logprobs",
+    "--ci-test",
+    "--ci-disable-logprobs-checker",
+    "--ci-disable-weight-update-checker"
+  ]
+}
