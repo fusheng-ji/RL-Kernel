@@ -1,0 +1,221 @@
+nodes=2 head_ip_set=yes
+ray GPUs=8
++ source <WORK>/ink56/clone-ws2-r2/h100-handoff/ink56-ws2/scripts/lib_train.sh
+++ NODES=2
+++ GPN=4
+++ SG_TP=1
+++ SG_MEM=0.80
++ mkdir -p <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16
++ REF_ROLLOUT=<WORK>/ink56/clone-ws2-r2/h100-handoff/ink56-miles-binding/reference/b200-rollout0.pt
++ cp <WORK>/ink56/clone-ws2-r2/h100-handoff/ink56-miles-binding/reference/b200-rollout0.pt <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data/0.pt
++ ln -sf 0.pt <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data/1.pt
++ python3 <WORK>/ink56/clone-ws2-r2/h100-handoff/ink56-ws2/scripts/slice_rollout.py <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data/0.pt <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/0.pt 16 --mixed
+source groups [12, 15]
+16 samples -> <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/0.pt; rewards [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0]
++ ln -sf 0.pt <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/1.pt
++ sha256sum <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data/0.pt <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/0.pt
++ FULL='--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data/{rollout_id}.pt'
++ SLICE='--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16'
+++ echo s1a:s1b
+++ tr ,: '  '
++ for arm in $(echo ${WS2_ARMS:-n0a n0b n1a n1b s0a s0b s1a s1b} | tr ",:" "  ")
++ case $arm in
++ mode=strict
++ data='--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16'
++ case $arm in
++ det=on
++ '[' strict = strict ']'
++ READBACK=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/readback
++ source <WORK>/ink56/clone-ws2-r2/h100-handoff/ink56-ws2/scripts/ws2_env.sh strict on <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/digests
+++ export PYTHONPATH=<WORK>/ink56/clone-ws2-r2/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-ws2-r2:/opt/harbor-deps
+++ PYTHONPATH=<WORK>/ink56/clone-ws2-r2/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-ws2-r2:/opt/harbor-deps
++++ env
++++ grep -oE '^RL_KERNEL_INKLING2_[A-Z_]+'
+++ unset
+++ '[' strict = strict ']'
+++ export RL_KERNEL_INKLING2_STRICT=1
+++ RL_KERNEL_INKLING2_STRICT=1
+++ '[' -n '' ']'
+++ '[' on = on ']'
+++ export RL_KERNEL_INKLING2_DETERMINISTIC=1
+++ RL_KERNEL_INKLING2_DETERMINISTIC=1
+++ '[' -n '' ']'
+++ '[' -n '' ']'
+++ '[' -n '' ']'
+++ export RL_KERNEL_INKLING2_STEP_DIGEST_DIR=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/digests
+++ RL_KERNEL_INKLING2_STEP_DIGEST_DIR=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/digests
+++ '[' -n '' ']'
+++ '[' -n <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/readback ']'
+++ export RL_KERNEL_INKLING2_READBACK_DIR=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/readback
+++ RL_KERNEL_INKLING2_READBACK_DIR=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/readback
+++ true
++ run_miles 2 '--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16' s1a
++ local O=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a
++ mkdir -p <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a
++ cd /root/miles
++ kill_engines
++ '[' 2 = 2 ']'
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
+++ date +%s
++ echo 'NODES=2 GPN=4 SG_TP=1 SG_MEM=0.80 start=1796836122'
++ env
++ grep -E '^RL_KERNEL_INKLING2_'
++ sort
++ echo PYTHONPATH=<WORK>/ink56/clone-ws2-r2/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-ws2-r2:/opt/harbor-deps
+++ platform_args
+++ '[' 2 = 2 ']'
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
+++ true
++ echo 'args=--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16 --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ local SMI=
++ '[' 2 = 1 ']'
+++ platform_args
+++ '[' 2 = 2 ']'
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
+++ true
++ timeout --kill-after=60 0 python3 -c '
+import sys
+from scripts.run_inkling2_mini import ScriptArgs, execute
+execute(ScriptArgs(num_nodes=int(sys.argv[6]), num_gpus_per_node=int(sys.argv[7]), num_rollout=int(sys.argv[1]), model_dir=sys.argv[2], data_dir=sys.argv[3], output_dir=sys.argv[4], extra_args=sys.argv[5]))
+' 2 <WORK>/miles/models <WORK>/miles/datasets <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/out '--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16 --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80' 2 4
++ local rc=0
++ '[' -n '' ']'
+++ date +%s
++ echo end=1796837000
++ echo 'train rc=0'
++ tee -a <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/train.log
+train rc=0
++ '[' 2 = 1 ']'
++ kill_engines
++ '[' 2 = 2 ']'
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ return 0
++ echo 's1a rc=0'
+s1a rc=0
++ for arm in $(echo ${WS2_ARMS:-n0a n0b n1a n1b s0a s0b s1a s1b} | tr ",:" "  ")
++ case $arm in
++ mode=strict
++ data='--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16'
++ case $arm in
++ det=on
++ '[' strict = strict ']'
++ READBACK=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/readback
++ source <WORK>/ink56/clone-ws2-r2/h100-handoff/ink56-ws2/scripts/ws2_env.sh strict on <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/digests
+++ export PYTHONPATH=<WORK>/ink56/clone-ws2-r2/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-ws2-r2:/opt/harbor-deps
+++ PYTHONPATH=<WORK>/ink56/clone-ws2-r2/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-ws2-r2:/opt/harbor-deps
++++ env
++++ grep -oE '^RL_KERNEL_INKLING2_[A-Z_]+'
+++ unset
+++ '[' strict = strict ']'
+++ export RL_KERNEL_INKLING2_STRICT=1
+++ RL_KERNEL_INKLING2_STRICT=1
+++ '[' -n '' ']'
+++ '[' on = on ']'
+++ export RL_KERNEL_INKLING2_DETERMINISTIC=1
+++ RL_KERNEL_INKLING2_DETERMINISTIC=1
+++ '[' -n '' ']'
+++ '[' -n '' ']'
+++ '[' -n '' ']'
+++ export RL_KERNEL_INKLING2_STEP_DIGEST_DIR=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/digests
+++ RL_KERNEL_INKLING2_STEP_DIGEST_DIR=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/digests
+++ '[' -n '' ']'
+++ '[' -n <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/readback ']'
+++ export RL_KERNEL_INKLING2_READBACK_DIR=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/readback
+++ RL_KERNEL_INKLING2_READBACK_DIR=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/readback
+++ true
++ run_miles 2 '--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16' s1b
++ local O=<WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b
++ mkdir -p <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b
++ cd /root/miles
++ kill_engines
++ '[' 2 = 2 ']'
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
+++ date +%s
++ echo 'NODES=2 GPN=4 SG_TP=1 SG_MEM=0.80 start=1796837093'
++ env
++ grep -E '^RL_KERNEL_INKLING2_'
++ sort
++ echo PYTHONPATH=<WORK>/ink56/clone-ws2-r2/rl_engine/integrations/orchestrators/miles/titan_bootstrap:<WORK>/ink56/clone-ws2-r2:/opt/harbor-deps
+++ platform_args
+++ '[' 2 = 2 ']'
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
+++ true
++ echo 'args=--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16 --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ local SMI=
++ '[' 2 = 1 ']'
+++ platform_args
+++ '[' 2 = 2 ']'
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
+++ true
++ timeout --kill-after=60 0 python3 -c '
+import sys
+from scripts.run_inkling2_mini import ScriptArgs, execute
+execute(ScriptArgs(num_nodes=int(sys.argv[6]), num_gpus_per_node=int(sys.argv[7]), num_rollout=int(sys.argv[1]), model_dir=sys.argv[2], data_dir=sys.argv[3], output_dir=sys.argv[4], extra_args=sys.argv[5]))
+' 2 <WORK>/miles/models <WORK>/miles/datasets <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/out '--load-debug-rollout-data <WORK>/miles/ink56-ws2/runs/w1_repro-r2/data16/{rollout_id}.pt --rollout-batch-size 2 --global-batch-size 16 --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80' 2 4
++ local rc=0
++ '[' -n '' ']'
+++ date +%s
++ echo end=1796837939
++ echo 'train rc=0'
++ tee -a <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/train.log
+train rc=0
++ '[' 2 = 1 ']'
++ kill_engines
++ '[' 2 = 2 ']'
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ return 0
+s1b rc=0
++ echo 's1b rc=0'
++ for pair in "n0a n0b" "n1a n1b" "s0a s0b" "s1a s1b" "n0a n1a" "s0a s1a"
++ set -- n0a n0b
++ '[' -d <WORK>/miles/ink56-ws2/runs/w1_repro-r2/n0a/digests ']'
++ for pair in "n0a n0b" "n1a n1b" "s0a s0b" "s1a s1b" "n0a n1a" "s0a s1a"
++ set -- n1a n1b
++ '[' -d <WORK>/miles/ink56-ws2/runs/w1_repro-r2/n1a/digests ']'
++ for pair in "n0a n0b" "n1a n1b" "s0a s0b" "s1a s1b" "n0a n1a" "s0a s1a"
++ set -- s0a s0b
++ '[' -d <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s0a/digests ']'
++ for pair in "n0a n0b" "n1a n1b" "s0a s0b" "s1a s1b" "n0a n1a" "s0a s1a"
++ set -- s1a s1b
++ '[' -d <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/digests ']'
++ '[' -d <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/digests ']'
++ python3 <WORK>/ink56/clone-ws2-r2/h100-handoff/ink56-ws2/scripts/cmp_digests.py <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1a/digests <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s1b/digests <WORK>/miles/ink56-ws2/runs/w1_repro-r2/cmp_s1a_s1b.json
+{"bitwise_equal": true, "differing": [[1, "grad", 0, 670], [1, "param", 0, 670], [2, "grad", 0, 670], [2, "param", 0, 670]]}
++ for pair in "n0a n0b" "n1a n1b" "s0a s0b" "s1a s1b" "n0a n1a" "s0a s1a"
++ set -- n0a n1a
++ '[' -d <WORK>/miles/ink56-ws2/runs/w1_repro-r2/n0a/digests ']'
++ for pair in "n0a n0b" "n1a n1b" "s0a s0b" "s1a s1b" "n0a n1a" "s0a s1a"
++ set -- s0a s1a
++ '[' -d <WORK>/miles/ink56-ws2/runs/w1_repro-r2/s0a/digests ']'
++ python3 <WORK>/ink56/clone-ws2-r2/h100-handoff/ink56-ws2/scripts/gates.py <WORK>/miles/ink56-ws2/runs/w1_repro-r2
++ tee <WORK>/miles/ink56-ws2/runs/w1_repro-r2/gates.txt
+s1a {"rc": 0, "steps": 2, "actor_train_time": [278.5, 263.6], "peak_mem_gib": 88.9, "grad_sample_max_abs": 0.0015001818537712097, "digest_seconds_mean": 2.42, "counters": {"rs_calls": 3696, "folds": 19392, "unflushed": 0, "peak_held_gib": 7.02}, "weight_sync": null}
+s1b {"rc": 0, "steps": 2, "actor_train_time": [267.4, 268.1], "peak_mem_gib": 88.9, "grad_sample_max_abs": 0.0015001818537712097, "digest_seconds_mean": 2.44, "counters": {"rs_calls": 3696, "folds": 19392, "unflushed": 0, "peak_held_gib": 7.02}, "weight_sync": null}
+cmp s1a_s1b {"bitwise_equal": true, "differing": [[1, "grad", 0, 670, 0.0], [1, "param", 0, 670, 0.0], [2, "grad", 0, 670, 0.0], [2, "param", 0, 670, 0.0]]}
+gates {"repro_strict_hooks_on": true, "hooks_installed": true}
+stage rc=0
+pipe rc=0
