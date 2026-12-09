@@ -1,0 +1,29 @@
+...................F...........................                          [100%]
+=================================== FAILURES ===================================
+__________________ test_layer_rows_do_not_depend_on_the_batch __________________
+
+    @sm90
+    def test_layer_rows_do_not_depend_on_the_batch():
+        import os
+    
+        if (
+            os.environ.get("CUBLAS_WORKSPACE_CONFIG") != ":16:8"
+            or os.environ.get("CUBLASLT_WORKSPACE_SIZE") != "1"
+        ):
+            pytest.skip("needs the cuBLASLt process-start environment")
+        router, w13, w2 = _layer("cuda", seed=40)
+        probe = _randn(16, H, seed=41, device="cuda")
+        alone = sm.strict_moe_forward(probe, router, w13, w2, SPEC)
+        other = _randn(1000, H, seed=42, device="cuda")
+        batch = sm.strict_moe_forward(torch.cat([other, probe]), router, w13, w2, SPEC)
+        assert torch.equal(batch.topk_ids[1000:], alone.topk_ids)
+>       assert _same(batch.router_logits[1000:], alone.router_logits)
+E       AssertionError: assert False
+E        +  where False = _same(tensor([[-1.5665e+00,  7.4607e-01,  1.4731e+00, -3.5835e-01,  4.9181e-01,\n          1.0046e+00,  9.4724e-01,  1.5789e+...  2.1736e-01,  8.8882e-02, -1.1538e+00, -2.0298e+00,\n          2.8523e-01,  1.4090e+00,  8.4066e-01]], device='cuda:0'), tensor([[-1.5665e+00,  7.4607e-01,  1.4731e+00, -3.5835e-01,  4.9181e-01,\n          1.0046e+00,  9.4724e-01,  1.5789e+...  2.1736e-01,  8.8882e-02, -1.1538e+00, -2.0298e+00,\n          2.8523e-01,  1.4090e+00,  8.4066e-01]], device='cuda:0'))
+E        +    where tensor([[-1.5665e+00,  7.4607e-01,  1.4731e+00, -3.5835e-01,  4.9181e-01,\n          1.0046e+00,  9.4724e-01,  1.5789e+...  2.1736e-01,  8.8882e-02, -1.1538e+00, -2.0298e+00,\n          2.8523e-01,  1.4090e+00,  8.4066e-01]], device='cuda:0') = StrictMoeOutput(hidden=tensor([[-0.7734, -0.2559, -0.8750,  ..., -0.2334,  0.3750,  0.0576],\n        [-0.4414, -0.7305... 2.1736e-01,  8.8882e-02, -1.1538e+00, -2.0298e+00,\n          2.8523e-01,  1.4090e+00,  8.4066e-01]], device='cuda:0')).router_logits
+
+tests/backends/cuda/test_strict_moe.py:316: AssertionError
+=========================== short test summary info ============================
+FAILED tests/backends/cuda/test_strict_moe.py::test_layer_rows_do_not_depend_on_the_batch
+1 failed, 46 passed, 1 deselected in 25.80s
+sys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
