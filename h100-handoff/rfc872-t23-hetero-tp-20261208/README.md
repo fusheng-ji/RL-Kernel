@@ -120,6 +120,52 @@ Steps for the re-queue:
 
 Return the results as in step 3, on the same results branch, with `not-green/A2-fix-t4r2-C4/` included.
 
+## Round 3 (tier S): train TP2 with a smaller micro-batch
+
+In round 2, C1 (train TP2 / rollout TP4) and C2 (train TP2 + CP2 / rollout TP4) ran out of memory in
+the first `ppo_update` at the default 16k-token micro-batch, so they said nothing about bitwise
+equality. `verify run` has no micro-batch option, but a smaller batch makes one small micro-batch per
+step, as in C4-pad.
+
+- **Sizes.** SMALL = batch 4 x 2 samples x 512 new tokens, about 5k tokens per micro-batch. TINY =
+  batch 2 x 2 x 512, about 2.5k.
+- **Budget.**
+  - Round 2 measured step-1 reserved memory at TP4: 72.85 GiB at 16k tokens and 34.9 GiB at SMALL, over
+    about 20 GiB of weights, gradients and master copy.
+  - At train TP2 these fixed parts double, to about 39 GiB. The Adam state, which is allocated at the
+    first optimizer step, adds about 30.5 GiB.
+  - Activations are about 1.4-1.5x those of TP4 per token.
+  - So step 2 of C1 is about 95 GiB at SMALL (does not fit a 93 GiB GPU) and about 82 GiB at TINY.
+  - C2 shards the optimizer over CP, so it should fit at SMALL. Its TINY run is the fallback.
+- **Runs** (all `go`; the queue goes on when one fails):
+
+  | id | train TP/CP | rollout TP | canonical | size | expect |
+  |---|---|---|---|---|---|
+  | S1-rev-t2r4-C4-tiny | 2/1 | 4 | 4 / 151936 | TINY | clean |
+  | S2-cp-t2c2r4-C4-small | 2/2 | 4 | 4 / 151936 | SMALL | clean |
+  | S3-ref-t4r1-C4-small | 4/1 | 1 x 4 | 4 / 151936 | SMALL | clean (same-size reference, B1 layout) |
+  | S4-rev-t2r4-noC-tiny | 2/1 | 4 | unset | TINY | diverge (control for S1) |
+  | S5-cp-t2c2r4-noC-small | 2/2 | 4 | unset | SMALL | diverge (control for S2) |
+  | S6-ref-t4r1-C4-tiny | 4/1 | 1 x 4 | 4 / 151936 | TINY | clean (same-size reference) |
+  | S7-cp-t2c2r4-C4-tiny | 2/2 | 4 | 4 / 151936 | TINY | clean (C2 fallback size) |
+  | S8-rev-t2r4-C4-small | 2/1 | 4 | 4 / 151936 | SMALL | record (C1 memory boundary) |
+
+- **Memory.** `check.json` now has a `memory` block, and the table has two new columns:
+  - the step-1 reserved memory from AReaL's "before first gradient synchronization" line;
+  - the largest "in use" figure of any CUDA OOM message.
+
+  Each control runs at the same size as its canonical run, so the two show what the canonical
+  chunking on the TP2 side costs.
+- **Time.** About 11 min per run, mostly startup: about 1.5 h for the 8 runs, plus the build.
+
+Steps:
+1. Use a new output root (`RR_OUT`), clone this branch at its tip into `$RR_OUT/trees/rlk-t23`, then
+   `bash rr_build.sh <JOB>` (`BUILD OK`).
+2. `bash rr_queue.sh <JOB> S`.
+3. Return the results as in step 3 below, on a new branch
+   `handoff/h100-rfc872-t23-hetero-tp-results-r3-20261210`, created from the tip of this branch, in
+   `h100-handoff/rfc872-t23-hetero-tp-20261208-results-r3/`.
+
 ## Step 0: prepare (login node, no GPU)
 
 1. Check out this branch on the shared filesystem (a fresh clone, never a tree installed with

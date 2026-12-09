@@ -77,7 +77,7 @@ FATAL_RE='CUDA out of memory|torch\.OutOfMemoryError|OutOfMemoryError: CUDA'
 t0=$(date +%s); first=""; arm_dir=""; last_rows=0; last_row_t=$t0; fatal_t=""; stop_reason=""
 while kill -0 $DRV 2>/dev/null; do
   [ -z "$arm_dir" ] && arm_dir=$(ls -d "$RDIR"/native "$RDIR"/rlkernel 2>/dev/null | head -1)
-  rows=0; [ -n "$arm_dir" ] && rows=$(wc -l < "$arm_dir/stats.jsonl" 2>/dev/null || echo 0)
+  rows=0; [ -n "$arm_dir" ] && rows=$( { wc -l < "$arm_dir/stats.jsonl"; } 2>/dev/null || echo 0)
   if [ -z "$first" ] && [ "$rows" -ge 1 ]; then
     first=$(( $(date +%s) - t0 )); log "$ID first stats row after ${first}s"
     # Fused-RoPE runs: by the first step every actor rank has built its model and called RoPE once.

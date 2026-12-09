@@ -13,7 +13,7 @@ COLUMNS = (
     "run", "verdict", "expect", "expectation", "mode", "train TP/CP", "rollout TP x DP",
     "canonical TP / vocab", "consistency", "compared", "mismatching", "same-version",
     "same-version mismatching", "mixed-seq same-version", "mixed mismatching", "max abs diff",
-    "train_step s", "startup s",
+    "train_step s", "startup s", "step-1 reserved GiB", "OOM in use GiB",
 )  # fmt: skip
 
 
@@ -45,6 +45,7 @@ def main() -> int:
             else "unset"
         )
         means = (c.get("perf") or {}).get("means") or {}
+        mem = c.get("memory") or {}
         row = (
             c.get("run"), c.get("verdict"), c.get("expect"), c.get("expectation"), c.get("mode"),
             f"{c.get('train_tp')}/{c.get('train_cp')}",
@@ -53,6 +54,7 @@ def main() -> int:
             _n(cons.get("same_mismatch")), _n(cons.get("mixed_same_version")),
             _n(cons.get("mixed_same_mismatch")), _f(cons.get("max_abs_diff")),
             _f(means.get("train_step")), _f((c.get("perf") or {}).get("startup_seconds")),
+            _f(mem.get("step1_reserved_gib_max"), 4), _f(mem.get("oom_in_use_gib_max"), 4),
         )  # fmt: skip
         print("| " + " | ".join("" if v is None else str(v) for v in row) + " |")
     problems = [(c.get("run"), p) for c in checks for p in c.get("problems") or []]

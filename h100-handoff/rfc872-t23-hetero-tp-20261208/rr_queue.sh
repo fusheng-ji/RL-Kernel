@@ -7,7 +7,7 @@
 # A TRUSTED run whose consistency result differs from its expectation is a finding, not a failure:
 # the queue goes on and rr_table.py shows it. The queue also stops when the next run does not fit
 # into the allocation's remaining time. Re-running the script skips runs that already have a result.
-# usage (login shell): bash rr_queue.sh JOB [TIER ...]      tiers: A B C (default: A B C)
+# usage (login shell): bash rr_queue.sh JOB [TIER ...]      tiers: A B C S (default: A B C)
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd); source "$D/rr_env.sh"
 J=${1:?job}; shift
@@ -26,6 +26,12 @@ C4="--env RL_KERNEL_STRICT_CANONICAL_TP=4 --env RL_KERNEL_STRICT_CANONICAL_VOCAB
 C8="--env RL_KERNEL_STRICT_CANONICAL_TP=8 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=$VOCAB"
 C4P="--env RL_KERNEL_STRICT_CANONICAL_TP=4 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=152064"
 SMALL="--batch-size 4 --n-samples 2 --max-new-tokens 512"
+# Tier S (r3): train TP2 needs a smaller micro-batch. SMALL is about 5k tokens per micro-batch (one
+# micro-batch per step), TINY about 2.5k. Estimate for train TP2 at step 2 (Adam state resident): about
+# 70 GiB fixed + 4-5 MiB per token, so C1 should fit at TINY and is tight at SMALL (S8 records it).
+TINY="--batch-size 2 --n-samples 2 --max-new-tokens 512"
+REV="--train-tp 2 --rollout-tp 4"
+CP="--train-tp 2 --train-cp 2 --rollout-tp 4"
 SYNC="--mode sync --arms rlkernel --steps 3"
 R2="--train-tp 4 --rollout-tp 2 --rollout-dp 2"
 R1="--train-tp 4 --rollout-tp 1 --rollout-dp 4"
@@ -52,6 +58,17 @@ C1-rev-t2r4-C4|record|go|20|$SYNC --train-tp 2 --rollout-tp 4 $C4
 C2-cp-t2c2r4-C4|record|go|20|$SYNC --train-tp 2 --train-cp 2 --rollout-tp 4 $C4
 C4-pad-t4r2-C4P-small|record|go|15|$SYNC $R2 $C4P $SMALL
 C3-mixed-t4r4-async|record|go|30|--mode async --arms rlkernel --steps 10 --max-offpolicyness 2 --max-new-tokens 2048 --batch-size 8 --min-same-version-tokens 1000
+PLAN
+    ;;
+    S) cat <<PLAN
+S1-rev-t2r4-C4-tiny|clean|go|15|$SYNC $REV $C4 $TINY
+S2-cp-t2c2r4-C4-small|clean|go|15|$SYNC $CP $C4 $SMALL
+S3-ref-t4r1-C4-small|clean|go|15|$SYNC $R1 $C4 $SMALL
+S4-rev-t2r4-noC-tiny|diverge|go|15|$SYNC $REV $TINY
+S5-cp-t2c2r4-noC-small|diverge|go|15|$SYNC $CP $SMALL
+S6-ref-t4r1-C4-tiny|clean|go|15|$SYNC $R1 $C4 $TINY
+S7-cp-t2c2r4-C4-tiny|clean|go|15|$SYNC $CP $C4 $TINY
+S8-rev-t2r4-C4-small|record|go|15|$SYNC $REV $C4 $SMALL
 PLAN
     ;;
     *) echo "unknown tier $1" >&2; return 1 ;;

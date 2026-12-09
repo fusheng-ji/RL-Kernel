@@ -326,6 +326,39 @@ def main() -> int:
     out["expectation"] = {True: "met", False: "NOT MET", None: "recorded"}[met]
 
     # 6. reported only
+    # Actor memory from AReaL's own log line after the first backward (before the first gradient
+    # sync; no Adam state yet) and from CUDA OOM messages, in GiB as the logs print them.
+    step1, used, oom_in_use = [], [], []
+    for f in sorted(arm_dir.glob("fileroot/**/actor.log")):
+        text = _read(f)
+        step1 += [
+            float(v)
+            for v in re.findall(
+                r"before first gradient synchronization: memory allocated \(GB\): [0-9.]+,? "
+                r"memory reserved \(GB\): ([0-9.]+)",
+                text,
+            )
+        ]
+        used += [
+            float(v)
+            for v in re.findall(
+                r"before first gradient synchronization:.*?"
+                r"device memory used/total \(GB\): ([0-9.]+)/",
+                text,
+            )
+        ]
+        oom_in_use += [
+            float(v)
+            for v in re.findall(
+                r"CUDA out of memory\..*?this process has ([0-9.]+) GiB memory in use", text
+            )
+        ]
+    out["memory"] = {
+        "step1_reserved_gib_max": max(step1, default=None),
+        "step1_device_used_gib_max": max(used, default=None),
+        "oom_lines": len(oom_in_use),
+        "oom_in_use_gib_max": max(oom_in_use, default=None),
+    }
     perf = json.loads(_read(run / "perf.json") or "{}").get(arm, {})
     out["perf"] = {
         "means": perf.get("means"),
