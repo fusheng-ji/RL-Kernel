@@ -1,0 +1,12 @@
+INK-56 strict model, TAG r1, 2026-12-09 03:50-03:54 UTC (handoff cc5d52233, PR head 258306da1), one step on node-b.
+
+TAG 和 12-05 的 r1 重名，大部分 stage rc 2 没跑；P2 v3 / P3 v3 / P3h v3 是 12-09 新跑的，有效，仅作参考。结果以 r2 为准。
+
+In English: TAG r1 was already used by the 12-05 round (tree 76e34d98e), whose runs/<stage>-r1 directories were still
+there. in_step.sh refuses to overwrite ("refusing to overwrite ... use a new TAG", rc 2), so P0, P1, P2 v1, P2 v2,
+P3 v1 and P3 v2 did not run on 12-09: their folders here hold only the step log with that refusal (step.log). The
+12-05 directories were left where they were, untouched. Our driver then read the 12-05 P0 stage.log as P0's result
+and went on; its summary line (step-r1/ink56s-gates.txt) mixes 12-05 values in and is not a result of this run.
+P2-v3-r1, P3-v3-r1 and P3h v3 were run on 12-09 at cc5d52233 and are valid, kept for reference only.
+P3h-r1/h100_vs_h100_20261205-v1.json and -v2.json compare the 12-05 exports with themselves: meaningless.
+The driver error was ours (scheduler side), not the handoff's. Rerun in full with TAG r2.
