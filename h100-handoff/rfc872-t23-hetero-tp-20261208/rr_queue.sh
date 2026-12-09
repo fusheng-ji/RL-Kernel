@@ -7,7 +7,7 @@
 # A TRUSTED run whose consistency result differs from its expectation is a finding, not a failure:
 # the queue goes on and rr_table.py shows it. The queue also stops when the next run does not fit
 # into the allocation's remaining time. Re-running the script skips runs that already have a result.
-# usage (login shell): bash rr_queue.sh JOB [TIER ...]      tiers: A B C S (default: A B C)
+# usage (login shell): bash rr_queue.sh JOB [TIER ...]      tiers: A B C S M (default: A B C)
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd); source "$D/rr_env.sh"
 J=${1:?job}; shift
@@ -31,6 +31,14 @@ SMALL="--batch-size 4 --n-samples 2 --max-new-tokens 512"
 # 70 GiB fixed + 4-5 MiB per token, so C1 should fit at TINY and is tight at SMALL (S8 records it).
 TINY="--batch-size 2 --n-samples 2 --max-new-tokens 512"
 REV="--train-tp 2 --rollout-tp 4"
+# Tier M (r4): mixed-version continuation on the tier S layouts. Async, 10 steps, off-policyness 1, so
+# sequences in flight at a weight update continue under the new version. ASYNC_S is batch 2 x 2 samples
+# x 1024 new tokens, about 4.7k tokens per micro-batch (below SMALL's ~5k, which fit train TP2 in S8).
+# Longer generations keep more sequences in flight at each update. The analysis needs a minimum of
+# same-version tokens (default 10k); 10 steps at this size give about 41k compared tokens in all, so
+# the floor is 1000 as in C3.
+ASYNC="--mode async --arms rlkernel --steps 10 --max-offpolicyness 1 --min-same-version-tokens 1000"
+ASYNC_S="--batch-size 2 --n-samples 2 --max-new-tokens 1024"
 CP="--train-tp 2 --train-cp 2 --rollout-tp 4"
 SYNC="--mode sync --arms rlkernel --steps 3"
 R2="--train-tp 4 --rollout-tp 2 --rollout-dp 2"
@@ -69,6 +77,15 @@ S5-cp-t2c2r4-noC-small|diverge|go|15|$SYNC $CP $SMALL
 S6-ref-t4r1-C4-tiny|clean|go|15|$SYNC $R1 $C4 $TINY
 S7-cp-t2c2r4-C4-tiny|clean|go|15|$SYNC $CP $C4 $TINY
 S8-rev-t2r4-C4-small|record|go|15|$SYNC $REV $C4 $SMALL
+PLAN
+    ;;
+    M) cat <<PLAN
+M1-async-rev-t2r4-C4|mixed|go|20|$ASYNC $REV $C4 $ASYNC_S
+M2-async-cp-t2c2r4-C4|mixed|go|20|$ASYNC $CP $C4 $ASYNC_S
+M3-async-rev-t2r4-noC|diverge|go|20|$ASYNC $REV $ASYNC_S
+M4-async-cp-t2c2r4-noC|diverge|go|20|$ASYNC $CP $ASYNC_S
+M5-c8-rev-t2r4-C8-tiny|clean|go|15|$SYNC $REV $C8 $TINY
+M6-c8-cp-t2c2r4-C8-tiny|clean|go|15|$SYNC $CP $C8 $TINY
 PLAN
     ;;
     *) echo "unknown tier $1" >&2; return 1 ;;

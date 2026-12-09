@@ -166,6 +166,43 @@ Steps:
    `handoff/h100-rfc872-t23-hetero-tp-results-r3-20261210`, created from the tip of this branch, in
    `h100-handoff/rfc872-t23-hetero-tp-20261208-results-r3/`.
 
+## Round 4 (tier M): mixed-version continuation on the train-TP2 layouts
+
+Round 3 (tier S) matched bitwise on train TP2 / rollout TP4 and train TP2 + CP2 / rollout TP4 with
+canonical 4 / 151936, but in sync mode, so no sequence crossed a weight update. Mixed-version
+continuation was covered only on train TP4 / rollout TP2 (B4). Tier M runs the two new layouts in async
+mode and adds canonical TP 8 on both.
+
+- **Size.** ASYNC_S = batch 2 x 2 samples x 1024 new tokens, about 4.7k tokens per micro-batch, below
+  SMALL (S8: train TP2 at SMALL ran with 58.8 GiB reserved at step 1). Async, 10 steps, off-policyness
+  1, `--min-same-version-tokens 1000` (10 steps give about 41k compared tokens; the default floor is
+  10k).
+- **New expectation `mixed`** (`rr_check.py`): clean (verdict PASS, 0 same-version mismatches), and
+  the run has same-version tokens inside mixed-version sequences (> 0, none mismatching). If a run is
+  clean but has no mixed tokens, the expectation is "NOT MET": a coverage gap, not a failure.
+- **Runs** (all `go`, in priority order; 2 nodes x 4 GPUs, as in round 3):
+
+  | id | train TP/CP | rollout TP | canonical | mode, size | expect |
+  |---|---|---|---|---|---|
+  | M1-async-rev-t2r4-C4 | 2/1 | 4 | 4 / 151936 | async 10, ASYNC_S | mixed |
+  | M2-async-cp-t2c2r4-C4 | 2/2 | 4 | 4 / 151936 | async 10, ASYNC_S | mixed |
+  | M3-async-rev-t2r4-noC | 2/1 | 4 | unset | async 10, ASYNC_S | diverge (control for M1) |
+  | M4-async-cp-t2c2r4-noC | 2/2 | 4 | unset | async 10, ASYNC_S | diverge (control for M2) |
+  | M5-c8-rev-t2r4-C8-tiny | 2/1 | 4 | 8 / 151936 | sync 3, TINY | clean |
+  | M6-c8-cp-t2c2r4-C8-tiny | 2/2 | 4 | 8 / 151936 | sync 3, TINY | clean |
+
+- **Time.** About 13 min per async run and 11 min per sync run, mostly startup: about 1.3 h for the 6
+  runs, plus the build (about 2.5 min fresh).
+
+Steps:
+1. Use a new output root (`RR_OUT`), clone this branch at its tip into `$RR_OUT/trees/rlk-t23`, then
+   `bash rr_build.sh <JOB>` (`BUILD OK`). The `_C` sha256 is not compared with earlier rounds: a fresh
+   build embeds the tree's paths. Record it in SUMMARY, and check that both nodes map the same `_C`.
+2. `bash rr_queue.sh <JOB> M`.
+3. Return the results as in step 3 below, on a new branch
+   `handoff/h100-rfc872-t23-hetero-tp-results-r4-20261210`, created from the tip of this branch, in
+   `h100-handoff/rfc872-t23-hetero-tp-20261208-results-r4/`.
+
 ## Step 0: prepare (login node, no GPU)
 
 1. Check out this branch on the shared filesystem (a fresh clone, never a tree installed with

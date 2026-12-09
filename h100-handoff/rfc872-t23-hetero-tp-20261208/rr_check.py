@@ -18,6 +18,8 @@ Prints one JSON object and exits 0 only if the run can be used ("TRUSTED"):
   - no Ray process carries a canonical layout in its base environment (probe).
 The consistency result is compared with the run's expectation, reported as "expectation" and not
 gated: clean = verdict PASS and 0 mismatching tokens (sync) / 0 same-version mismatches (async);
+mixed = clean, and the async run has same-version tokens inside mixed-version sequences
+(> 0, all equal);
 diverge = the trainer exited 0 and mismatches > 0 (silent divergence); record = reported only.
 Everything else (timings, cpusets, capture time, cache state, mixed-version counts) is reported
 only.
@@ -135,7 +137,7 @@ def main() -> int:
     ap.add_argument("--actor-node", choices=("head", "worker"), required=True)
     ap.add_argument("--tree-id", required=True)
     ap.add_argument("--cpus", type=int, help="CPUs per node the steps were given (-c)")
-    ap.add_argument("--expect", choices=("clean", "diverge", "record"), required=True)
+    ap.add_argument("--expect", choices=("clean", "mixed", "diverge", "record"), required=True)
     args = ap.parse_args()
     root: Path = args.root
     run = root / "run"
@@ -317,8 +319,11 @@ def main() -> int:
     if arm != "rlkernel":
         problems.append(f"task 23 runs the rlkernel arm only, found {arm}")
     bad = cons["mismatch"] if spec.get("mode") == "sync" else cons["same_mismatch"]
-    if args.expect == "clean":
+    if args.expect in ("clean", "mixed"):
         met = cons["verdict"] == "PASS" and bad == 0 and bool(st)
+        # mixed (async): the run must also contain same-version tokens of mixed sequences
+        if args.expect == "mixed":
+            met = met and (cons["mixed_same_version"] or 0) > 0 and cons["mixed_same_mismatch"] == 0
     elif args.expect == "diverge":
         met = rj.get("returncode") == 0 and bad is not None and bad > 0
     else:
