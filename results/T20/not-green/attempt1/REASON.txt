@@ -1,0 +1,9 @@
+T20 attempt 1 (2026-12-09 21:08:19 CET, 8q node-b): STOP before any step was started.
+Cause: a bug in our scheduler driver (t20_8q.sh), not in the handoff code. The line that sets
+hh=$(git -C $WT/HIMG20 rev-parse --short=9 HEAD) had been deleted, so $hh was empty and the
+pre-start check "handoff checkout $hh not 2c20e937e clean" failed although the checkout was at
+2c20e937e and clean. No srun step ran, no GPU was used, out/T20 was never created; the only
+output is the STOP line in steps-excerpt.txt.
+Fix: that one line restored (driver-fix.diff); nothing else changed. Attempt 2 started
+2026-12-09 22:01:33 CET on the same node with the same code: HIMG20 2c20e937e, W20 b83bdd64b,
+W17 95039b3eb.
