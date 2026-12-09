@@ -16,6 +16,10 @@ Paths, users, hosts, clusters and job ids are redacted.
   `a1bbc2876` because it ran on the working tree before the commit; `diff-stat.txt` is that tree's diff, which is
   `f9ff5b920`'s (same 4 files, +28 / -23). `backend.txt`: capability, `AUTO_CAPABILITIES`, the resolved backend.
 - `tools/h100-handoff/`: the run book (`README.md`), the pytest plugin and the shape check used on H100.
+- `h100-auto/`: #1064's head `f9ff5b920` itself on 1 x 4 H100 with `RL_KERNEL_H3_BASE_GEMM` unset (run book
+  `tools/h100-handoff/README-auto.md`): `A0/` build and the backend `auto` picks (`quack`), `A1/` the unmodified
+  `test_h3_base_gemm.py`, `A2/` the TP4 forward profile, `A3/` the 768p rollout and its one-GPU replay
+  (`A3-calls-sha256.txt`).
 
 The Triton baseline of the generation table (768p 48.85 s, G6 2.96 s, same node) is #1060's H100 round 1:
 `pending/h3-grid-staged-rs/h100/rounds/` @ `dcc0a1055`.
