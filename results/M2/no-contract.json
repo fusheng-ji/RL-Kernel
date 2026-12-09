@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "--out",
+    "<WORK>/t25p4m2/out/M2/no-contract.json"
+  ],
+  "capability": [
+    9,
+    0
+  ],
+  "error": "RuntimeError('strict MoE router projection requires CUBLAS_WORKSPACE_CONFIG=:16:8 and CUBLASLT_WORKSPACE_SIZE=1 before the process starts')",
+  "git_sha": "528915f855751cbb0381adb54b813acec4f42402",
+  "gpu": "NVIDIA H100",
+  "megatron_core": "0.19.0+8e43d3852",
+  "pass": false,
+  "provenance": {
+    "activation": "swiglu.fp32",
+    "backend": "rlkernel.moe_strict.v1",
+    "combine": "contracts.moe_hybrid.reference_combine",
+    "expert_gemm": "rlkernel.moe_grouped_gemm.torch_grouped_mm.v1",
+    "route": "contracts.moe_hybrid.reference_route",
+    "router_contract": "sm90_cublaslt",
+    "router_projection": "fp32_mm.cublaslt_contract"
+  },
+  "torch": "2.14.1+cu130",
+  "traceback": "Traceback (most recent call last):\n  File \"<WORK>/t25p4m2/rlk/scripts/check_megatron_strict_moe.py\", line 278, in main\n    report[\"layers\"] = [check_one(kind == \"te_grouped\") for kind in args.experts.split(\",\")]\n                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/t25p4m2/rlk/scripts/check_megatron_strict_moe.py\", line 154, in check_one\n    out, dx, grads = _run(layer, hidden, grad)\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/t25p4m2/rlk/scripts/check_megatron_strict_moe.py\", line 128, in _run\n    out, bias = layer(x)\n                ^^^^^^^^\n  File \"/opt/sglang/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1783, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/sglang/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1794, in _call_impl\n    return forward_call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/t25p4m2/rlk/rl_engine/integrations/engines/train/megatron/moe.py\", line 330, in strict_forward\n    output = operator(layer, hidden_states)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/t25p4m2/rlk/rl_engine/integrations/engines/train/megatron/moe.py\", line 280, in __call__\n    out = strict_moe_forward(hidden, layer.router.weight, w13, w2, spec, replay_ids=replay_ids)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/t25p4m2/rlk/rl_engine/backends/cuda/moe/strict_moe.py\", line 175, in strict_moe_forward\n    logits = strict_router_logits(hidden, router_weight)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<WORK>/t25p4m2/rlk/rl_engine/backends/cuda/moe/strict_moe.py\", line 99, in strict_router_logits\n    _require_router_contract(hidden.device)\n  File \"<WORK>/t25p4m2/rlk/rl_engine/backends/cuda/moe/strict_moe.py\", line 88, in _require_router_contract\n    raise RuntimeError(\nRuntimeError: strict MoE router projection requires CUBLAS_WORKSPACE_CONFIG=:16:8 and CUBLASLT_WORKSPACE_SIZE=1 before the process starts\n"
+}
