@@ -1,0 +1,10 @@
+--- a/t20_8q.sh (attempt 1)
++++ b/t20_8q.sh (attempt 2)
+@@ -16,6 +16,7 @@
+ NB=$(nodes_of $J | sed -n 2p)
+ w=0; until grep -q " $J t23r3q2 end" $C && ! squeue -h -s -j $J -o '%j' | grep -qE '^(rr_|dec_t23)'; do [ $w = 0 ] && { log "dec $J: H3-Image T20 waits for T23 r3 (8q build) to end on 8q"; w=1; }; sleep 30; done
+ [ $(date +%s) -lt $(date -d '2026-12-09 22:30 CET' +%s) ] || { log "H3-Image T20 not started: past 22:30 CET (8q end - 20 min - 2 h 30) (report)"; exit 1; }
++hh=$(git -C $WT/HIMG20 rev-parse --short=9 HEAD)
+ [ "$hh" = 2c20e937e ] && [ -z "$(git -C $WT/HIMG20 status --porcelain -uno)" ] || { log "STOP: T20: handoff checkout $hh not 2c20e937e clean (report)"; exit 1; }
+ for w in "W20 b83bdd64b144a5339e915baa98be788be7ad27a5" "W17 95039b3eb3c412479d44b047577b5fccd7282f1d"; do read -r wn wh <<< "$w"
+   [ "$(git -C $WT/$wn rev-parse HEAD)" = $wh ] && [ -z "$(git -C $WT/$wn status --porcelain --untracked-files=no)" ] || { log "STOP: T20: $wn not clean at ${wh:0:9} (report)"; exit 1; }; done
