@@ -145,6 +145,10 @@ $SB --nodes=2 --gres=gpu:4 --time=03:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=
 ```
 
 F0 must finish before the others start; S1, S2 and S3 may run on different nodes at the same time.
+
+**S3 rerun (r2).** Check this tip out into a new `<W2>`; do not move the `<W>` that S1, S2 or S4 run from.
+Run `f0` from `<W2>` with a new `TAG`: it builds `_C` there and keeps the existing fixtures (it prints
+"exists, kept"). Then run `s3` from `<W2>` with `TAG=r2`.
 Inside an existing allocation of the image you can run a stage by hand, once per node:
 
 ```bash
@@ -162,6 +166,14 @@ Each cell is `scripts/kimi_k31_multiupdate_run.py`, the same runner as on B200, 
 `--hardware H100`. The layout follows from 4 GPUs per node: trainer TP4 / EP4 and a rollout engine of TP4 on
 each node. The 13-layer cells raise SGLang's static memory fraction to 0.85: its weights take about 61 GB per
 GPU at TP4, and the launcher's fixture default (0.7) would leave too little of a 95 GB GPU for its pool.
+
+The 13-layer cells also run with `--lora-base-cpu-backup off` (`S3_BASE_BACKUP`, default `off`). The
+recipe default (on, as in every B200 run) has SGLang copy its frozen base, about 61 GB per GPU here, to
+pinned host memory inside Miles' 120 s cell tick. In the first S3 attempt that copy outran the tick: the
+engine paused anyway, Miles never resumed it, and the next rollout's prefill hit the paused pool
+(`Pointer argument cannot be accessed from Triton`). With `off` the trainer keeps the base copy and
+re-sends the base at every weight sync, outside the tick. The B200 13-layer runs (TP8, 30 GB per GPU)
+finished that release in 15 s with the copy on.
 
 ### Pass
 

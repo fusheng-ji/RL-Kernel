@@ -40,8 +40,8 @@ case $STAGE in
   # the 13-layer weights take about 61 GB per GPU at rollout TP4; the launcher's fixture default leaves
   # 30 % of the GPU outside SGLang's static pool, which on a 95 GB GPU is less than what is left after the
   # weights, so SGLang would refuse to start
-  s3) CELLS="l13-strict-sc-u3:13:4:strict:none:--sglang-mem-fraction-static~${MEMFRAC13:-0.85} \
-             l13-native-sc-u3:13:4:native:none:--sglang-mem-fraction-static~${MEMFRAC13:-0.85}" ;;
+  s3) X13="--sglang-mem-fraction-static~${MEMFRAC13:-0.85}~--lora-base-cpu-backup~${S3_BASE_BACKUP:-off}"
+      CELLS="l13-strict-sc-u3:13:4:strict:none:$X13 l13-native-sc-u3:13:4:native:none:$X13" ;;
   # one trainer TP4 group and one rollout engine of TP4 per node (DP2): no tensor-parallel group spans nodes
   s4) CELLS="n2-l4-strict-u10:4:11:strict:none:--tp~4~--rollout-tp~4" ;;
 esac
