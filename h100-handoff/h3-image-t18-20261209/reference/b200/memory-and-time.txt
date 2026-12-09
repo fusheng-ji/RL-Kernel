@@ -1,0 +1,12 @@
+B200 run of the T18 layout at 34af49455 (4 x B200, 178.35 GiB cards). Every GPU held a ballast of 84.74 GiB,
+leaving 93.00 GiB free (an H100 card has 93.6 GiB). nvidia-smi every 5 s; peak minus ballast, per phase:
+  Phase A  GPU 0  74.1 GiB  Diffusers (all arms)
+           GPU 1  90.5 GiB  SGLang lane t2i_upscaled
+           GPU 2  90.9 GiB  SGLang lane edit_two_refs
+           GPU 3   0.6 GiB  tests
+  Phase B  GPU 0-3  87.3 GiB each  vLLM-Omni DiT TP4 + text-encoder TP4
+  Phase C  GPU 0-2  71.4 / 73.1 / 71.4 GiB  replays;  GPU 3  4.0 GiB  decode
+
+Wall time (B200): whole job 120 min (build to merge); T14's B200 run of the same layout took 95 min.
+  Phase A 73 min: SGLang lane t2i_upscaled 41 min, lane edit_two_refs 73 min (8 processes each)
+  Phase B (vLLM-Omni) 25 min, phase C (replays, decode) 20 min
