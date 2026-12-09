@@ -94,11 +94,11 @@ def main() -> int:
         for run in sorted((b0_root / "runs").iterdir()) if (b0_root / "runs").is_dir() else []:
             if run.is_dir():
                 C.collect_run(run, args.out / "b0" / "runs" / run.name, rules)
-        for rel in ("pins.json", "t17.log"):
+        for rel in ("pins.json", "t17.log", "protocol-seeds.txt"):
             if (b0_root / rel).is_file():
                 C.copy_text(b0_root / rel, args.out / "b0" / rel, rules)
     for rel in ("build/build-check.txt", "build/build.log", "pins.json", "pins-snapshot.json",
-                "pins-vs-t17.txt", "t18.log"):  # fmt: skip
+                "pins-vs-t17.txt", "t18.log", "protocol-seeds.txt"):  # fmt: skip
         if (t18_out / rel).is_file():
             C.copy_text(t18_out / rel, args.out / rel, rules)
     if (t18_out / "reports").is_dir():

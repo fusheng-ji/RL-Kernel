@@ -14,6 +14,11 @@ J=${1:?job}; shift
 STAGES=${*:-S1 PB EB R}
 SEED=${T18_SEED:-1}
 PROTOCOL=${T17_PROTOCOL:-$T18_TREE/configs/integrations/orchestrators/areal/protocol_v0.yaml}
+if [ "$SEED" != 1 ]; then  # protocol_v0.yaml registers only seed 1 for pilot_a (t18_env.sh)
+  PROTOCOL=$T18_SEED_PROTOCOL  # T17_PROTOCOL (seed 1's file) is ignored here
+  t18_seed_protocol "$PROTOCOL" "$T18_TREE/configs/integrations/orchestrators/areal/protocol_v0.yaml" \
+    "$T18_OUT/protocol-seeds.txt" || { log "STOP: $(tail -1 "$T18_OUT/protocol-seeds.txt")"; exit 1; }
+fi
 SMOKE=$T17_OUT/smoke_protocol.yaml
 [ -f "$SMOKE" ] || { echo "run t17_prepare.sh first (smoke_protocol.yaml)" >&2; exit 2; }
 [ -f "$T18_OUT/pins.json" ] || { echo "run t18_prepare.sh first (pins.json)" >&2; exit 2; }

@@ -13,7 +13,8 @@ SEED=${T18_SEED:?set T18_SEED to 2 or 3}
 [ "$SEED" != 1 ] || { log "STOP: seed 1 is task 17's run; t18_b0.sh is for other seeds"; exit 2; }
 : "${T18_B0_OUT:?set T18_B0_OUT to a fresh output root for the B0 runs (inside T18_OUT)}"
 [ "$T18_B0_OUT" != "$T17_OUT" ] || { log "STOP: T18_B0_OUT must not be T17_OUT"; exit 2; }
-PROTOCOL=${T17_PROTOCOL:-$T17_TREE/configs/integrations/orchestrators/areal/protocol_v0.yaml}
+# protocol_v0.yaml registers only seed 1 for pilot_a: seeds 2 and 3 run on the derived file (t18_env.sh).
+PROTOCOL=$T18_SEED_PROTOCOL  # T17_PROTOCOL (seed 1's file) is ignored here
 PA_S1=$T17_OUT/runs/pilot_a-B0-s1
 ID=pilot_a-B0-s$SEED
 # B0's limit: task 17's pilot_a-B0-s1 record x T18_B0_LIMIT_RATIO (+15 %); another seed can grow its
@@ -26,6 +27,8 @@ mkdir -p "$T18_B0_OUT/runs"
 [ -f "$T18_B0_OUT/pins.json" ] || cp "$T17_OUT/pins.json" "$T18_B0_OUT/pins.json"
 cmp -s "$T17_OUT/pins.json" "$T18_B0_OUT/pins.json" || { log "STOP: $T18_B0_OUT/pins.json differs from task 17's"; exit 1; }
 b0env=(env T17_OUT="$T18_B0_OUT" T17_TREE="$T17_TREE" T17_DATA="$T17_DATA")
+t18_seed_protocol "$PROTOCOL" "$T17_TREE/configs/integrations/orchestrators/areal/protocol_v0.yaml" \
+  "$T18_B0_OUT/protocol-seeds.txt" || { log "STOP: $(tail -1 "$T18_B0_OUT/protocol-seeds.txt")"; exit 1; }
 trusted() { grep -q '"verdict": "TRUSTED"' "$T18_B0_OUT/runs/$ID/check.json" 2>/dev/null; }
 
 log "t18_b0 start: seed $SEED stages=$STAGES out=$(basename "$T18_B0_OUT") protocol=$(basename "$PROTOCOL")"

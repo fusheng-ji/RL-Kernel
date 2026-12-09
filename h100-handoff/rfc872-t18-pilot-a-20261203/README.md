@@ -209,7 +209,8 @@ export T18_B0_OUT=$T18_OUT/b0                            # B0 of this seed (task
 export T18_B0_RUNS=$T18_B0_OUT/runs                      # B1 is matched against this B0
 git clone -b handoff/h100-rfc872-t18-pilot-a-20261203 https://github.com/fusheng-ji/RL-Kernel.git "$T18_OUT/trees/rlk-t18"
 bash t18_build.sh <JOB> && bash t18_prepare.sh             # as steps 1-2: _C copied from task 17, pins vs t17
-setsid nohup bash -c 'bash t18_b0.sh <JOB> PA EA && bash t18_queue.sh <JOB> PB EB R' >> "$T18_OUT/seed.log" 2>&1 &
+setsid nohup bash -c 'bash t18_b0.sh <JOB> PA && bash t18_queue.sh <JOB> PB && bash t18_b0.sh <JOB> EA && bash t18_queue.sh <JOB> EB R' \
+  >> "$T18_OUT/seed.log" 2>&1 < /dev/null &   # both trainings first; PA EA, PB EB R if df < 1.2 TB
 python3 t18_collect.py --out <results dir> --hosts HOST_A,HOST_B --job <JOB>   # also collects b0/
 ```
 
@@ -218,6 +219,19 @@ copied there and `T17_TREE` / `T17_DATA` kept, so `pilot_a-B0-s<seed>` is task 1
 seed. S1 (seed 1's smoke) is not rerun. The per-seed report (`reports/pilot_a`) takes its targets from
 that seed's B0; the protocol freezes the targets after pilot-a B0 (seed 1), so the multi-seed reading is
 rebuilt offline with seed 1's targets.
+
+**Protocol for seeds 2 and 3.** `protocol_v0.yaml` registers only seed 1 for `pilot_a` (the driver stops
+with `seed 2 is not registered for phase pilot_a`). Both arms and the report of seeds 2 and 3 therefore
+use `protocol_v0_pilot_a_seeds.yaml` (this directory): the tree's `protocol_v0.yaml` with
+`phases.pilot_a.seeds` `[1]` → `[1, 2, 3]` and no other change (plus a `# t18-seeds:` header). Before
+each stage `t18_b0.sh` / `t18_queue.sh` check exactly that against the running tree's
+`protocol_v0.yaml` (exit 1 otherwise) and append both sha256 to `protocol-seeds.txt` (B0: `$T18_B0_OUT`,
+B1: `$T18_OUT`; both collected). `T17_PROTOCOL` is ignored for seeds 2 and 3. The runs record the same
+protocol label (`protocol_v0 …`) as seed 1, and the code fingerprint still hashes the tree's own
+`protocol_v0.yaml`, so B0/B1 matching and the pins are unaffected.
+
+**After a failed start, retry in a fresh `T18_OUT`** (e.g. `.../t18-seed2-a2`) and leave the failed root
+as it is: the new tree has to be cloned anyway, and a fresh root costs only the ~20 min setup.
 
 ## Traps carried over from task 17 and the joint re-run
 

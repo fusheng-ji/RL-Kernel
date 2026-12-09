@@ -27,6 +27,26 @@ export T18_PB_LIMIT_RATIO
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$T18_OUT/t18.log" >&2; }
 
+# Seeds 2 and 3 of pilot a (the no_gain outcome's multi-seed check) run on protocol_v0_pilot_a_seeds.yaml:
+# the tree's protocol_v0.yaml with phases.pilot_a.seeds [1] -> [1, 2, 3] and nothing else (plus its
+# '# t18-seeds:' header). t18_seed_protocol checks exactly that against a tree's protocol and appends
+# both sha256 to RECORD. usage: t18_seed_protocol DERIVED TREE_PROTOCOL RECORD
+T18_SEED_PROTOCOL=$T18_HERE/protocol_v0_pilot_a_seeds.yaml
+t18_seed_protocol() {
+  python3 - "$1" "$2" >> "$3" <<'PY'
+import hashlib, sys
+derived, tree = sys.argv[1:3]
+d, t = open(derived).read(), open(tree).read()
+body = "".join(line for line in d.splitlines(True) if not line.startswith("# t18-seeds:"))
+block = "  pilot_a:\n    arms: [B0, B1]\n    rollout_mode: async\n    steps: 300\n    seeds: [1]\n"
+ok = t.count(block) == 1 and body == t.replace(block, block.replace("seeds: [1]\n", "seeds: [1, 2, 3]\n"))
+sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+print(f"{'OK' if ok else 'DIFFERS'} protocol_v0_pilot_a_seeds.yaml sha256 {sha(derived)} = tree protocol_v0.yaml "
+      f"sha256 {sha(tree)} with phases.pilot_a.seeds [1] -> [1, 2, 3] only")
+sys.exit(0 if ok else 1)
+PY
+}
+
 # Every step of this package is named t18_*, so stopping never touches anything else (t17_* included).
 t18_steps() { squeue -h -s -j "$1" -o '%i|%j' | awk -F'|' '$2 ~ /^t18_/ {print $1}'; }
 t18_stop() {
