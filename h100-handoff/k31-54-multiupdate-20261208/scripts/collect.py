@@ -51,7 +51,11 @@ def main() -> int:
         s for s in (run / ".private").read_text().split() if len(s) >= 3 and s != "root"
     } - LOCAL
     private = [
-        re.compile(r"(?:(?<=%2[fF])|(?<=%3[aA])|(?<![\w-]))" + re.escape(s) + r"(?![\w-])")
+        # a host name takes its DNS suffix with it (``<host>.<site>.<tld>``)
+        re.compile(
+            r"(?:(?<=%2[fF])|(?<=%3[aA])|(?<![\w-]))" + re.escape(s)
+            + r"(?:\.[A-Za-z][\w-]*)*(?![\w-])"
+        )
         for s in sorted(values, key=len, reverse=True)
     ]
     w = Path(__file__).resolve().parents[3]
