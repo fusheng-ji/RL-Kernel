@@ -39,7 +39,9 @@ PCI = re.compile(
 )
 UUID = re.compile(r"GPU-[0-9a-fA-F-]{20,}|MIG-[0-9a-fA-F-]{20,}")
 DOT = r"(?:\.|%2[eE]|\\u002[eE])"
-IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}" + DOT + r"){3}\d{1,3}(?![\w.])")
+# a URL-encoded ":" or "/" (``http%3A%2F%2F<ip>``) ends in a word character: allow it before
+AFTER = r"(?:(?<=%2[fF])|(?<=%3[aA])|(?<![\w.]))"
+IPV4 = re.compile(AFTER + r"(?:\d{1,3}" + DOT + r"){3}\d{1,3}(?![\w.])")
 LOCAL = {"127.0.0.1", "0.0.0.0"}
 
 
@@ -49,7 +51,7 @@ def main() -> int:
         s for s in (run / ".private").read_text().split() if len(s) >= 3 and s != "root"
     } - LOCAL
     private = [
-        re.compile(r"(?<![\w-])" + re.escape(s) + r"(?![\w-])")
+        re.compile(r"(?:(?<=%2[fF])|(?<=%3[aA])|(?<![\w-]))" + re.escape(s) + r"(?![\w-])")
         for s in sorted(values, key=len, reverse=True)
     ]
     w = Path(__file__).resolve().parents[3]

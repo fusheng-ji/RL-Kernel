@@ -44,7 +44,8 @@ about 3x to 5x.
 
 Order with two nodes `a` and `b`: F0 on `a`; then S1 on `a` and S3 on `b` at the same time; then S2 on
 either; then S4 on both. All stages use the same `<W>` and `<WORK>`, which both nodes must see.
-S3N2 replaces S3 after S3 failed twice on one node (see "S3 on two nodes (r3)" below).
+S3N2 replaces S3 after S3 failed twice on one node (see "S3 on two nodes (r3)" below); r4 reruns S3N2 with
+the ledger fix (see "S3N2 rerun (r4)").
 
 ## Tree
 
@@ -146,6 +147,7 @@ $SB --nodes=1 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=
 $SB --nodes=1 --gres=gpu:4 --time=01:30:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s2,TAG=r1 $S
 $SB --nodes=2 --gres=gpu:4 --time=03:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s4,TAG=r1,IFNAME=<if> $S
 $SB --nodes=2 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s3n2,TAG=r3,IFNAME=<if> $S
+$SB --nodes=2 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W4>,WORK=<WORK>,STAGE=s3n2,TAG=r4,IFNAME=<if> $S
 ```
 
 F0 must finish before the others start; S1, S2 and S3 may run on different nodes at the same time.
@@ -161,6 +163,13 @@ first weight sync ran out of GPU memory in SGLang's LoRA stash (13 layers at rol
 weights per GPU of 93 GB). S3N2 runs the same two cells with the B200 13-layer layout, so each GPU holds about
 30 GB of weights, as on B200. The copy stays off (`S3_BASE_BACKUP`); SGLang keeps the launcher's memory
 fraction (0.7). The cells are `n2-l13-strict-sc-u3` (gated) and `n2-l13-native-sc-u3` (reported).
+**S3N2 rerun (r4).** Same steps from a new `<W4>` at this tip: `f0` with a new `TAG` (fixtures kept), then
+`s3n2` on two nodes with `TAG=r4` and `IFNAME`. Why: in r3 every gate passed except the strict cell's
+`readback_strict`. After the first weight update every SGLang ledger counter read 0 (strict and native, all
+seams) and the forward count restarted from 1. The ledger's counters lived in SGLang's `weights` memory region;
+with the base host copy off, SGLang restores only parameters (by the weight update) and registered buffers
+after a resume, so the counters came back as zeros. The tip registers them as buffers. Expected in r4: every
+rollout readback record after an update `complete` with nonzero strict counts, and `ledger.resets` 0.
 Inside an existing allocation of the image you can run a stage by hand, once per node:
 
 ```bash
@@ -230,7 +239,7 @@ for st in f0 s1 s2 s3 s4; do
 done
 ```
 
-Collect the reruns the same way, under their own names (`k31-54-s3-r2`, `k31-54-s3n2-r3`, ...).
+Collect the reruns the same way, under their own names (`k31-54-s3-r2`, `k31-54-s3n2-r3`, `k31-54-s3n2-r4`, ...).
 
 `collect.py` copies, per stage, the summary, gates, identity and stage logs, and per cell: `launch.json`,
 `row54/{report,checker,steps}.json`, the per-step token captures (gzipped, about 10 MB per cell), the last
