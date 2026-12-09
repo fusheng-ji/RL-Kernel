@@ -1,0 +1,31 @@
+AREAL_ROOT=<HOME>/datastorage/areal-rlkg-1121/AReaL
+RLK_ROOT=<HOME>/datastorage/areal-rlkg-1121/RL-Kernel-areal
+PYTHON=<PROJECT_FS>/<GROUP>/<GROUP_FS>/<USER>/areal-rlkg-1121/AReaL/.venv/bin/python3
+WARNING 12-09 15:32:51 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+INFO 12-09 15:32:54 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 12.9)
+INFO 12-09 15:32:54 [RL-Kernel]: KernelRegistry initialized for cuda
+[verify] arm=rlkernel config=<WORK>/t23/runs/B3-ref-t4r4-C4/run/rlkernel/config.yaml
+[verify] arm=rlkernel returncode=0 elapsed=572s
+# AReaL train/rollout consistency (sync)
+
+| arm | verdict | steps | compared tokens | mismatching | max abs diff |
+| --- | --- | ---: | ---: | ---: | ---: |
+| rlkernel | PASS | 3 | 388083 | 0 | 0 |
+
+## rlkernel
+
+- no issues
+
+| step | compared | mismatching | max abs diff | avg abs diff | same-version | same mismatching | stale fraction |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 129861 | 0 | 0 | 0 | 129861 | 0 | 0 |
+| 1 | 129174 | 0 | 0 | 0 | 129174 | 0 | 0 |
+| 2 | 129048 | 0 | 0 | 0 | 129048 | 0 | 0 |
+
+## Performance (steady state, first step skipped)
+
+| arm | mode | vLLM | graph evidence | steps (skip) | startup s | elapsed s | rollout s | train s | recompute s | step s | tok/GPU/s | vLLM gen tok/s |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| rlkernel | sync | graph | FULL_DECODE_ONLY, capture 19s | 3 (1) | 470 | 572 | 13.91 | 7.15 | 2.95 | 26.81 | 2,319.8 | 3,406 |
+
+verify run exit=0 seconds=579 args=--mode sync --arms rlkernel --steps 3 --env RL_KERNEL_STRICT_CANONICAL_TP=4 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=151936
