@@ -5,7 +5,8 @@
 #   2. the fast-path test and the vLLM-parameter test, against the bundle's vLLM;
 #   3. the SM90 linear-wrapper tests;
 #   4. rr_fastpath_sm90.py: every strict op's fast path vs torch.ops.rl_kernel.<op>, bitwise, plain and
-#      vLLM weights, Qwen3-8B TP4 shapes (the SM90 GEMM and FFN kernels do not run on B200);
+#      vLLM weights, Qwen3-8B TP4 shapes (the SM90 GEMM and FFN kernels do not run on B200; they need
+#      the KERNEL_ALIGN_DET_GEMM_SM90=1 build of rr_build_r3.sh and the cuBLASLt contract below);
 #   5. recorded, not gated: host-overhead harness (stub kernels, --dispatch) and the vLLM-weight
 #      per-call cost, fix and after trees, 1 GPU, 3 interleaved samples.
 # Gate: 1-4 pass. usage (login shell): bash rr_gpu_checks_r3.sh JOB
@@ -21,6 +22,9 @@ fi
 G=$RR_OUT/gpu-checks-r3
 for v in $(env | cut -d= -f1 | grep -E '^SLURM_' || true); do unset "$v"; done
 unset CUDA_HOME CUDA_PATH RL_KERNEL_DET_ALL_REDUCE_TWO_SHOT_MIN_BYTES RL_KERNEL_DET_GEMM_BACKEND
+# The no-split-K cuBLASLt contract, as launch.py sets it for the strict arms: the staging-FFN rows of
+# rr_fastpath_sm90.py write through it, and it must be in the environment before the process starts.
+export CUBLAS_WORKSPACE_CONFIG=:16:8 CUBLASLT_WORKSPACE_SIZE=1
 # shellcheck disable=SC1091
 source "$RR_BUNDLE_SCRIPTS/cluster_env.sh"
 # shellcheck disable=SC1091

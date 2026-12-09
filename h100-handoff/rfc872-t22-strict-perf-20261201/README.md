@@ -200,9 +200,14 @@ The round-1 "before" tree is not used. About **2.5 h of one 2 x 4 H100 allocatio
    ```
    Run the scripts from `$RR_OUT/trees/rlk-fix/h100-handoff/rfc872-t22-strict-perf-20261201/` (the fix
    tree's copy: `rr_run.sh` knows the `fix` tree, `rr_probe.py` / `rr_check.py` gate the review fix).
-2. `bash rr_build_r3.sh <JOB>`: `$RR_OUT/build/build-check-r3.txt` must end with `BUILD OK`
-   (fix: `task22_python True task22_c_ext True review_fix True`; after: `... review_fix False`).
-3. `bash rr_gpu_checks_r3.sh <JOB>`: must exit 0. If it fails, stop and report; do not start the queue.
+2. `bash rr_build_r3.sh <JOB>`: builds both trees with `KERNEL_ALIGN_DET_GEMM_SM90=1` (the SM90 GEMM
+   kernels for tier 0F; the strict arms keep `RL_KERNEL_DET_GEMM_BACKEND=cublaslt_nosplitk` from
+   `launch.py` and do not call them). `$RR_OUT/build/build-check-r3.txt` must end with `BUILD OK`
+   (fix: `task22_python True task22_c_ext True review_fix True det_gemm_sm90 True`; after:
+   `... review_fix False det_gemm_sm90 True`).
+3. `bash rr_gpu_checks_r3.sh <JOB>`: exports `CUBLAS_WORKSPACE_CONFIG=:16:8 CUBLASLT_WORKSPACE_SIZE=1`
+   for its own steps only (the staging-FFN rows write through cuBLASLt); must exit 0. If it fails,
+   stop and report; do not start the queue.
 4. `bash rr_queue.sh <JOB> F H`. Same rules and the same `TRUSTED` gate as round 1, plus, from the
    probe on both nodes: the review fix is present exactly in fix-tree runs, and in those the node's
    vLLM parameter classes pass the registration check (`vllm_params_transparent: true`).
