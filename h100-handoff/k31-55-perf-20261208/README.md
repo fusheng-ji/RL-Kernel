@@ -260,8 +260,8 @@ Report back:
 
 ## B200 dry run of these scripts
 
-Before the handoff, the cell scripts ran on B200 (`EXPECT_CC=10.0`, 4 of a node's 8 GPUs) from a self-contained
-checkout of this branch: cell `l4-n1-policy`, `STEPS=3`, TP4 / EP4 / rollout TP4.
+Before round 1, the cell scripts ran on B200 (`EXPECT_CC=10.0`, 4 of a node's 8 GPUs) from a self-contained
+checkout of round 1's branch (`ae0d32bd2`, code `f0faf43f1`): cell `l4-n1-policy`, `STEPS=3`, TP4 / EP4 / rollout TP4.
 * It ended with `K31_55_CELL_PASS` (G1, G2, G3, G5 true; G4 not applicable).
 * Strict / native medians over steps 1-2: step 1.11, rollout 1.33, train 0.99. Peak HBM per rank: 59.3 GiB native,
   50.8 GiB strict.
@@ -269,6 +269,16 @@ checkout of this branch: cell `l4-n1-policy`, `STEPS=3`, TP4 / EP4 / rollout TP4
 * `collect.py` on that run: probe verified, no residue.
 
 `EXPECT_CC` exists only for that dry run; leave it unset on H100.
+
+Round 2 repeated the dry run from a self-contained checkout of this branch (`b80ceb4f7`, code `bdf36a1e5`), same
+cell and settings:
+* It ended with `K31_55_CELL_PASS` (G1, G2, G3, G5 true; G4 not applicable).
+* Strict / native medians over steps 1-2: step 0.96, rollout 1.33, train 0.83. Peak HBM per rank: 59.2 GiB native,
+  51.1 GiB strict.
+* Decode at 16 running requests: native 6,081 tok/s, strict 4,545 tok/s, both with CUDA graphs.
+* `collect.py` on that run: probe verified, no residue.
+
+Two measured steps on 4 of 8 GPUs check that the scripts run; they are not a result.
 
 **No B200 rerun of the full cell matrix on this code.** The 8-cell B200 rerun on round 1's code (`f0faf43f1`)
 was cancelled by Wenbo's call ("取消在b200上的验证任务，直接交个h100做", 2026-12-08): round 1's code went to H100 directly, and so does this round's.
