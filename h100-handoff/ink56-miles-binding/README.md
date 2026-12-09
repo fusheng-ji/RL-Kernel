@@ -338,11 +338,18 @@ the strict trainer cost 1.24 x the native one in M2 `v3m` (`bound_real` 28.5 s v
 Latest start for `--time=18:00:00` to end inside the window: **2026-12-10 09:00 CET**. Starting later: set `--time`
 to the time left until 02:45 CET and say so in the return.
 
-**Progress checks** (on node 0, any shell with `<WORK>` mounted):
+**Progress checks** (on node 0, any shell with `<WORK>` mounted and `squeue` on the path):
 `python3 $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/e3_eta.py $RUN_DIR 2026-12-11T02:00:00Z $WORK/runs/h6_run100-r0/run/train.log | tee $RUN_DIR/eta_step<N>.txt`
-(the window end in UTC) after trainer step 3 (about 40 min in, `N=3`) and after step 20 (`N=20`). It prints the strict / arm A step-time ratio and two
-projected ends ("paired" follows arm A's falling step times; "naive" is conservative). If "paired" says `over` at step
-20, report it to the owner with the output; do not stop the run on your own.
+after trainer step 3 (about 40 min in, `N=3`) and after step 20 (`N=20`). It prints the strict / arm A step-time
+ratio and two projected ends ("paired" follows arm A's falling step times; "naive" is conservative), each against the
+**earlier** of the window end (the argument, in UTC) and the job's own end: the job's `--time` limit stops the run
+whatever the window says. The script finds the job from the `slurm_job_id` line that `strict_stage.sh` writes into
+`strict_launch_env.txt` and asks `squeue` for its end; inside an existing allocation that is the allocation's end.
+A time cap of your own around the stage (a driver timer, `timeout`) is invisible to `squeue`: pass its end with
+`--job-end`.
+If it prints `WARNING job end unknown`, rerun it with `--job <job id>` or `--job-end <end in UTC, e.g.
+2026-12-10T11:54:00Z>`. If "paired" says `over` at step 20, report it to the owner with the output; do not stop the
+run on your own.
 
 ### Gates (`e3_gates.py`, printed at the end of the job and kept in `e3_gates.json`)
 

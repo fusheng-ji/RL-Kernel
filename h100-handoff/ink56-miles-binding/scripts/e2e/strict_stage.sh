@@ -27,4 +27,5 @@ _g() { git -c safe.directory='*' -C "$@"; }
   echo "native_status [$(_g "$THIS" status --porcelain -uno 2>&1 | tr '\n' ' ')]"
   echo "miles $(_g /root/miles rev-parse HEAD 2>&1)"
   echo "start_utc $(date -u +%FT%TZ)"
+  echo "slurm_job_id ${SLURM_JOB_ID:-}"
 } > "$RUN/strict_launch_env.txt"
