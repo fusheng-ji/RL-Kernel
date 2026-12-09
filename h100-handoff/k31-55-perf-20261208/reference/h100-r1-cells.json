@@ -1,0 +1,775 @@
+{
+  "schema": "kimi-k31.perf-cells.v1",
+  "cells": [
+    {
+      "cell": "4L-1node",
+      "checker_mode": "h100-reduced-fixture-scope-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout"
+      ],
+      "conditions_schema": "kimi-k31.comparison-check.v1",
+      "strict_provenance": {
+        "accepted": true
+      },
+      "algorithm": "score_centering",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 1,
+          "ep": 4,
+          "pp": 1,
+          "tp": 4
+        },
+        "colocated": true,
+        "gpu": "H100",
+        "gpus_per_node": 4,
+        "nodes": 1,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 1,
+          "ep": 1,
+          "tp": 4
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-4layer-896e-fixture",
+        "layers": 4,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "k31-55-l4-n1-sc-r1-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 1204.4332435131073,
+          "measured_gpu_hours": 1.338259159459008,
+          "generated_tokens_per_e2e_s": 790.6706371058716,
+          "optimized_tokens_per_e2e_s": 790.6706371058716,
+          "median_step_s": 242.95410227775574,
+          "median_phases_s": {
+            "rollout_s": 67.113614320755,
+            "train_s": 114.31561923027039,
+            "logprob_s": 41.887590646743774,
+            "sync_s": 4.1029534339904785
+          },
+          "peak_hbm_gib_per_rank": 53.1083984375,
+          "peak_host_gib_per_node": 270.50537109375,
+          "gpu_hours_per_million_generated_tokens": 1.4052768105543447,
+          "trainer_allocator_peak_gib": 36.012924671173096,
+          "median_other_s": 55.59596872329712,
+          "steps_s": [
+            534.9139575958252,
+            244.20086431503296,
+            242.95410227775574,
+            268.60038566589355,
+            239.31258893013,
+            209.36530232429504
+          ]
+        },
+        "strict": {
+          "run_id": "k31-55-l4-n1-sc-r1-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 1270.5046179294586,
+          "measured_gpu_hours": 1.4116717976993984,
+          "generated_tokens_per_e2e_s": 763.272314256037,
+          "optimized_tokens_per_e2e_s": 763.272314256037,
+          "median_step_s": 260.55144906044006,
+          "median_phases_s": {
+            "rollout_s": 85.06385326385498,
+            "train_s": 116.38769173622131,
+            "logprob_s": 37.49833369255066,
+            "sync_s": 4.075232028961182
+          },
+          "peak_hbm_gib_per_rank": 47.8076171875,
+          "peak_host_gib_per_node": 267.11276626586914,
+          "gpu_hours_per_million_generated_tokens": 1.4557204425711592,
+          "trainer_allocator_peak_gib": 33.217885971069336,
+          "median_other_s": 54.960389375686646,
+          "steps_s": [
+            295.06040120124817,
+            260.3727660179138,
+            260.79520869255066,
+            261.0246591567993,
+            260.55144906044006,
+            227.76053500175476
+          ]
+        }
+      },
+      "perf_comparable": true,
+      "perf_note": null,
+      "deltas": {
+        "strict_vs_native": {
+          "median_step_s": {
+            "ratio": 1.072430745633454,
+            "diff": 17.597346782684326
+          },
+          "generated_tokens_per_e2e_s": {
+            "ratio": 0.9653479950259416,
+            "diff": -27.398322849834585
+          },
+          "optimized_tokens_per_e2e_s": {
+            "ratio": 0.9653479950259416,
+            "diff": -27.398322849834585
+          },
+          "gpu_hours_per_million_generated_tokens": {
+            "ratio": 1.035895868798202,
+            "diff": 0.050443632016814455
+          },
+          "peak_hbm_gib_per_rank": {
+            "ratio": 0.9001893974219884,
+            "diff": -5.30078125
+          },
+          "peak_host_gib_per_node": {
+            "ratio": 0.9874582718481214,
+            "diff": -3.3926048278808594
+          },
+          "trainer_allocator_peak_gib": {
+            "ratio": 0.9223879002989981,
+            "diff": -2.7950387001037598
+          },
+          "median_rollout_s": {
+            "ratio": 1.2674604716907465,
+            "diff": 17.950238943099976
+          },
+          "median_train_s": {
+            "ratio": 1.0181258914565041,
+            "diff": 2.0720725059509277
+          },
+          "median_logprob_s": {
+            "ratio": 0.89521342988644,
+            "diff": -4.389256954193115
+          },
+          "median_sync_s": {
+            "ratio": 0.993243548708196,
+            "diff": -0.027721405029296875
+          }
+        }
+      }
+    },
+    {
+      "cell": "4L-1node-policy",
+      "checker_mode": "h100-reduced-fixture-scope-and-loss-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout",
+        "algorithm"
+      ],
+      "conditions_schema": "kimi-k31.comparison-conditions-only.v1",
+      "strict_provenance": {
+        "accepted": true,
+        "failures": [],
+        "observed": {
+          "actual_mode": "strict",
+          "arm_env": [
+            "RL_KERNEL_KIMI_K31_PERF_DIR",
+            "RL_KERNEL_KIMI_K31_READBACK_DIR",
+            "RL_KERNEL_KIMI_K31_STRICT"
+          ],
+          "fallback_count": 0,
+          "independent_logp": true,
+          "rl_engine_c_sha256": "855ee4f42bd54b1032c9782b6076db5278e1d7a37efae7a6f928b5b2be7813b2",
+          "rollout_backend_ids": [
+            "attn_res:attn-res-cuda-v1",
+            "dsa_topk:stable-topk-cuda-dsa-k31",
+            "kda:kda-recurrent-cuda-v1",
+            "kda_conv:k31-kda-short-conv-v1",
+            "kda_norm:rmsnorm-gated-sigmoid-cuda-v2",
+            "logp:cuda-vocab-parallel-logp-ws2",
+            "rmsnorm:canonical-rms-norm",
+            "router_top16:k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+            "situ_glu:situ-glu-cuda-v1"
+          ],
+          "rollout_bound_seams": [
+            "attn_res",
+            "dsa_topk",
+            "kda",
+            "kda_conv",
+            "kda_norm",
+            "logp",
+            "rmsnorm",
+            "router_top16",
+            "situ_glu"
+          ],
+          "rollout_native_calls_on_bound_seams": 0,
+          "rollout_pending_seams": [
+            "dense_projections",
+            "dsa_indexer_scores",
+            "dsa_sparse_attention",
+            "gated_mla_projections",
+            "lm_head",
+            "routed_experts_mxfp4"
+          ],
+          "rollout_readback": {
+            "complete": true,
+            "fallback_free": true,
+            "overrides": [],
+            "processes": 4
+          },
+          "rollout_unbound_seams": [],
+          "train_backend_ids": [
+            "attn_res:cuda",
+            "dsa_topk:cuda",
+            "kda:cuda",
+            "kda_conv:cuda",
+            "kda_norm:cuda",
+            "logp:cuda",
+            "rmsnorm:canonical",
+            "situ_glu:cuda"
+          ],
+          "trainer_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 5
+          },
+          "unbound": [
+            "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+            "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+            "entropy (miles compute_entropy_from_logits; metric only)",
+            "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+            "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)"
+          ]
+        }
+      },
+      "algorithm": "policy_loss",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 1,
+          "ep": 4,
+          "pp": 1,
+          "tp": 4
+        },
+        "colocated": true,
+        "gpu": "H100",
+        "gpus_per_node": 4,
+        "nodes": 1,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 1,
+          "ep": 1,
+          "tp": 4
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-4layer-896e-fixture",
+        "layers": 4,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "k31-55-l4-n1-policy-r1-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 1096.732313156128,
+          "measured_gpu_hours": 1.2185914590623643,
+          "generated_tokens_per_e2e_s": 877.3426190307044,
+          "optimized_tokens_per_e2e_s": 877.3426190307044,
+          "median_step_s": 226.51757740974426,
+          "median_phases_s": {
+            "rollout_s": 49.27037715911865,
+            "train_s": 117.3485517501831,
+            "logprob_s": 42.48004364967346,
+            "sync_s": 4.115804672241211
+          },
+          "peak_hbm_gib_per_rank": 52.7509765625,
+          "peak_host_gib_per_node": 267.1013984680176,
+          "gpu_hours_per_million_generated_tokens": 1.26645062830605,
+          "trainer_allocator_peak_gib": 36.002403259277344,
+          "median_other_s": 55.75586414337158,
+          "steps_s": [
+            518.7002098560333,
+            228.61859250068665,
+            228.82822632789612,
+            226.51757740974426,
+            226.24911665916443,
+            186.51880025863647
+          ]
+        },
+        "strict": {
+          "run_id": "k31-55-l4-n1-policy-r1-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 1126.9559845924377,
+          "measured_gpu_hours": 1.2521733162138198,
+          "generated_tokens_per_e2e_s": 851.5452361230041,
+          "optimized_tokens_per_e2e_s": 851.5452361230041,
+          "median_step_s": 230.6630847454071,
+          "median_phases_s": {
+            "rollout_s": 59.243375301361084,
+            "train_s": 112.19874143600464,
+            "logprob_s": 36.465670108795166,
+            "sync_s": 4.080949783325195
+          },
+          "peak_hbm_gib_per_rank": 47.7548828125,
+          "peak_host_gib_per_node": 262.9215888977051,
+          "gpu_hours_per_million_generated_tokens": 1.3048174823569951,
+          "trainer_allocator_peak_gib": 33.21027946472168,
+          "median_other_s": 54.13049006462097,
+          "steps_s": [
+            268.180144071579,
+            235.0930769443512,
+            233.40178799629211,
+            229.9510235786438,
+            230.6630847454071,
+            197.84701132774353
+          ]
+        }
+      },
+      "perf_comparable": true,
+      "perf_note": null,
+      "deltas": {
+        "strict_vs_native": {
+          "median_step_s": {
+            "ratio": 1.0183010404007813,
+            "diff": 4.145507335662842
+          },
+          "generated_tokens_per_e2e_s": {
+            "ratio": 0.9705959993871021,
+            "diff": -25.797382907700353
+          },
+          "optimized_tokens_per_e2e_s": {
+            "ratio": 0.9705959993871021,
+            "diff": -25.797382907700353
+          },
+          "gpu_hours_per_million_generated_tokens": {
+            "ratio": 1.0302947885953226,
+            "diff": 0.0383668540509452
+          },
+          "peak_hbm_gib_per_rank": {
+            "ratio": 0.9052890756613658,
+            "diff": -4.99609375
+          },
+          "peak_host_gib_per_node": {
+            "ratio": 0.9843512254361596,
+            "diff": -4.1798095703125
+          },
+          "trainer_allocator_peak_gib": {
+            "ratio": 0.9224461829826271,
+            "diff": -2.792123794555664
+          },
+          "median_rollout_s": {
+            "ratio": 1.2024136756663064,
+            "diff": 9.972998142242432
+          },
+          "median_train_s": {
+            "ratio": 0.9561152631423896,
+            "diff": -5.149810314178467
+          },
+          "median_logprob_s": {
+            "ratio": 0.8584188474362707,
+            "diff": -6.014373540878296
+          },
+          "median_sync_s": {
+            "ratio": 0.991531452123787,
+            "diff": -0.034854888916015625
+          }
+        }
+      }
+    },
+    {
+      "cell": "4L-2node",
+      "checker_mode": "h100-reduced-fixture-scope-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout"
+      ],
+      "conditions_schema": "kimi-k31.comparison-check.v1",
+      "strict_provenance": {
+        "accepted": true
+      },
+      "algorithm": "score_centering",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 2,
+          "ep": 8,
+          "pp": 1,
+          "tp": 4
+        },
+        "colocated": true,
+        "gpu": "H100",
+        "gpus_per_node": 4,
+        "nodes": 2,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 2,
+          "ep": 1,
+          "tp": 4
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-4layer-896e-fixture",
+        "layers": 4,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "k31-55-l4-n2-sc-r1-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 669.0768237113953,
+          "measured_gpu_hours": 1.4868373860253228,
+          "generated_tokens_per_e2e_s": 1443.6458800680907,
+          "optimized_tokens_per_e2e_s": 1443.6458800680907,
+          "median_step_s": 134.07392597198486,
+          "median_phases_s": {
+            "rollout_s": 35.500373125076294,
+            "train_s": 43.54958462715149,
+            "logprob_s": 19.05428385734558,
+            "sync_s": 4.191603422164917
+          },
+          "peak_hbm_gib_per_rank": 35.5574951171875,
+          "peak_host_gib_per_node": 234.57410049438477,
+          "gpu_hours_per_million_generated_tokens": 1.539312550884992,
+          "trainer_allocator_peak_gib": 22.447511196136475,
+          "median_other_s": 48.822033643722534,
+          "steps_s": [
+            419.69699597358704,
+            134.07392597198486,
+            154.97678208351135,
+            124.28059959411621,
+            158.01853775978088,
+            97.72697830200195
+          ]
+        },
+        "strict": {
+          "run_id": "k31-55-l4-n2-sc-r1-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 649.064019203186,
+          "measured_gpu_hours": 1.442364487118191,
+          "generated_tokens_per_e2e_s": 1489.531034530121,
+          "optimized_tokens_per_e2e_s": 1489.531034530121,
+          "median_step_s": 133.96371006965637,
+          "median_phases_s": {
+            "rollout_s": 43.75666952133179,
+            "train_s": 37.126317739486694,
+            "logprob_s": 12.1150062084198,
+            "sync_s": 4.06032919883728
+          },
+          "peak_hbm_gib_per_rank": 34.5048828125,
+          "peak_host_gib_per_node": 236.76979064941406,
+          "gpu_hours_per_million_generated_tokens": 1.4918938717669832,
+          "trainer_allocator_peak_gib": 19.80173635482788,
+          "median_other_s": 48.969406604766846,
+          "steps_s": [
+            169.05202865600586,
+            136.7593035697937,
+            133.96371006965637,
+            135.73875379562378,
+            133.63857126235962,
+            108.96368050575256
+          ]
+        }
+      },
+      "perf_comparable": true,
+      "perf_note": null,
+      "deltas": {
+        "strict_vs_native": {
+          "median_step_s": {
+            "ratio": 0.9991779467817514,
+            "diff": -0.11021590232849121
+          },
+          "generated_tokens_per_e2e_s": {
+            "ratio": 1.0317842173732148,
+            "diff": 45.88515446203019
+          },
+          "optimized_tokens_per_e2e_s": {
+            "ratio": 1.0317842173732148,
+            "diff": 45.88515446203019
+          },
+          "gpu_hours_per_million_generated_tokens": {
+            "ratio": 0.969194898663857,
+            "diff": -0.0474186791180089
+          },
+          "peak_hbm_gib_per_rank": {
+            "ratio": 0.9703968937851672,
+            "diff": -1.0526123046875
+          },
+          "peak_host_gib_per_node": {
+            "ratio": 1.0093603264401385,
+            "diff": 2.195690155029297
+          },
+          "trainer_allocator_peak_gib": {
+            "ratio": 0.8821350474807217,
+            "diff": -2.6457748413085938
+          },
+          "median_rollout_s": {
+            "ratio": 1.2325692850372751,
+            "diff": 8.256296396255493
+          },
+          "median_train_s": {
+            "ratio": 0.8525068162496288,
+            "diff": -6.423266887664795
+          },
+          "median_logprob_s": {
+            "ratio": 0.6358153525538756,
+            "diff": -6.939277648925781
+          },
+          "median_sync_s": {
+            "ratio": 0.9686816213018943,
+            "diff": -0.13127422332763672
+          }
+        }
+      }
+    },
+    {
+      "cell": "4L-2node-policy",
+      "checker_mode": "h100-reduced-fixture-scope-and-loss-substituted",
+      "substituted_fields": [
+        "model_revision",
+        "topology.gpu",
+        "topology.nodes",
+        "topology.gpus_per_node",
+        "topology.actor",
+        "topology.rollout",
+        "algorithm"
+      ],
+      "conditions_schema": "kimi-k31.comparison-conditions-only.v1",
+      "strict_provenance": {
+        "accepted": true,
+        "failures": [],
+        "observed": {
+          "actual_mode": "strict",
+          "arm_env": [
+            "RL_KERNEL_KIMI_K31_PERF_DIR",
+            "RL_KERNEL_KIMI_K31_READBACK_DIR",
+            "RL_KERNEL_KIMI_K31_STRICT"
+          ],
+          "fallback_count": 0,
+          "independent_logp": true,
+          "rl_engine_c_sha256": "b57bab6895aa33496ad30a318993a29f90337714fe235330cc5097e4ebdbeb59",
+          "rollout_backend_ids": [
+            "attn_res:attn-res-cuda-v1",
+            "dsa_topk:stable-topk-cuda-dsa-k31",
+            "kda:kda-recurrent-cuda-v1",
+            "kda_conv:k31-kda-short-conv-v1",
+            "kda_norm:rmsnorm-gated-sigmoid-cuda-v2",
+            "logp:cuda-vocab-parallel-logp-ws2",
+            "rmsnorm:canonical-rms-norm",
+            "router_top16:k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+            "situ_glu:situ-glu-cuda-v1"
+          ],
+          "rollout_bound_seams": [
+            "attn_res",
+            "dsa_topk",
+            "kda",
+            "kda_conv",
+            "kda_norm",
+            "logp",
+            "rmsnorm",
+            "router_top16",
+            "situ_glu"
+          ],
+          "rollout_native_calls_on_bound_seams": 0,
+          "rollout_pending_seams": [
+            "dense_projections",
+            "dsa_indexer_scores",
+            "dsa_sparse_attention",
+            "gated_mla_projections",
+            "lm_head",
+            "routed_experts_mxfp4"
+          ],
+          "rollout_readback": {
+            "complete": true,
+            "fallback_free": true,
+            "overrides": [],
+            "processes": 8
+          },
+          "rollout_unbound_seams": [],
+          "train_backend_ids": [
+            "attn_res:cuda",
+            "dsa_topk:cuda",
+            "kda:cuda",
+            "kda_conv:cuda",
+            "kda_norm:cuda",
+            "logp:cuda",
+            "rmsnorm:canonical",
+            "situ_glu:cuda"
+          ],
+          "trainer_readback": {
+            "complete": false,
+            "fallback_free": false,
+            "overrides": [],
+            "processes": 11
+          },
+          "unbound": [
+            "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+            "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+            "entropy (miles compute_entropy_from_logits; metric only)",
+            "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+            "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)"
+          ]
+        }
+      },
+      "algorithm": "policy_loss",
+      "topology": {
+        "actor": {
+          "cp": 1,
+          "dp": 2,
+          "ep": 8,
+          "pp": 1,
+          "tp": 4
+        },
+        "colocated": true,
+        "gpu": "H100",
+        "gpus_per_node": 4,
+        "nodes": 2,
+        "rollout": {
+          "attention_dp": 1,
+          "engines": 2,
+          "ep": 1,
+          "tp": 4
+        }
+      },
+      "workload": {
+        "model": "Kimi-K3.1-4layer-896e-fixture",
+        "layers": 4,
+        "rollout-batch-size": "8",
+        "n-samples-per-prompt": "8",
+        "rollout-max-response-len": "3072"
+      },
+      "steps": 6,
+      "warmup": 1,
+      "arms": {
+        "native": {
+          "run_id": "k31-55-l4-n2-policy-r1-native",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 696.4588117599487,
+          "measured_gpu_hours": 1.5476862483554417,
+          "generated_tokens_per_e2e_s": 1380.6430240578607,
+          "optimized_tokens_per_e2e_s": 1380.6430240578607,
+          "median_step_s": 122.83534693717957,
+          "median_phases_s": {
+            "rollout_s": 25.355926752090454,
+            "train_s": 70.00267124176025,
+            "logprob_s": 31.777816772460938,
+            "sync_s": 4.073092222213745
+          },
+          "peak_hbm_gib_per_rank": 35.55938720703125,
+          "peak_host_gib_per_node": 237.10551071166992,
+          "gpu_hours_per_million_generated_tokens": 1.6095559702977156,
+          "trainer_allocator_peak_gib": 22.32162618637085,
+          "median_other_s": 48.33647656440735,
+          "steps_s": [
+            375.44541692733765,
+            188.77086329460144,
+            156.378404378891,
+            113.82924175262451,
+            114.64495539665222,
+            122.83534693717957
+          ]
+        },
+        "strict": {
+          "run_id": "k31-55-l4-n2-policy-r1-strict",
+          "measured_steps": 5,
+          "warmup_steps": 1,
+          "wall_s": 575.5230145454407,
+          "measured_gpu_hours": 1.2789400323232014,
+          "generated_tokens_per_e2e_s": 1673.107722304601,
+          "optimized_tokens_per_e2e_s": 1673.107722304601,
+          "median_step_s": 119.72906684875488,
+          "median_phases_s": {
+            "rollout_s": 30.556646823883057,
+            "train_s": 36.183149337768555,
+            "logprob_s": 11.915810585021973,
+            "sync_s": 4.5515642166137695
+          },
+          "peak_hbm_gib_per_rank": 34.50677490234375,
+          "peak_host_gib_per_node": 228.76907348632812,
+          "gpu_hours_per_million_generated_tokens": 1.3282003260144244,
+          "trainer_allocator_peak_gib": 19.58516550064087,
+          "median_other_s": 48.693724393844604,
+          "steps_s": [
+            156.72005081176758,
+            119.72906684875488,
+            121.67798972129822,
+            120.77071142196655,
+            119.40272116661072,
+            93.9425253868103
+          ]
+        }
+      },
+      "perf_comparable": true,
+      "perf_note": null,
+      "deltas": {
+        "strict_vs_native": {
+          "median_step_s": {
+            "ratio": 0.9747118385230491,
+            "diff": -3.1062800884246826
+          },
+          "generated_tokens_per_e2e_s": {
+            "ratio": 1.2118322355239624,
+            "diff": 292.46469824674045
+          },
+          "optimized_tokens_per_e2e_s": {
+            "ratio": 1.2118322355239624,
+            "diff": 292.46469824674045
+          },
+          "gpu_hours_per_million_generated_tokens": {
+            "ratio": 0.8251967315984361,
+            "diff": -0.2813556442832912
+          },
+          "peak_hbm_gib_per_rank": {
+            "ratio": 0.970398468945512,
+            "diff": -1.0526123046875
+          },
+          "peak_host_gib_per_node": {
+            "ratio": 0.9648408120067726,
+            "diff": -8.336437225341797
+          },
+          "trainer_allocator_peak_gib": {
+            "ratio": 0.8774076466077185,
+            "diff": -2.7364606857299805
+          },
+          "median_rollout_s": {
+            "ratio": 1.2051086565535938,
+            "diff": 5.2007200717926025
+          },
+          "median_train_s": {
+            "ratio": 0.5168824088556125,
+            "diff": -33.8195219039917
+          },
+          "median_logprob_s": {
+            "ratio": 0.3749726002369164,
+            "diff": -19.862006187438965
+          },
+          "median_sync_s": {
+            "ratio": 1.1174714365146323,
+            "diff": 0.4784719944000244
+          }
+        }
+      }
+    }
+  ],
+  "pending": [],
+  "scope": "reduced-fixture B200 cells; measured window only; phases may overlap; not billed GPU-hours"
+}
