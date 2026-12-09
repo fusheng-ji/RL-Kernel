@@ -193,6 +193,32 @@ apply the coordinator's usual redaction review (cluster, partition and node name
 commit `$T18_OUT/results/` as `h100-handoff/rfc872-t18-pilot-a-20261203-results/` on
 `handoff/h100-rfc872-t18-pilot-a-results-20261203` (fast-forward on this branch).
 
+## Another seed (seed 2 or 3)
+
+The protocol's `no_gain` outcome is followed by a small multi-seed check (seeds 2, 3). Each seed is a
+paired B0 + B1 run on the same tree, pins, data and model as seed 1. Only the seed and the output root
+change. One 2 × 4 allocation per seed: about 16 h (B0 ~300 min + ~95 min evaluation, B1 ~420 min +
+~125 min evaluation, ~20 min setup). Ask for at least 20 h; the limits are B0 446 min and B1 = B0's
+own record × 1.6 + 15 %.
+
+```bash
+# task 17 variables exactly as before (T17_OUT = task 17's root: model, data, pins, pilot_a-B0-s1)
+export T18_SEED=2
+export T18_OUT=<new root, e.g. .../t18-seed2>            # fresh; not seed 1's T18_OUT
+export T18_B0_OUT=$T18_OUT/b0                            # B0 of this seed (task 17 scripts and tree)
+export T18_B0_RUNS=$T18_B0_OUT/runs                      # B1 is matched against this B0
+git clone -b handoff/h100-rfc872-t18-pilot-a-20261203 https://github.com/fusheng-ji/RL-Kernel.git "$T18_OUT/trees/rlk-t18"
+bash t18_build.sh <JOB> && bash t18_prepare.sh             # as steps 1-2: _C copied from task 17, pins vs t17
+setsid nohup bash -c 'bash t18_b0.sh <JOB> PA EA && bash t18_queue.sh <JOB> PB EB R' >> "$T18_OUT/seed.log" 2>&1 &
+python3 t18_collect.py --out <results dir> --hosts HOST_A,HOST_B --job <JOB>   # also collects b0/
+```
+
+`t18_b0.sh` runs task 17's `t17_run.sh` / `t17_eval.sh` with `T17_OUT=$T18_B0_OUT`, task 17's pins
+copied there and `T17_TREE` / `T17_DATA` kept, so `pilot_a-B0-s<seed>` is task 17's B0 with another
+seed. S1 (seed 1's smoke) is not rerun. The per-seed report (`reports/pilot_a`) takes its targets from
+that seed's B0; the protocol freezes the targets after pilot-a B0 (seed 1), so the multi-seed reading is
+rebuilt offline with seed 1's targets.
+
 ## Traps carried over from task 17 and the joint re-run
 
 - Give every srun step the job's full CPUs (`-c NumCPUs/NumNodes`); start from a plain login shell.

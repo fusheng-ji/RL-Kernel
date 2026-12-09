@@ -87,6 +87,16 @@ def main() -> int:
     for run in sorted((t18_out / "runs").iterdir()):
         if run.is_dir():
             C.collect_run(run, args.out / "runs" / run.name, rules)
+    # Another seed: t18_b0.sh's B0 runs live under T18_OUT (T18_B0_OUT); collect them as b0/.
+    b0_out = os.environ.get("T18_B0_OUT", "")
+    if b0_out and str(Path(b0_out).resolve()).startswith(str(t18_out.resolve()) + os.sep):
+        b0_root = Path(b0_out)
+        for run in sorted((b0_root / "runs").iterdir()) if (b0_root / "runs").is_dir() else []:
+            if run.is_dir():
+                C.collect_run(run, args.out / "b0" / "runs" / run.name, rules)
+        for rel in ("pins.json", "t17.log"):
+            if (b0_root / rel).is_file():
+                C.copy_text(b0_root / rel, args.out / "b0" / rel, rules)
     for rel in ("build/build-check.txt", "build/build.log", "pins.json", "pins-snapshot.json",
                 "pins-vs-t17.txt", "t18.log"):  # fmt: skip
         if (t18_out / rel).is_file():

@@ -3,6 +3,8 @@
 #   S1 smoke (B1, task 17's S0 settings, matched against S0-smoke-B0) ->
 #   PB pilot_a B1 seed 1 (300 async, matched against pilot_a-B0-s1) -> EB its evaluation ->
 #   R  the pilot-a report (B0 vs B1).
+# Another seed (T18_SEED=2 or 3): run t18_b0.sh first (B0 of that seed into T18_B0_OUT), then this
+# script's PB EB R with T18_B0_RUNS=$T18_B0_OUT/runs; S1 is seed 1's smoke and is not needed.
 # One run at a time, fresh Ray each. Stops at the first run that is not TRUSTED or when the next stage
 # does not fit the allocation. Re-running skips TRUSTED runs and finished evaluation files.
 # usage (login shell, in tmux): bash t18_queue.sh JOB [STAGE ...]   stages: S1 PB EB R
@@ -10,13 +12,14 @@ set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd); source "$D/t18_env.sh"
 J=${1:?job}; shift
 STAGES=${*:-S1 PB EB R}
+SEED=${T18_SEED:-1}
 PROTOCOL=${T17_PROTOCOL:-$T18_TREE/configs/integrations/orchestrators/areal/protocol_v0.yaml}
 SMOKE=$T17_OUT/smoke_protocol.yaml
 [ -f "$SMOKE" ] || { echo "run t17_prepare.sh first (smoke_protocol.yaml)" >&2; exit 2; }
 [ -f "$T18_OUT/pins.json" ] || { echo "run t18_prepare.sh first (pins.json)" >&2; exit 2; }
 PROTO=(--protocol "$PROTOCOL")
-S0=$T18_B0_RUNS/S0-smoke-B0; PA=$T18_B0_RUNS/pilot_a-B0-s1
-S1=S1-smoke-B1; PB=pilot_a-B1-s1
+S0=$T18_B0_RUNS/S0-smoke-B0; PA=$T18_B0_RUNS/pilot_a-B0-s$SEED
+S1=S1-smoke-B1; PB=pilot_a-B1-s$SEED
 
 read_protocol() {  # python expression over the loaded protocol `p`
   (t18_bundle_env; python - "$PROTOCOL" "$1" <<'PY'
@@ -50,7 +53,7 @@ copy_base() {  # B0 run dir, B1 run id: the base model's (updates 0) results are
   done
 }
 
-log "t18_queue start: stages=$STAGES protocol=$(basename "$PROTOCOL") B0 runs=$(basename "$T18_B0_RUNS")"
+log "t18_queue start: seed $SEED stages=$STAGES protocol=$(basename "$PROTOCOL") B0 runs=$(basename "$T18_B0_RUNS")"
 for stage in $STAGES; do
   case $stage in
     S1)  # task 17's S0 settings with B1: 3 short updates, a checkpoint after each, tiny eval, report.
@@ -70,7 +73,7 @@ for stage in $STAGES; do
     PB)
       ref=$PA
       if ! trusted "$PA"; then
-        [ "${T18_ALLOW_PLAN_REFERENCE:-0}" = 1 ] || { log "STOP: pilot_a-B0-s1 is not TRUSTED in $(basename "$T18_B0_RUNS"); run task 17 PA first (or set T18_ALLOW_PLAN_REFERENCE=1 on the owner's word)"; exit 1; }
+        [ "${T18_ALLOW_PLAN_REFERENCE:-0}" = 1 ] || { log "STOP: pilot_a-B0-s$SEED is not TRUSTED in $(basename "$T18_B0_RUNS"); run task 17 PA (seed 1) or t18_b0.sh (other seeds) first (or set T18_ALLOW_PLAN_REFERENCE=1 on the owner's word)"; exit 1; }
         ref=-
       fi
       b0rec=$PA/run_record.json; [ -f "$b0rec" ] || b0rec=$T18_B0_RUNS/C0-calibration-B0-s1/run_record.json
@@ -78,7 +81,7 @@ for stage in $STAGES; do
       left=$(remaining_min "$J")
       log "pilot_a B1: limit $need min (B0 x $T18_PB_LIMIT_RATIO; protocol estimate x $RATIO), plus ~90 min evaluation; $left min left"
       [ "$left" -ge $(( need + 105 )) ] || { log "STOP: pilot_a B1 does not fit; report the projection to the owner"; exit 3; }
-      train "$PB" "$need" "$ref" --phase pilot_a --seed 1 "${PROTO[@]}"
+      train "$PB" "$need" "$ref" --phase pilot_a --seed "$SEED" "${PROTO[@]}"
       ;;
     EB)
       copy_base "$PA" "$PB"
@@ -97,4 +100,4 @@ for stage in $STAGES; do
     *) log "unknown stage $stage"; exit 2 ;;
   esac
 done
-log "t18_queue done: stages=$STAGES"
+log "t18_queue done: seed $SEED stages=$STAGES"
