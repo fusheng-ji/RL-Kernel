@@ -98,7 +98,7 @@ unchanged from row 54's branch, so that P0 can build the same fixtures:
 * **Push only** the results branch `handoff/h100-k31-55-perf-results-20261208`. No PR, no comment.
 * **Redaction.** Nothing pushed may contain:
   * host names, their DNS domain or node numbers;
-  * interface addresses;
+  * interface addresses and network-device names (the `IFNAME` value, `NCCL_IB_HCA` devices);
   * job ids or user names;
   * absolute paths;
   * PCI ids or GPU UUIDs.
@@ -223,10 +223,15 @@ For every finished cell, pass or fail:
 
 ```bash
 python3 <W>/h100-handoff/k31-55-perf-20261208/scripts/collect.py --run <WORK>/runs/k31-55-<CELL>-<TAG> \
-  --w <W> --work <WORK> --res <RES>
+  --w <W> --work <WORK> --res <RES> --ifname <IF>
 ```
 
-Run it on the machine that ran the cell, as the same user. It reads the run's `.secrets-r*` files; they are never
+`--ifname` takes the `IFNAME` the 2-node cells ran with; pass it for every cell. Device names set in
+`NCCL_*`/`GLOO_*` interface or HCA settings, and DNS domains printed after a host name, are also found in the logs
+themselves; both become placeholders (`<IFACE>`, no domain) and are checked for afterwards.
+
+A results folder collected before this was added may still hold the domain or the interface name: remove it
+and collect again with this version. Run it on the machine that ran the cell, as the same user. It reads the run's `.secrets-r*` files; they are never
 copied. It writes `<RES>/k31-55/<CELL>-<TAG>/` and prints `probe_verified`. It exits 1 and writes nothing if
 residue is left: report that instead of editing the copy. Then:
 

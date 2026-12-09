@@ -4,8 +4,10 @@
     python3 collect.py --run <WORK>/runs/k31-55-<cell>-<TAG> --w <W> --work <WORK> --res <RES>
 
 Writes <res>/k31-55/<cell>-<TAG>/ with the cell folder (#995 layout), gates.json, summary.txt and
-the preflight records. Redacts host names (and their DNS domain), interface addresses, every
-private IPv4, the user, the job id, <W> and <WORK> paths, GPU UUIDs and PCI bus ids, then
+the preflight records. Redacts host names (and their DNS domain, also when it is only printed
+after a host in a log), interface addresses, network-device names (NCCL/GLOO *_IFNAME, *_HCA
+values and --ifname, as <IFACE>), every private IPv4, the user, the job id, <W> and <WORK>
+paths, GPU UUIDs and PCI bus ids, then
 re-creates the #995 probe on the redacted copy and verifies it. Exit 1 (and the copy is
 removed) when anything sensitive is left; nothing is committed by this script.
 """
@@ -33,10 +35,21 @@ PCI = re.compile(
 )
 PLACEHOLDER_IP = re.compile(r"^10\.0\.0\.\d+$")
 KEEP_IPS = {"127.0.0.1", "0.0.0.0"}
+# DNS suffix after a host label: two or more labels, the last one alphabetic (".ai.example.org")
+DNS_SUFFIX = r"((?:\.[A-Za-z0-9][A-Za-z0-9-]*)*\.[A-Za-z][A-Za-z0-9-]*\.[A-Za-z]{2,})(?![\w-])"
+# network-device settings (NCCL_SOCKET_IFNAME=ib0, "GLOO_SOCKET_IFNAME": "ib0", NCCL_IB_HCA=mlx5_0)
+IFACE_KEY = re.compile(
+    r"\b((?:NCCL|GLOO|UCX|NVSHMEM|TP|MC_TCP|SGLANG|MOONCAKE)[A-Z_]*"
+    r"(?:IFNAME|HCA|NET_DEVICES|NETDEVICES|INTERFACE))\b"
+    r"(['\"]?\s*[=:]\s*['\"]?)(\^?=?)([A-Za-z][\w.:,-]*)"
+)
+IFACE_TAG = "<IFACE>"
+# a placeholder host still followed by a domain (residue check)
+NODE_FQDN = re.compile(r"\bnode\d+\.[A-Za-z][\w-]*\.[A-Za-z]")
 
 
 class Redactor:
-    def __init__(self, secrets: list[str]):
+    def __init__(self, secrets: list[str], ifaces: list[str] | None = None):
         self.ips: dict[str, str] = {}
         hosts, self.words = [], []
         for s in secrets:
@@ -52,8 +65,22 @@ class Redactor:
             {h.split(".", 1)[1] for h in hosts if "." in h}, key=len, reverse=True
         )
         short = sorted({h.split(".", 1)[0] for h in hosts if h}, key=len, reverse=True)
+        self.short = short
         self.hosts = {h: f"node{i}" for i, h in enumerate(sorted(set(short)))}
         self.host_re = re.compile("|".join(re.escape(h) for h in short)) if short else None
+        self.ifaces: set[str] = {i for i in (ifaces or []) if i}
+
+    def learn(self, text: str) -> None:
+        """Domains that follow a known host, and device names in NCCL/GLOO settings."""
+        for h in self.short:
+            for m in re.finditer(rf"(?<![\w-]){re.escape(h)}{DNS_SUFFIX}", text):
+                self.domains.append(m.group(1)[1:])
+        for m in IFACE_KEY.finditer(text):
+            for v in m.group(4).split(","):
+                v = v.split(":", 1)[0].lstrip("^=")
+                if v and v != IFACE_TAG.strip("<>"):
+                    self.ifaces.add(v)
+        self.domains = sorted(set(self.domains), key=len, reverse=True)
 
     def ip(self, s: str) -> str:
         if s in KEEP_IPS or PLACEHOLDER_IP.match(s):
@@ -61,10 +88,14 @@ class Redactor:
         return self.ips.setdefault(s, f"10.0.0.{len(self.ips) + 1}")
 
     def _rest(self, s: str) -> str:
+        s = IFACE_KEY.sub(lambda m: m.group(1) + m.group(2) + m.group(3) + IFACE_TAG, s)
+        for i in sorted(self.ifaces, key=len, reverse=True):
+            s = re.sub(rf"(?<![\w-]){re.escape(i)}(?![\w-])", IFACE_TAG, s)
         for d in self.domains:
             s = s.replace("." + d, "").replace(d, "<domain>")
         if self.host_re:
             s = self.host_re.sub(lambda m: self.hosts[m.group(0)], s)
+        s = re.sub(rf"\b(node\d+){DNS_SUFFIX}", r"\1", s)
         for old, new in self.words:
             s = re.sub(rf"(?<![\d.]){re.escape(old)}(?!\d)", new, s)
         s = PRIVATE_IP.sub(lambda m: self.ip(m.group(0)), s)
@@ -136,6 +167,13 @@ def residue(red: Redactor, blob: str, secrets: list[str], w: str, work: str) -> 
     for d in red.domains:
         if d in blob:
             bad.append("dns domain")
+    if NODE_FQDN.search(blob):
+        bad.append("dns domain after a host")
+    for i in red.ifaces:
+        if re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", blob):
+            bad.append("interface name")
+    for m in IFACE_KEY.finditer(blob):  # a redacted value is <IFACE>, which the pattern skips
+        bad.append(f"interface setting {m.group(1)}")
     for p in (work, w, os.path.realpath(work), os.path.realpath(w), RES):
         if p.rstrip("/") in blob:
             bad.append("site path")
@@ -163,6 +201,12 @@ def main() -> int:
     ap.add_argument("--w", required=True)
     ap.add_argument("--work", required=True)
     ap.add_argument("--res", type=Path, required=True)
+    ap.add_argument(
+        "--ifname",
+        default=os.environ.get("IFNAME", ""),
+        help="the IFNAME the cells ran with (comma-separated); values in NCCL/GLOO settings"
+        " are also found in the logs",
+    )
     a = ap.parse_args()
     global RES, LINKS
     RES = str(a.res).rstrip("/")
@@ -172,7 +216,7 @@ def main() -> int:
     for f in sorted(run.glob(".secrets-r*")):
         secrets += [x.strip() for x in f.read_text().splitlines() if x.strip()]
     secrets = sorted(set(secrets), key=len, reverse=True)
-    red = Redactor(secrets)
+    red = Redactor(secrets, a.ifname.split(","))
     out = a.res / "k31-55" / run.name.removeprefix("k31-55-")
     if out.exists():
         print(f"{out} exists")
@@ -183,21 +227,26 @@ def main() -> int:
     sources += [(p, p.name) for p in sorted(run.glob("stage-r*.log"))]
     sources += [(p, f"post/{p.name}") for p in sorted((run / "post").glob("*.log"))]
     sources += [(p, f"post/{p.name}") for p in sorted((run / "post").glob("*.rc"))]
+    copies = []
     for src, rel in sources:
         if not src.exists():
             continue
         files = [src] if src.is_file() else sorted(p for p in src.rglob("*") if p.is_file())
-        for f in files:
-            sub = rel if src.is_file() else f"{rel}/{f.relative_to(src)}"
-            if Path(sub).name.startswith("bundle-probe"):
-                continue  # re-created below on the redacted bytes
-            dst = out / redact_paths(red, sub, a.w, a.work)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            raw = f.read_bytes()
-            try:
-                dst.write_text(redact_paths(red, raw.decode(), a.w, a.work))
-            except UnicodeDecodeError:
-                dst.write_bytes(raw)  # charts: no text inside
+        copies += [(src, rel, f) for f in files]
+    # first pass: domains printed after a host and device names in NCCL/GLOO settings
+    for _, _, f in copies:
+        red.learn(f.read_bytes().decode("latin-1"))
+    for src, rel, f in copies:
+        sub = rel if src.is_file() else f"{rel}/{f.relative_to(src)}"
+        if Path(sub).name.startswith("bundle-probe"):
+            continue  # re-created below on the redacted bytes
+        dst = out / redact_paths(red, sub, a.w, a.work)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        raw = f.read_bytes()
+        try:
+            dst.write_text(redact_paths(red, raw.decode(), a.w, a.work))
+        except UnicodeDecodeError:
+            dst.write_bytes(raw)  # charts: no text inside
     cell = out / "cell"
     rev = (run / "commit.txt").read_text().strip()
     arts = sorted(
