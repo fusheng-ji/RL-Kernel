@@ -7,7 +7,12 @@ plain weights and with vLLM ModelWeightParameter weights (registered as the vLLM
   - under torch.inference_mode() the guard admits the call (the fast path is taken);
   - the fast path's output is bitwise equal to torch.ops.rl_kernel.<op> with the same inputs, and to
     the wrapper outside inference mode (the registered-op path);
-  - the staging op bumps a normal output tensor's version counter exactly as the registered op does.
+  - the staging op changes a normal output tensor's version counter, as the registered op does,
+    so a tensor saved for backward and then written through the fast path still fails at
+    backward. The exact count is not compared: through the dispatcher it depends on the torch
+    version (torch <= 2.12 runs the op body below ADInplaceOrView, so the cuBLASLt `mm(out=)`
+    inside does not count and the op bumps once; torch >= 2.13 counts it: two). The fast path
+    bumps twice on both.
 
 Prints one JSON object and exits 0 only if every row passes. Run in the fix tree on one H100.
 usage: python rr_fastpath_sm90.py OUT_JSON
@@ -62,6 +67,7 @@ def main() -> int:
         "capability": list(torch.cuda.get_device_capability(DEV)),
         "vllm_registration": _allow_vllm_parameters_on_eager_fast_path(),
         "det_gemm_backend": det_gemm.det_gemm_backend(),
+        "torch": torch.__version__,
         "rows": [],
     }
     norm_w = _weights(HIDDEN, seed=1)
@@ -121,7 +127,8 @@ def main() -> int:
                 ok &= row["pass"]
                 report["rows"].append(row)
 
-            # Staging FFN: same bits and the same version bump on a normal (non-inference) output.
+            # Staging FFN: same bits; both paths change a normal output's version; the
+            # saved-tensor check still fires.
             row = {"op": "qwen3_ffn_packed_inference_to_staging", "tokens": tokens, "weights": kind}
             os.environ["RL_KERNEL_DET_GEMM_BACKEND"] = "cublaslt_nosplitk"
             try:
@@ -134,10 +141,24 @@ def main() -> int:
                     OPS.qwen3_ffn_packed_inference_to_staging_cuda(x, gu, dn, out_op)
                 row["version_delta"] = [out_fast._version - v_fast, out_op._version - v_op]
                 row["equal_op"] = torch.equal(out_fast, out_op)
+                # A tensor saved for backward, then written through the fast path.
+                saved = torch.zeros(tokens, HIDDEN, device=DEV, dtype=BF16)
+                scale = torch.ones((), device=DEV, dtype=BF16, requires_grad=True)
+                loss = (scale * saved).sum()
+                with torch.inference_mode():
+                    cuda_ffn._qwen3_ffn_packed_inference_to_staging(x, gu, dn, saved)
+                try:
+                    loss.backward()
+                    row["saved_tensor_check_raises"] = False
+                except RuntimeError as exc:
+                    row["saved_tensor_check_raises"] = "modified by an inplace operation" in str(
+                        exc
+                    )
                 row["pass"] = bool(
                     row["fast_path"]
                     and row["equal_op"]
-                    and row["version_delta"][0] == row["version_delta"][1] >= 1
+                    and min(row["version_delta"]) >= 1
+                    and row["saved_tensor_check_raises"]
                 )
             except Exception as exc:
                 row.update(error=repr(exc), **{"pass": False})
