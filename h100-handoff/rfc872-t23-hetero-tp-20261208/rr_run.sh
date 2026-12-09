@@ -68,7 +68,13 @@ $S -w "$NA" -J rr_driver \
   bash -c "{ $RR_REC; } > '$R/step-driver.txt' 2>&1; exec bash '$D/rr_verify.sh' '$TREE' '$HIP' '$RDIR' $(printf "'%s' " "$@")" \
   > "$R/driver.log" 2>&1 &
 DRV=$!
-t0=$(date +%s); first=""; arm_dir=""
+# Fail fast instead of waiting for RR_RUN_MAX: a CUDA OOM in any run log (AReaL's Ray scheduler re-sends
+# a failed engine call, so after an OOM the actors re-enter the step and can block in a collective
+# with no output; 2026-12-09 A2), or no new stats row for RR_STALL_S once the first row is in.
+# rr_queue.sh sets RR_RUN_MAX per run from its estimate.
+RUN_MAX=${RR_RUN_MAX:-7200}; STALL=${RR_STALL_S:-1500}; FIRST_MAX=$(( RUN_MAX < 3600 ? RUN_MAX : 3600 ))
+FATAL_RE='CUDA out of memory|torch\.OutOfMemoryError|OutOfMemoryError: CUDA'
+t0=$(date +%s); first=""; arm_dir=""; last_rows=0; last_row_t=$t0; fatal_t=""; stop_reason=""
 while kill -0 $DRV 2>/dev/null; do
   [ -z "$arm_dir" ] && arm_dir=$(ls -d "$RDIR"/native "$RDIR"/rlkernel 2>/dev/null | head -1)
   rows=0; [ -n "$arm_dir" ] && rows=$(wc -l < "$arm_dir/stats.jsonl" 2>/dev/null || echo 0)
@@ -95,12 +101,24 @@ while kill -0 $DRV 2>/dev/null; do
       $S -w "${p#*:}" -J rr_snap bash -c "$RR_SNAP" >> "$R/snap/node-${p%%:*}.txt" 2>&1
     done
   fi
-  el=$(( $(date +%s) - t0 ))
-  if [ -z "$first" ] && [ $el -gt 3600 ]; then
-    log "STOP: $ID: no stats row after 1 h"; echo "stopped: no stats row after 3600 s" > "$R/STOP.txt"; rr_stop "$J" "$R"; exit 1
+  now=$(date +%s); el=$(( now - t0 ))
+  [ "$rows" -gt "$last_rows" ] && { last_rows=$rows; last_row_t=$now; }
+  if [ -z "$fatal_t" ] && grep -rqE "$FATAL_RE" "$RDIR" --include='*.log' 2>/dev/null; then
+    fatal_t=$now
+    grep -rhE "$FATAL_RE" "$RDIR" --include='*.log' 2>/dev/null | cut -c1-300 | head -8 > "$R/fatal-lines.txt"
+    log "$ID: CUDA OOM in the run logs (fatal-lines.txt); stopping in 120 s unless the trainer exits"
   fi
-  if [ $el -gt "${RR_RUN_MAX:-7200}" ]; then
-    log "STOP: $ID: run longer than ${RR_RUN_MAX:-7200} s"; echo "stopped: over ${RR_RUN_MAX:-7200} s" > "$R/STOP.txt"; rr_stop "$J" "$R"; exit 1
+  if [ -n "$fatal_t" ] && [ $(( now - fatal_t )) -ge 120 ]; then
+    stop_reason="stopped: CUDA OOM in the run logs, trainer still alive 120 s later"
+  elif [ -z "$first" ] && [ $el -gt $FIRST_MAX ]; then
+    stop_reason="stopped: no stats row after $FIRST_MAX s"
+  elif [ -n "$first" ] && [ $(( now - last_row_t )) -gt "$STALL" ]; then
+    stop_reason="stopped: no new stats row for $STALL s after row $last_rows"
+  elif [ $el -gt "$RUN_MAX" ]; then
+    stop_reason="stopped: over $RUN_MAX s"
+  fi
+  if [ -n "$stop_reason" ]; then
+    log "STOP: $ID: $stop_reason"; echo "$stop_reason" > "$R/STOP.txt"; rr_stop "$J" "$R"; break
   fi
   sleep 60
 done

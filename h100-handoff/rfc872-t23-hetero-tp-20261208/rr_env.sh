@@ -54,7 +54,8 @@ for p in $(pgrep -u "$USER" -f "rpc_server|orchestrators\.areal\.worker|ray::|vl
   tr "\0" "\n" < /proc/$p/environ 2>/dev/null | grep -E "^(OMP_NUM_THREADS|PYTHONPATH|RL_KERNEL_STRICT_CANONICAL_TP|RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE)=" | sed "s/^/env /"
   grep -oE "/[^ ]*/rl_engine/_C[^ /]*\.so" /proc/$p/maps 2>/dev/null | sort -u | sed "s/^/maps /"
   echo "cwd $(readlink /proc/$p/cwd 2>/dev/null)"
-done'
+done
+echo "-- gpu memory"; nvidia-smi --query-gpu=index,memory.used,memory.total --format=csv,noheader 2>&1'
 
 # Variables a top-level srun would inherit from the launching shell and that could shrink a step's CPU set.
 rr_clean_launch_shell() {

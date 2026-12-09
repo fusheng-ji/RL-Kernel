@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The task-23 heterogeneous-TP probe, in priority order. One run at a time; each run gets a fresh Ray
 # cluster. A run marked `stop` ends the queue when it is not TRUSTED (rr_check.py: the run itself is
-# unusable); a run marked `go` (negative controls, exploratory tier C) is kept and the queue goes on.
+# unusable); a run marked `go` is kept and the queue goes on. Since the 2026-12-09 re-queue only the
+# reference A0 is `stop`, so a failed fix run (A2, A3, ...) does not cost tiers B and C; the queue
+# stops instead after 3 runs in a row that are not TRUSTED (the allocation itself is likely broken).
 # A TRUSTED run whose consistency result differs from its expectation is a finding, not a failure:
 # the queue goes on and rr_table.py shows it. The queue also stops when the next run does not fit
 # into the allocation's remaining time. Re-running the script skips runs that already have a result.
@@ -14,9 +16,16 @@ TIERS=${*:-A B C}
 ACT=${RR_ACTOR_NODE:-head}
 
 # Canonical layouts. C4: one value >= both TPs (task 23's proposal). C8: the VIME H100 matrix value.
-# The vocab is padded to a multiple of 128 * C, as in VIME's run_arm.py.
-C4="--env RL_KERNEL_STRICT_CANONICAL_TP=4 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=152064"
-C8="--env RL_KERNEL_STRICT_CANONICAL_TP=8 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=152576"
+# Canonical vocab = the physical padded vocab of both sides: Qwen3-8B vocab_size 151936. This launcher
+# pads neither side (verify passes padded = config vocab; head.py checks local x TP == it), and 151936
+# divides by 4 and 8. A canonical vocab above the physical one (VIME's 128 * C padding: 152064 for C4)
+# makes every strict logp call all-gather and pad the full-vocab logits of a whole micro-batch; that
+# OOMed A2 in ppo_update on 2026-12-09. C4P keeps that layout for one small recorded run (C4-pad-...).
+VOCAB=151936
+C4="--env RL_KERNEL_STRICT_CANONICAL_TP=4 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=$VOCAB"
+C8="--env RL_KERNEL_STRICT_CANONICAL_TP=8 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=$VOCAB"
+C4P="--env RL_KERNEL_STRICT_CANONICAL_TP=4 --env RL_KERNEL_STRICT_CANONICAL_VOCAB_SIZE=152064"
+SMALL="--batch-size 4 --n-samples 2 --max-new-tokens 512"
 SYNC="--mode sync --arms rlkernel --steps 3"
 R2="--train-tp 4 --rollout-tp 2 --rollout-dp 2"
 R1="--train-tp 4 --rollout-tp 1 --rollout-dp 4"
@@ -27,20 +36,21 @@ plan() {
     A) cat <<PLAN
 A0-ref-t4r4-noC|clean|stop|15|$SYNC
 A1-neg-t4r2-noC|diverge|go|15|$SYNC $R2
-A2-fix-t4r2-C4|clean|stop|15|$SYNC $R2 $C4
-A3-fix-t4r2-C8|clean|stop|15|$SYNC $R2 $C8
+A2-fix-t4r2-C4|clean|go|15|$SYNC $R2 $C4
+A3-fix-t4r2-C8|clean|go|15|$SYNC $R2 $C8
 PLAN
     ;;
     B) cat <<PLAN
-B1-fix-t4r1-C4|clean|stop|15|$SYNC $R1 $C4
+B1-fix-t4r1-C4|clean|go|15|$SYNC $R1 $C4
 B2-neg-t4r1-noC|diverge|go|15|$SYNC $R1
-B3-ref-t4r4-C4|clean|stop|15|$SYNC $C4
-B4-async-t4r2-C4|clean|stop|25|--mode async --arms rlkernel --steps 10 --max-offpolicyness 1 $R2 $C4
+B3-ref-t4r4-C4|clean|go|15|$SYNC $C4
+B4-async-t4r2-C4|clean|go|25|--mode async --arms rlkernel --steps 10 --max-offpolicyness 1 $R2 $C4
 PLAN
     ;;
     C) cat <<PLAN
 C1-rev-t2r4-C4|record|go|20|$SYNC --train-tp 2 --rollout-tp 4 $C4
 C2-cp-t2c2r4-C4|record|go|20|$SYNC --train-tp 2 --train-cp 2 --rollout-tp 4 $C4
+C4-pad-t4r2-C4P-small|record|go|15|$SYNC $R2 $C4P $SMALL
 C3-mixed-t4r4-async|record|go|30|--mode async --arms rlkernel --steps 10 --max-offpolicyness 2 --max-new-tokens 2048 --batch-size 8 --min-same-version-tokens 1000
 PLAN
     ;;
@@ -56,6 +66,7 @@ remaining_min() {  # squeue %L: [days-]hours:minutes:seconds, or minutes:seconds
 }
 
 log "rr_queue start: tiers=$TIERS actor_node=$ACT"
+bad_in_row=0
 for tier in $TIERS; do
   while IFS='|' read -r id expect policy mins vargs; do
     [ -n "$id" ] || continue
@@ -68,10 +79,15 @@ for tier in $TIERS; do
     if [ "$left" -lt $(( mins + 10 )) ]; then
       log "STOP: $id needs ~${mins} min, ${left} min left in the allocation"; exit 3
     fi
+    # Per-run cap: twice the estimate plus 10 min (rr_run.sh also stops on OOM or a stalled step).
     # shellcheck disable=SC2086
-    if ! bash "$D/rr_run.sh" "$J" "$id" "$expect" "$ACT" $vargs </dev/null; then
+    if ! RR_RUN_MAX=$(( (2 * mins + 10) * 60 )) bash "$D/rr_run.sh" "$J" "$id" "$expect" "$ACT" $vargs </dev/null; then
       if [ "$policy" = stop ]; then log "STOP: $id not trusted (runs/$id/check.json)"; exit 1; fi
+      bad_in_row=$(( bad_in_row + 1 ))
+      if [ $bad_in_row -ge 3 ]; then log "STOP: 3 runs in a row not trusted, last $id"; exit 1; fi
       log "$id not trusted; kept (policy go), queue continues"
+    else
+      bad_in_row=0
     fi
   done < <(plan "$tier")
 done

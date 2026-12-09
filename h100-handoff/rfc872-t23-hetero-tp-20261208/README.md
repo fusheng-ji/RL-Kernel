@@ -11,8 +11,8 @@ and asks three questions on real hardware:
    tokens.
 2. **The fix.** The same layouts with one canonical TP and canonical vocab exported to both sides
    (`verify run --env`, which reaches the actor and the vLLM servers). Expected: 0 mismatching tokens.
-   C4 = 4 / 152064 (one value >= both TPs, task 23's proposal). C8 = 8 / 152576 (the VIME 8xH100
-   matrix value).
+   C4 = TP 4 (one value >= both TPs, task 23's proposal), C8 = TP 8 (the VIME 8xH100 matrix value),
+   both with canonical vocab 151936 = the physical vocab of both sides (see "Re-queue 2026-12-09").
 3. **Exploratory (recorded, not gated).** Reversed TP (train TP2 / rollout TP4), training CP2, and an
    async run built to produce mixed-version trajectories.
 
@@ -35,19 +35,21 @@ node-b. One fresh Ray cluster per run. "rollout 2 x 2" = two vLLM servers of TP2
 |---|---|---|---|---|---|---|---|
 | A | A0-ref-t4r4-noC | 4/1 | 4 x 1 | unset | sync, 3 | clean | stop |
 | A | A1-neg-t4r2-noC | 4/1 | 2 x 2 | unset | sync, 3 | diverge | go on |
-| A | A2-fix-t4r2-C4 | 4/1 | 2 x 2 | C4 | sync, 3 | clean | stop |
-| A | A3-fix-t4r2-C8 | 4/1 | 2 x 2 | C8 | sync, 3 | clean | stop |
-| B | B1-fix-t4r1-C4 | 4/1 | 1 x 4 | C4 | sync, 3 | clean | stop |
+| A | A2-fix-t4r2-C4 | 4/1 | 2 x 2 | C4 | sync, 3 | clean | go on |
+| A | A3-fix-t4r2-C8 | 4/1 | 2 x 2 | C8 | sync, 3 | clean | go on |
+| B | B1-fix-t4r1-C4 | 4/1 | 1 x 4 | C4 | sync, 3 | clean | go on |
 | B | B2-neg-t4r1-noC | 4/1 | 1 x 4 | unset | sync, 3 | diverge | go on |
-| B | B3-ref-t4r4-C4 | 4/1 | 4 x 1 | C4 | sync, 3 | clean | stop |
-| B | B4-async-t4r2-C4 | 4/1 | 2 x 2 | C4 | async, 10, offpolicyness 1 | clean | stop |
+| B | B3-ref-t4r4-C4 | 4/1 | 4 x 1 | C4 | sync, 3 | clean | go on |
+| B | B4-async-t4r2-C4 | 4/1 | 2 x 2 | C4 | async, 10, offpolicyness 1 | clean | go on |
 | C | C1-rev-t2r4-C4 | 2/1 | 4 x 1 | C4 | sync, 3 | record (may OOM: 8B with Adam on 2 GPUs) | go on |
 | C | C2-cp-t2c2r4-C4 | 2/2 | 4 x 1 | C4 | sync, 3 | record | go on |
+| C | C4-pad-t4r2-C4P-small | 4/1 | 2 x 2 | TP 4, vocab 152064 | sync, 3, batch 4 x 2 samples, `max_new_tokens` 512 | record | go on |
 | C | C3-mixed-t4r4-async | 4/1 | 4 x 1 | unset | async, 10, offpolicyness 2, `max_new_tokens` 2048, batch 8 | record | go on |
 
-- **Time:** build about 15 min, tier A about 60 min, B about 70 min, C about 70 min. **All tiers: about
-  3.6 h on one 2 x 4 H100 allocation.** With less time, run A, then B, then C. `rr_queue.sh` checks the
-  remaining time before each run and stops cleanly if the next run does not fit.
+- **Time:** build about 15 min, tier A about 60 min, B about 70 min, C about 85 min. **All tiers: about
+  3.9 h on one 2 x 4 H100 allocation** (the 2026-12-09 re-queue: about 3.4 h, A0 and A1 are done).
+  With less time, run A, then B, then C. `rr_queue.sh` checks the remaining time before each run and
+  stops cleanly if the next run does not fit.
 - The configs of all 11 runs were generated with `verify run --dry-run` before this handoff (CPU, no GPU).
   The canonical variables land in both the rollout and the actor sections of each AReaL config.
 
@@ -70,9 +72,53 @@ The **expectation** (clean / diverge / record) is compared and reported, not gat
 - **diverge:** the trainer exited 0 and mismatching tokens > 0, which means a silent divergence.
 - **record:** reported only.
 
-An unmet expectation is the finding of the run, so the queue goes on. The queue stops only when a run
-marked `stop` is not TRUSTED. If a "diverge" run fails instead, keep its trainer error: `check.json`
-lists the error lines, and "the run refuses" is a result too.
+An unmet expectation is the finding of the run, so the queue goes on. The queue stops when the
+reference A0 is not TRUSTED, or after 3 runs in a row that are not TRUSTED. If a "diverge" run fails
+instead, keep its trainer error: `check.json` lists the error lines, and "the run refuses" is a result
+too.
+
+`rr_run.sh` stops a run early, writes the reason to `STOP.txt` and still runs `rr_check.py` (the reason
+becomes a problem in `check.json`) when:
+- a run log shows a CUDA OOM and the trainer is still alive 120 s later (`fatal-lines.txt` keeps the
+  lines);
+- no new `stats.jsonl` row arrives for 25 min (`RR_STALL_S`, default 1500) after the first one;
+- there is no first row after 60 min, or the run is longer than twice its estimate plus 10 min.
+
+## Re-queue 2026-12-09 (after the A2 OOM)
+
+The first allocation (2026-12-08/09) gave A0 TRUSTED and A1 as designed. A2 ran out of memory in
+`ppo_update` at step 2 on all 4 actor ranks (4.64 GiB requested, 91.39 GiB in use) and then printed
+nothing until the 2 h cap. Tiers B and C did not run.
+
+- **Cause of the OOM.** This launcher pads neither side: the Megatron LM head and vLLM both hold the
+  Qwen3-8B vocab 151936 (`RL_KERNEL_VLLM_PADDED_VOCAB_SIZE=151936`; `head.py` checks local x TP against
+  it). A2 asked for canonical vocab 152064 (VIME's padding to 128 x C). Whenever the canonical vocab
+  differs from the physical one, `_strict_logp_vocab_summaries` all-gathers the full-vocab logits of the
+  whole micro-batch, copies them for the permute, pads them and slices a canonical shard. At the default
+  16384-token micro-batch each full-vocab BF16 copy is 16384 x 152064 x 2 B = 4.64 GiB, the size of the
+  failed allocation. Step 1 most likely fits because the Adam state is only allocated at the first
+  optimizer step; at step 2 it is resident.
+- **Cause of the silence.** AReaL's Ray scheduler re-sends a failed engine call (its `except Exception`
+  also catches the HTTP 500 error it raises itself), so the actors re-enter `ppo_update` after the OOM
+  and most likely block in a collective, with nothing logged (the trainer logs would confirm it).
+- **What changed (scripts only, same RL-Kernel code and build).**
+  - C4 and C8 use canonical vocab 151936, which divides by 4 and 8. No logp redistribution is needed.
+  - The padded layout (C4 with vocab 152064) stays as one recorded run, C4-pad-t4r2-C4P-small, with a
+    small batch so that its full-vocab copies fit.
+  - Only A0 stops the queue; every other run goes on, up to 3 not-TRUSTED runs in a row.
+  - Per-run caps and fail-fast stops (above); GPU memory in the snapshots.
+
+Steps for the re-queue:
+1. `git -C "$RR_TREE" pull --ff-only`, then `bash rr_build.sh <JOB>` (re-tags the tree with the new
+   head; `BUILD OK` as before).
+2. Move the failed run aside:
+   `mkdir -p "$RR_OUT/not-green" && mv "$RR_OUT/runs/A2-fix-t4r2-C4" "$RR_OUT/not-green/"`, and write
+   `"$RR_OUT/not-green/A2-fix-t4r2-C4/REASON.txt"`: "OOM in ppo_update step 2 with canonical vocab 152064
+   (full-vocab logp redistribution); retry hang until the 2 h cap".
+3. `bash rr_queue.sh <JOB>`. A0 and A1 are skipped (trusted, kept); A2 onward runs.
+4. If time is short, `bash rr_queue.sh <JOB> B C` skips A2 and A3 and still runs tiers B and C.
+
+Return the results as in step 3, on the same results branch, with `not-green/A2-fix-t4r2-C4/` included.
 
 ## Step 0: prepare (login node, no GPU)
 
@@ -161,5 +207,7 @@ In addition:
   `check.json` decides.
 - **C1 (train TP2) may run out of memory.** Megatron `d1` holds the full Adam state on 2 GPUs. Record
   the error; the queue goes on.
+- **After a CUDA OOM, AReaL re-sends the engine call** and the run can hang with no output.
+  `rr_run.sh` stops it 120 s after the OOM line appears.
 - **C3 may report 0 mixed-sequence same-version tokens**, as round 1 did. That number is the result.
   Do not tune the run to change it.

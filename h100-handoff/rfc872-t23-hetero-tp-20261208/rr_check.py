@@ -147,6 +147,12 @@ def main() -> int:
         "expect": args.expect,
     }
 
+    # rr_run.sh stopped the run (OOM, stall or time cap); fatal-lines.txt has the OOM lines.
+    stopped = _read(root / "STOP.txt").strip()
+    if stopped:
+        problems.append(stopped)
+        out["fatal_lines"] = _read(root / "fatal-lines.txt").splitlines()[:8]
+
     spec = json.loads(_read(run / "spec.json") or "{}")
     arm_dirs = [d for d in (run / "native", run / "rlkernel") if d.is_dir()]
     if len(arm_dirs) != 1:
