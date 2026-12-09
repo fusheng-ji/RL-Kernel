@@ -1,0 +1,2483 @@
+[
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "bound_seams": [
+   "kda",
+   "situ_glu",
+   "router_top16"
+  ],
+  "complete": false,
+  "device": {
+   "capability": "10.0",
+   "index": 0,
+   "name": "NVIDIA B200",
+   "visible": "0,1,2,3,4,5,6,7"
+  },
+  "extension": {
+   "loaded": true,
+   "path": "<k31-54>/snap/r1/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+   "sha256": "004b64d304d508e008a892dd1375eb3ed8a66d2bfa142bb3f11349fda5c4957b"
+  },
+  "fallback_free": false,
+  "fallbacks": [],
+  "forward_mode": "EXTEND",
+  "kda_backends": 1,
+  "ledger": {
+   "forwards": 9233,
+   "seams": {
+    "kda": {
+     "expected_per_forward": 3,
+     "impl_id": "kda-recurrent-cuda-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "router_top16": {
+     "expected_per_forward": 3,
+     "impl_id": "k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "situ_glu": {
+     "expected_per_forward": 4,
+     "impl_id": "situ-glu-cuda-v1",
+     "installed_modules": 4,
+     "native": 0,
+     "strict": 36932
+    }
+   }
+  },
+  "ledger_verdict": {
+   "ok": true,
+   "problems": []
+  },
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "dsa_topk": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 27699,
+    "visits_by_backend": {
+     "cuda": 27699
+    }
+   },
+   "logp": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "rmsnorm": {
+    "actual": [],
+    "profile": null,
+    "requested": "canonical",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 36932,
+    "visits_by_backend": {
+     "cuda": 36932
+    }
+   }
+  },
+  "overrides": [],
+  "pending_seams": [
+   "attn_res",
+   "dense_projections",
+   "dsa_indexer_topk",
+   "dsa_sparse_attention",
+   "gated_mla_projections",
+   "lm_head_selected_logp",
+   "routed_experts_mxfp4"
+  ],
+  "pid": 897997,
+  "plugin": {
+   "class": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict.model.KimiK31ForConditionalGeneration",
+   "mode": "strict",
+   "overrides": "sglang.srt.models.kimi_k3.KimiK31ForConditionalGeneration",
+   "package_env": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict"
+  },
+  "rank": 0,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "seam_backends": {
+   "kda": "cuda",
+   "router_top16": "cuda",
+   "situ_glu": "cuda"
+  },
+  "sglang_mode": "strict",
+  "side": "rollout",
+  "t": 1796698234.4254618,
+  "tokens": 1656,
+  "tp": {
+   "rank": 0,
+   "size": 8
+  },
+  "unbound": [
+   "attn_res (no SGLang seam yet)",
+   "dsa_topk (no SGLang seam yet)",
+   "rmsnorm (no SGLang seam yet)",
+   "logp (no SGLang seam yet)",
+   "attn_res (SGLang's AttnRes runs inside the layer-boundary bank (fused score/softmax/mix/norm); item 24 (#935) mixes without the output norm, so the seam needs a bank adapter)",
+   "dense_projections (deterministic dense GEMMs (item 09) not qualified for K3.1 yet)",
+   "dsa_indexer_topk (SGLang fuses the DSA top-2048 with its page-table transform (metadata.topk_transform) and scores with the FP8 deep_gemm indexer; binding needs the strict indexer scores (item 15) and the slot mapping of item 19)",
+   "dsa_sparse_attention (strict sparse MLA forward (item 17) has no PR yet)",
+   "gated_mla_projections (item 14 (#956) ops are not wired into SGLang's MLA layer yet)",
+   "lm_head_selected_logp (item 26 (vocab-parallel selected logp) has no PR yet)",
+   "routed_experts_mxfp4 (deterministic MXFP4 grouped expert GEMM (items 10/22) has no PR yet)"
+  ],
+  "unbound_seams": [],
+  "versions": {
+   "cuda": "13.0",
+   "miles": {
+    "git": {
+     "commit": "e48b55133a96758c4c3de47a21c4aa14882faa47",
+     "dirty": false
+    },
+    "path": "<miles-kimi-k31>/src-miles/miles",
+    "version": "0.1.3"
+   },
+   "rl_kernel": {
+    "git": null,
+    "path": "<k31-54>/snap/r1/rl_engine",
+    "source_commit": null
+   },
+   "sglang": {
+    "git": {
+     "commit": "35708f76dfb720f831f7028ddb68250b6caa8f12",
+     "dirty": false
+    },
+    "path": "/sgl-workspace/sglang/python/sglang",
+    "version": "0.5.24.dev80+g35708f7"
+   },
+   "sglang_kernel": "0.4.10",
+   "torch": "2.14.1+cu130",
+   "triton": "3.8.0"
+  },
+  "weight_version": 1,
+  "file": "rollout-r0-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "bound_seams": [
+   "kda",
+   "situ_glu",
+   "router_top16"
+  ],
+  "complete": false,
+  "device": {
+   "capability": "10.0",
+   "index": 1,
+   "name": "NVIDIA B200",
+   "visible": "0,1,2,3,4,5,6,7"
+  },
+  "extension": {
+   "loaded": true,
+   "path": "<k31-54>/snap/r1/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+   "sha256": "004b64d304d508e008a892dd1375eb3ed8a66d2bfa142bb3f11349fda5c4957b"
+  },
+  "fallback_free": false,
+  "fallbacks": [],
+  "forward_mode": "EXTEND",
+  "kda_backends": 1,
+  "ledger": {
+   "forwards": 9233,
+   "seams": {
+    "kda": {
+     "expected_per_forward": 3,
+     "impl_id": "kda-recurrent-cuda-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "router_top16": {
+     "expected_per_forward": 3,
+     "impl_id": "k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "situ_glu": {
+     "expected_per_forward": 4,
+     "impl_id": "situ-glu-cuda-v1",
+     "installed_modules": 4,
+     "native": 0,
+     "strict": 36932
+    }
+   }
+  },
+  "ledger_verdict": {
+   "ok": true,
+   "problems": []
+  },
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "dsa_topk": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 27699,
+    "visits_by_backend": {
+     "cuda": 27699
+    }
+   },
+   "logp": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "rmsnorm": {
+    "actual": [],
+    "profile": null,
+    "requested": "canonical",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 36932,
+    "visits_by_backend": {
+     "cuda": 36932
+    }
+   }
+  },
+  "overrides": [],
+  "pending_seams": [
+   "attn_res",
+   "dense_projections",
+   "dsa_indexer_topk",
+   "dsa_sparse_attention",
+   "gated_mla_projections",
+   "lm_head_selected_logp",
+   "routed_experts_mxfp4"
+  ],
+  "pid": 897998,
+  "plugin": {
+   "class": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict.model.KimiK31ForConditionalGeneration",
+   "mode": "strict",
+   "overrides": "sglang.srt.models.kimi_k3.KimiK31ForConditionalGeneration",
+   "package_env": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict"
+  },
+  "rank": 1,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "seam_backends": {
+   "kda": "cuda",
+   "router_top16": "cuda",
+   "situ_glu": "cuda"
+  },
+  "sglang_mode": "strict",
+  "side": "rollout",
+  "t": 1796698234.4254663,
+  "tokens": 1656,
+  "tp": {
+   "rank": 1,
+   "size": 8
+  },
+  "unbound": [
+   "attn_res (no SGLang seam yet)",
+   "dsa_topk (no SGLang seam yet)",
+   "rmsnorm (no SGLang seam yet)",
+   "logp (no SGLang seam yet)",
+   "attn_res (SGLang's AttnRes runs inside the layer-boundary bank (fused score/softmax/mix/norm); item 24 (#935) mixes without the output norm, so the seam needs a bank adapter)",
+   "dense_projections (deterministic dense GEMMs (item 09) not qualified for K3.1 yet)",
+   "dsa_indexer_topk (SGLang fuses the DSA top-2048 with its page-table transform (metadata.topk_transform) and scores with the FP8 deep_gemm indexer; binding needs the strict indexer scores (item 15) and the slot mapping of item 19)",
+   "dsa_sparse_attention (strict sparse MLA forward (item 17) has no PR yet)",
+   "gated_mla_projections (item 14 (#956) ops are not wired into SGLang's MLA layer yet)",
+   "lm_head_selected_logp (item 26 (vocab-parallel selected logp) has no PR yet)",
+   "routed_experts_mxfp4 (deterministic MXFP4 grouped expert GEMM (items 10/22) has no PR yet)"
+  ],
+  "unbound_seams": [],
+  "versions": {
+   "cuda": "13.0",
+   "miles": {
+    "git": {
+     "commit": "e48b55133a96758c4c3de47a21c4aa14882faa47",
+     "dirty": false
+    },
+    "path": "<miles-kimi-k31>/src-miles/miles",
+    "version": "0.1.3"
+   },
+   "rl_kernel": {
+    "git": null,
+    "path": "<k31-54>/snap/r1/rl_engine",
+    "source_commit": null
+   },
+   "sglang": {
+    "git": {
+     "commit": "35708f76dfb720f831f7028ddb68250b6caa8f12",
+     "dirty": false
+    },
+    "path": "/sgl-workspace/sglang/python/sglang",
+    "version": "0.5.24.dev80+g35708f7"
+   },
+   "sglang_kernel": "0.4.10",
+   "torch": "2.14.1+cu130",
+   "triton": "3.8.0"
+  },
+  "weight_version": 1,
+  "file": "rollout-r1-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "bound_seams": [
+   "kda",
+   "situ_glu",
+   "router_top16"
+  ],
+  "complete": false,
+  "device": {
+   "capability": "10.0",
+   "index": 2,
+   "name": "NVIDIA B200",
+   "visible": "0,1,2,3,4,5,6,7"
+  },
+  "extension": {
+   "loaded": true,
+   "path": "<k31-54>/snap/r1/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+   "sha256": "004b64d304d508e008a892dd1375eb3ed8a66d2bfa142bb3f11349fda5c4957b"
+  },
+  "fallback_free": false,
+  "fallbacks": [],
+  "forward_mode": "EXTEND",
+  "kda_backends": 1,
+  "ledger": {
+   "forwards": 9233,
+   "seams": {
+    "kda": {
+     "expected_per_forward": 3,
+     "impl_id": "kda-recurrent-cuda-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "router_top16": {
+     "expected_per_forward": 3,
+     "impl_id": "k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "situ_glu": {
+     "expected_per_forward": 4,
+     "impl_id": "situ-glu-cuda-v1",
+     "installed_modules": 4,
+     "native": 0,
+     "strict": 36932
+    }
+   }
+  },
+  "ledger_verdict": {
+   "ok": true,
+   "problems": []
+  },
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "dsa_topk": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 27699,
+    "visits_by_backend": {
+     "cuda": 27699
+    }
+   },
+   "logp": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "rmsnorm": {
+    "actual": [],
+    "profile": null,
+    "requested": "canonical",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 36932,
+    "visits_by_backend": {
+     "cuda": 36932
+    }
+   }
+  },
+  "overrides": [],
+  "pending_seams": [
+   "attn_res",
+   "dense_projections",
+   "dsa_indexer_topk",
+   "dsa_sparse_attention",
+   "gated_mla_projections",
+   "lm_head_selected_logp",
+   "routed_experts_mxfp4"
+  ],
+  "pid": 897999,
+  "plugin": {
+   "class": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict.model.KimiK31ForConditionalGeneration",
+   "mode": "strict",
+   "overrides": "sglang.srt.models.kimi_k3.KimiK31ForConditionalGeneration",
+   "package_env": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict"
+  },
+  "rank": 2,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "seam_backends": {
+   "kda": "cuda",
+   "router_top16": "cuda",
+   "situ_glu": "cuda"
+  },
+  "sglang_mode": "strict",
+  "side": "rollout",
+  "t": 1796698234.425469,
+  "tokens": 1656,
+  "tp": {
+   "rank": 2,
+   "size": 8
+  },
+  "unbound": [
+   "attn_res (no SGLang seam yet)",
+   "dsa_topk (no SGLang seam yet)",
+   "rmsnorm (no SGLang seam yet)",
+   "logp (no SGLang seam yet)",
+   "attn_res (SGLang's AttnRes runs inside the layer-boundary bank (fused score/softmax/mix/norm); item 24 (#935) mixes without the output norm, so the seam needs a bank adapter)",
+   "dense_projections (deterministic dense GEMMs (item 09) not qualified for K3.1 yet)",
+   "dsa_indexer_topk (SGLang fuses the DSA top-2048 with its page-table transform (metadata.topk_transform) and scores with the FP8 deep_gemm indexer; binding needs the strict indexer scores (item 15) and the slot mapping of item 19)",
+   "dsa_sparse_attention (strict sparse MLA forward (item 17) has no PR yet)",
+   "gated_mla_projections (item 14 (#956) ops are not wired into SGLang's MLA layer yet)",
+   "lm_head_selected_logp (item 26 (vocab-parallel selected logp) has no PR yet)",
+   "routed_experts_mxfp4 (deterministic MXFP4 grouped expert GEMM (items 10/22) has no PR yet)"
+  ],
+  "unbound_seams": [],
+  "versions": {
+   "cuda": "13.0",
+   "miles": {
+    "git": {
+     "commit": "e48b55133a96758c4c3de47a21c4aa14882faa47",
+     "dirty": false
+    },
+    "path": "<miles-kimi-k31>/src-miles/miles",
+    "version": "0.1.3"
+   },
+   "rl_kernel": {
+    "git": null,
+    "path": "<k31-54>/snap/r1/rl_engine",
+    "source_commit": null
+   },
+   "sglang": {
+    "git": {
+     "commit": "35708f76dfb720f831f7028ddb68250b6caa8f12",
+     "dirty": false
+    },
+    "path": "/sgl-workspace/sglang/python/sglang",
+    "version": "0.5.24.dev80+g35708f7"
+   },
+   "sglang_kernel": "0.4.10",
+   "torch": "2.14.1+cu130",
+   "triton": "3.8.0"
+  },
+  "weight_version": 1,
+  "file": "rollout-r2-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "bound_seams": [
+   "kda",
+   "situ_glu",
+   "router_top16"
+  ],
+  "complete": false,
+  "device": {
+   "capability": "10.0",
+   "index": 3,
+   "name": "NVIDIA B200",
+   "visible": "0,1,2,3,4,5,6,7"
+  },
+  "extension": {
+   "loaded": true,
+   "path": "<k31-54>/snap/r1/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+   "sha256": "004b64d304d508e008a892dd1375eb3ed8a66d2bfa142bb3f11349fda5c4957b"
+  },
+  "fallback_free": false,
+  "fallbacks": [],
+  "forward_mode": "EXTEND",
+  "kda_backends": 1,
+  "ledger": {
+   "forwards": 9233,
+   "seams": {
+    "kda": {
+     "expected_per_forward": 3,
+     "impl_id": "kda-recurrent-cuda-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "router_top16": {
+     "expected_per_forward": 3,
+     "impl_id": "k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "situ_glu": {
+     "expected_per_forward": 4,
+     "impl_id": "situ-glu-cuda-v1",
+     "installed_modules": 4,
+     "native": 0,
+     "strict": 36932
+    }
+   }
+  },
+  "ledger_verdict": {
+   "ok": true,
+   "problems": []
+  },
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "dsa_topk": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 27699,
+    "visits_by_backend": {
+     "cuda": 27699
+    }
+   },
+   "logp": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "rmsnorm": {
+    "actual": [],
+    "profile": null,
+    "requested": "canonical",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 36932,
+    "visits_by_backend": {
+     "cuda": 36932
+    }
+   }
+  },
+  "overrides": [],
+  "pending_seams": [
+   "attn_res",
+   "dense_projections",
+   "dsa_indexer_topk",
+   "dsa_sparse_attention",
+   "gated_mla_projections",
+   "lm_head_selected_logp",
+   "routed_experts_mxfp4"
+  ],
+  "pid": 898000,
+  "plugin": {
+   "class": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict.model.KimiK31ForConditionalGeneration",
+   "mode": "strict",
+   "overrides": "sglang.srt.models.kimi_k3.KimiK31ForConditionalGeneration",
+   "package_env": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict"
+  },
+  "rank": 3,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "seam_backends": {
+   "kda": "cuda",
+   "router_top16": "cuda",
+   "situ_glu": "cuda"
+  },
+  "sglang_mode": "strict",
+  "side": "rollout",
+  "t": 1796698234.425458,
+  "tokens": 1656,
+  "tp": {
+   "rank": 3,
+   "size": 8
+  },
+  "unbound": [
+   "attn_res (no SGLang seam yet)",
+   "dsa_topk (no SGLang seam yet)",
+   "rmsnorm (no SGLang seam yet)",
+   "logp (no SGLang seam yet)",
+   "attn_res (SGLang's AttnRes runs inside the layer-boundary bank (fused score/softmax/mix/norm); item 24 (#935) mixes without the output norm, so the seam needs a bank adapter)",
+   "dense_projections (deterministic dense GEMMs (item 09) not qualified for K3.1 yet)",
+   "dsa_indexer_topk (SGLang fuses the DSA top-2048 with its page-table transform (metadata.topk_transform) and scores with the FP8 deep_gemm indexer; binding needs the strict indexer scores (item 15) and the slot mapping of item 19)",
+   "dsa_sparse_attention (strict sparse MLA forward (item 17) has no PR yet)",
+   "gated_mla_projections (item 14 (#956) ops are not wired into SGLang's MLA layer yet)",
+   "lm_head_selected_logp (item 26 (vocab-parallel selected logp) has no PR yet)",
+   "routed_experts_mxfp4 (deterministic MXFP4 grouped expert GEMM (items 10/22) has no PR yet)"
+  ],
+  "unbound_seams": [],
+  "versions": {
+   "cuda": "13.0",
+   "miles": {
+    "git": {
+     "commit": "e48b55133a96758c4c3de47a21c4aa14882faa47",
+     "dirty": false
+    },
+    "path": "<miles-kimi-k31>/src-miles/miles",
+    "version": "0.1.3"
+   },
+   "rl_kernel": {
+    "git": null,
+    "path": "<k31-54>/snap/r1/rl_engine",
+    "source_commit": null
+   },
+   "sglang": {
+    "git": {
+     "commit": "35708f76dfb720f831f7028ddb68250b6caa8f12",
+     "dirty": false
+    },
+    "path": "/sgl-workspace/sglang/python/sglang",
+    "version": "0.5.24.dev80+g35708f7"
+   },
+   "sglang_kernel": "0.4.10",
+   "torch": "2.14.1+cu130",
+   "triton": "3.8.0"
+  },
+  "weight_version": 1,
+  "file": "rollout-r3-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "bound_seams": [
+   "kda",
+   "situ_glu",
+   "router_top16"
+  ],
+  "complete": false,
+  "device": {
+   "capability": "10.0",
+   "index": 4,
+   "name": "NVIDIA B200",
+   "visible": "0,1,2,3,4,5,6,7"
+  },
+  "extension": {
+   "loaded": true,
+   "path": "<k31-54>/snap/r1/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+   "sha256": "004b64d304d508e008a892dd1375eb3ed8a66d2bfa142bb3f11349fda5c4957b"
+  },
+  "fallback_free": false,
+  "fallbacks": [],
+  "forward_mode": "EXTEND",
+  "kda_backends": 1,
+  "ledger": {
+   "forwards": 9233,
+   "seams": {
+    "kda": {
+     "expected_per_forward": 3,
+     "impl_id": "kda-recurrent-cuda-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "router_top16": {
+     "expected_per_forward": 3,
+     "impl_id": "k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "situ_glu": {
+     "expected_per_forward": 4,
+     "impl_id": "situ-glu-cuda-v1",
+     "installed_modules": 4,
+     "native": 0,
+     "strict": 36932
+    }
+   }
+  },
+  "ledger_verdict": {
+   "ok": true,
+   "problems": []
+  },
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "dsa_topk": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 27699,
+    "visits_by_backend": {
+     "cuda": 27699
+    }
+   },
+   "logp": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "rmsnorm": {
+    "actual": [],
+    "profile": null,
+    "requested": "canonical",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 36932,
+    "visits_by_backend": {
+     "cuda": 36932
+    }
+   }
+  },
+  "overrides": [],
+  "pending_seams": [
+   "attn_res",
+   "dense_projections",
+   "dsa_indexer_topk",
+   "dsa_sparse_attention",
+   "gated_mla_projections",
+   "lm_head_selected_logp",
+   "routed_experts_mxfp4"
+  ],
+  "pid": 898001,
+  "plugin": {
+   "class": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict.model.KimiK31ForConditionalGeneration",
+   "mode": "strict",
+   "overrides": "sglang.srt.models.kimi_k3.KimiK31ForConditionalGeneration",
+   "package_env": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict"
+  },
+  "rank": 4,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "seam_backends": {
+   "kda": "cuda",
+   "router_top16": "cuda",
+   "situ_glu": "cuda"
+  },
+  "sglang_mode": "strict",
+  "side": "rollout",
+  "t": 1796698234.4254642,
+  "tokens": 1656,
+  "tp": {
+   "rank": 4,
+   "size": 8
+  },
+  "unbound": [
+   "attn_res (no SGLang seam yet)",
+   "dsa_topk (no SGLang seam yet)",
+   "rmsnorm (no SGLang seam yet)",
+   "logp (no SGLang seam yet)",
+   "attn_res (SGLang's AttnRes runs inside the layer-boundary bank (fused score/softmax/mix/norm); item 24 (#935) mixes without the output norm, so the seam needs a bank adapter)",
+   "dense_projections (deterministic dense GEMMs (item 09) not qualified for K3.1 yet)",
+   "dsa_indexer_topk (SGLang fuses the DSA top-2048 with its page-table transform (metadata.topk_transform) and scores with the FP8 deep_gemm indexer; binding needs the strict indexer scores (item 15) and the slot mapping of item 19)",
+   "dsa_sparse_attention (strict sparse MLA forward (item 17) has no PR yet)",
+   "gated_mla_projections (item 14 (#956) ops are not wired into SGLang's MLA layer yet)",
+   "lm_head_selected_logp (item 26 (vocab-parallel selected logp) has no PR yet)",
+   "routed_experts_mxfp4 (deterministic MXFP4 grouped expert GEMM (items 10/22) has no PR yet)"
+  ],
+  "unbound_seams": [],
+  "versions": {
+   "cuda": "13.0",
+   "miles": {
+    "git": {
+     "commit": "e48b55133a96758c4c3de47a21c4aa14882faa47",
+     "dirty": false
+    },
+    "path": "<miles-kimi-k31>/src-miles/miles",
+    "version": "0.1.3"
+   },
+   "rl_kernel": {
+    "git": null,
+    "path": "<k31-54>/snap/r1/rl_engine",
+    "source_commit": null
+   },
+   "sglang": {
+    "git": {
+     "commit": "35708f76dfb720f831f7028ddb68250b6caa8f12",
+     "dirty": false
+    },
+    "path": "/sgl-workspace/sglang/python/sglang",
+    "version": "0.5.24.dev80+g35708f7"
+   },
+   "sglang_kernel": "0.4.10",
+   "torch": "2.14.1+cu130",
+   "triton": "3.8.0"
+  },
+  "weight_version": 1,
+  "file": "rollout-r4-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "bound_seams": [
+   "kda",
+   "situ_glu",
+   "router_top16"
+  ],
+  "complete": false,
+  "device": {
+   "capability": "10.0",
+   "index": 5,
+   "name": "NVIDIA B200",
+   "visible": "0,1,2,3,4,5,6,7"
+  },
+  "extension": {
+   "loaded": true,
+   "path": "<k31-54>/snap/r1/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+   "sha256": "004b64d304d508e008a892dd1375eb3ed8a66d2bfa142bb3f11349fda5c4957b"
+  },
+  "fallback_free": false,
+  "fallbacks": [],
+  "forward_mode": "EXTEND",
+  "kda_backends": 1,
+  "ledger": {
+   "forwards": 9233,
+   "seams": {
+    "kda": {
+     "expected_per_forward": 3,
+     "impl_id": "kda-recurrent-cuda-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "router_top16": {
+     "expected_per_forward": 3,
+     "impl_id": "k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "situ_glu": {
+     "expected_per_forward": 4,
+     "impl_id": "situ-glu-cuda-v1",
+     "installed_modules": 4,
+     "native": 0,
+     "strict": 36932
+    }
+   }
+  },
+  "ledger_verdict": {
+   "ok": true,
+   "problems": []
+  },
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "dsa_topk": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 27699,
+    "visits_by_backend": {
+     "cuda": 27699
+    }
+   },
+   "logp": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "rmsnorm": {
+    "actual": [],
+    "profile": null,
+    "requested": "canonical",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 36932,
+    "visits_by_backend": {
+     "cuda": 36932
+    }
+   }
+  },
+  "overrides": [],
+  "pending_seams": [
+   "attn_res",
+   "dense_projections",
+   "dsa_indexer_topk",
+   "dsa_sparse_attention",
+   "gated_mla_projections",
+   "lm_head_selected_logp",
+   "routed_experts_mxfp4"
+  ],
+  "pid": 898002,
+  "plugin": {
+   "class": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict.model.KimiK31ForConditionalGeneration",
+   "mode": "strict",
+   "overrides": "sglang.srt.models.kimi_k3.KimiK31ForConditionalGeneration",
+   "package_env": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict"
+  },
+  "rank": 5,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "seam_backends": {
+   "kda": "cuda",
+   "router_top16": "cuda",
+   "situ_glu": "cuda"
+  },
+  "sglang_mode": "strict",
+  "side": "rollout",
+  "t": 1796698234.425471,
+  "tokens": 1656,
+  "tp": {
+   "rank": 5,
+   "size": 8
+  },
+  "unbound": [
+   "attn_res (no SGLang seam yet)",
+   "dsa_topk (no SGLang seam yet)",
+   "rmsnorm (no SGLang seam yet)",
+   "logp (no SGLang seam yet)",
+   "attn_res (SGLang's AttnRes runs inside the layer-boundary bank (fused score/softmax/mix/norm); item 24 (#935) mixes without the output norm, so the seam needs a bank adapter)",
+   "dense_projections (deterministic dense GEMMs (item 09) not qualified for K3.1 yet)",
+   "dsa_indexer_topk (SGLang fuses the DSA top-2048 with its page-table transform (metadata.topk_transform) and scores with the FP8 deep_gemm indexer; binding needs the strict indexer scores (item 15) and the slot mapping of item 19)",
+   "dsa_sparse_attention (strict sparse MLA forward (item 17) has no PR yet)",
+   "gated_mla_projections (item 14 (#956) ops are not wired into SGLang's MLA layer yet)",
+   "lm_head_selected_logp (item 26 (vocab-parallel selected logp) has no PR yet)",
+   "routed_experts_mxfp4 (deterministic MXFP4 grouped expert GEMM (items 10/22) has no PR yet)"
+  ],
+  "unbound_seams": [],
+  "versions": {
+   "cuda": "13.0",
+   "miles": {
+    "git": {
+     "commit": "e48b55133a96758c4c3de47a21c4aa14882faa47",
+     "dirty": false
+    },
+    "path": "<miles-kimi-k31>/src-miles/miles",
+    "version": "0.1.3"
+   },
+   "rl_kernel": {
+    "git": null,
+    "path": "<k31-54>/snap/r1/rl_engine",
+    "source_commit": null
+   },
+   "sglang": {
+    "git": {
+     "commit": "35708f76dfb720f831f7028ddb68250b6caa8f12",
+     "dirty": false
+    },
+    "path": "/sgl-workspace/sglang/python/sglang",
+    "version": "0.5.24.dev80+g35708f7"
+   },
+   "sglang_kernel": "0.4.10",
+   "torch": "2.14.1+cu130",
+   "triton": "3.8.0"
+  },
+  "weight_version": 1,
+  "file": "rollout-r5-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "bound_seams": [
+   "kda",
+   "situ_glu",
+   "router_top16"
+  ],
+  "complete": false,
+  "device": {
+   "capability": "10.0",
+   "index": 6,
+   "name": "NVIDIA B200",
+   "visible": "0,1,2,3,4,5,6,7"
+  },
+  "extension": {
+   "loaded": true,
+   "path": "<k31-54>/snap/r1/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+   "sha256": "004b64d304d508e008a892dd1375eb3ed8a66d2bfa142bb3f11349fda5c4957b"
+  },
+  "fallback_free": false,
+  "fallbacks": [],
+  "forward_mode": "EXTEND",
+  "kda_backends": 1,
+  "ledger": {
+   "forwards": 9233,
+   "seams": {
+    "kda": {
+     "expected_per_forward": 3,
+     "impl_id": "kda-recurrent-cuda-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "router_top16": {
+     "expected_per_forward": 3,
+     "impl_id": "k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "situ_glu": {
+     "expected_per_forward": 4,
+     "impl_id": "situ-glu-cuda-v1",
+     "installed_modules": 4,
+     "native": 0,
+     "strict": 36932
+    }
+   }
+  },
+  "ledger_verdict": {
+   "ok": true,
+   "problems": []
+  },
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "dsa_topk": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 27699,
+    "visits_by_backend": {
+     "cuda": 27699
+    }
+   },
+   "logp": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "rmsnorm": {
+    "actual": [],
+    "profile": null,
+    "requested": "canonical",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 36932,
+    "visits_by_backend": {
+     "cuda": 36932
+    }
+   }
+  },
+  "overrides": [],
+  "pending_seams": [
+   "attn_res",
+   "dense_projections",
+   "dsa_indexer_topk",
+   "dsa_sparse_attention",
+   "gated_mla_projections",
+   "lm_head_selected_logp",
+   "routed_experts_mxfp4"
+  ],
+  "pid": 898003,
+  "plugin": {
+   "class": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict.model.KimiK31ForConditionalGeneration",
+   "mode": "strict",
+   "overrides": "sglang.srt.models.kimi_k3.KimiK31ForConditionalGeneration",
+   "package_env": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict"
+  },
+  "rank": 6,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "seam_backends": {
+   "kda": "cuda",
+   "router_top16": "cuda",
+   "situ_glu": "cuda"
+  },
+  "sglang_mode": "strict",
+  "side": "rollout",
+  "t": 1796698234.425461,
+  "tokens": 1656,
+  "tp": {
+   "rank": 6,
+   "size": 8
+  },
+  "unbound": [
+   "attn_res (no SGLang seam yet)",
+   "dsa_topk (no SGLang seam yet)",
+   "rmsnorm (no SGLang seam yet)",
+   "logp (no SGLang seam yet)",
+   "attn_res (SGLang's AttnRes runs inside the layer-boundary bank (fused score/softmax/mix/norm); item 24 (#935) mixes without the output norm, so the seam needs a bank adapter)",
+   "dense_projections (deterministic dense GEMMs (item 09) not qualified for K3.1 yet)",
+   "dsa_indexer_topk (SGLang fuses the DSA top-2048 with its page-table transform (metadata.topk_transform) and scores with the FP8 deep_gemm indexer; binding needs the strict indexer scores (item 15) and the slot mapping of item 19)",
+   "dsa_sparse_attention (strict sparse MLA forward (item 17) has no PR yet)",
+   "gated_mla_projections (item 14 (#956) ops are not wired into SGLang's MLA layer yet)",
+   "lm_head_selected_logp (item 26 (vocab-parallel selected logp) has no PR yet)",
+   "routed_experts_mxfp4 (deterministic MXFP4 grouped expert GEMM (items 10/22) has no PR yet)"
+  ],
+  "unbound_seams": [],
+  "versions": {
+   "cuda": "13.0",
+   "miles": {
+    "git": {
+     "commit": "e48b55133a96758c4c3de47a21c4aa14882faa47",
+     "dirty": false
+    },
+    "path": "<miles-kimi-k31>/src-miles/miles",
+    "version": "0.1.3"
+   },
+   "rl_kernel": {
+    "git": null,
+    "path": "<k31-54>/snap/r1/rl_engine",
+    "source_commit": null
+   },
+   "sglang": {
+    "git": {
+     "commit": "35708f76dfb720f831f7028ddb68250b6caa8f12",
+     "dirty": false
+    },
+    "path": "/sgl-workspace/sglang/python/sglang",
+    "version": "0.5.24.dev80+g35708f7"
+   },
+   "sglang_kernel": "0.4.10",
+   "torch": "2.14.1+cu130",
+   "triton": "3.8.0"
+  },
+  "weight_version": 1,
+  "file": "rollout-r6-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "bound_seams": [
+   "kda",
+   "situ_glu",
+   "router_top16"
+  ],
+  "complete": false,
+  "device": {
+   "capability": "10.0",
+   "index": 7,
+   "name": "NVIDIA B200",
+   "visible": "0,1,2,3,4,5,6,7"
+  },
+  "extension": {
+   "loaded": true,
+   "path": "<k31-54>/snap/r1/rl_engine/_C.cpython-312-x86_64-linux-gnu.so",
+   "sha256": "004b64d304d508e008a892dd1375eb3ed8a66d2bfa142bb3f11349fda5c4957b"
+  },
+  "fallback_free": false,
+  "fallbacks": [],
+  "forward_mode": "EXTEND",
+  "kda_backends": 1,
+  "ledger": {
+   "forwards": 9233,
+   "seams": {
+    "kda": {
+     "expected_per_forward": 3,
+     "impl_id": "kda-recurrent-cuda-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "router_top16": {
+     "expected_per_forward": 3,
+     "impl_id": "k31-router-sigmoid-top16-v1+k31-gate-gemm-fp32-v1",
+     "installed_modules": 3,
+     "native": 0,
+     "strict": 27699
+    },
+    "situ_glu": {
+     "expected_per_forward": 4,
+     "impl_id": "situ-glu-cuda-v1",
+     "installed_modules": 4,
+     "native": 0,
+     "strict": 36932
+    }
+   }
+  },
+  "ledger_verdict": {
+   "ok": true,
+   "problems": []
+  },
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "dsa_topk": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 27699,
+    "visits_by_backend": {
+     "cuda": 27699
+    }
+   },
+   "logp": {
+    "actual": [],
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "rmsnorm": {
+    "actual": [],
+    "profile": null,
+    "requested": "canonical",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 36932,
+    "visits_by_backend": {
+     "cuda": 36932
+    }
+   }
+  },
+  "overrides": [],
+  "pending_seams": [
+   "attn_res",
+   "dense_projections",
+   "dsa_indexer_topk",
+   "dsa_sparse_attention",
+   "gated_mla_projections",
+   "lm_head_selected_logp",
+   "routed_experts_mxfp4"
+  ],
+  "pid": 898004,
+  "plugin": {
+   "class": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict.model.KimiK31ForConditionalGeneration",
+   "mode": "strict",
+   "overrides": "sglang.srt.models.kimi_k3.KimiK31ForConditionalGeneration",
+   "package_env": "rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict"
+  },
+  "rank": 7,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "seam_backends": {
+   "kda": "cuda",
+   "router_top16": "cuda",
+   "situ_glu": "cuda"
+  },
+  "sglang_mode": "strict",
+  "side": "rollout",
+  "t": 1796698234.4254687,
+  "tokens": 1656,
+  "tp": {
+   "rank": 7,
+   "size": 8
+  },
+  "unbound": [
+   "attn_res (no SGLang seam yet)",
+   "dsa_topk (no SGLang seam yet)",
+   "rmsnorm (no SGLang seam yet)",
+   "logp (no SGLang seam yet)",
+   "attn_res (SGLang's AttnRes runs inside the layer-boundary bank (fused score/softmax/mix/norm); item 24 (#935) mixes without the output norm, so the seam needs a bank adapter)",
+   "dense_projections (deterministic dense GEMMs (item 09) not qualified for K3.1 yet)",
+   "dsa_indexer_topk (SGLang fuses the DSA top-2048 with its page-table transform (metadata.topk_transform) and scores with the FP8 deep_gemm indexer; binding needs the strict indexer scores (item 15) and the slot mapping of item 19)",
+   "dsa_sparse_attention (strict sparse MLA forward (item 17) has no PR yet)",
+   "gated_mla_projections (item 14 (#956) ops are not wired into SGLang's MLA layer yet)",
+   "lm_head_selected_logp (item 26 (vocab-parallel selected logp) has no PR yet)",
+   "routed_experts_mxfp4 (deterministic MXFP4 grouped expert GEMM (items 10/22) has no PR yet)"
+  ],
+  "unbound_seams": [],
+  "versions": {
+   "cuda": "13.0",
+   "miles": {
+    "git": {
+     "commit": "e48b55133a96758c4c3de47a21c4aa14882faa47",
+     "dirty": false
+    },
+    "path": "<miles-kimi-k31>/src-miles/miles",
+    "version": "0.1.3"
+   },
+   "rl_kernel": {
+    "git": null,
+    "path": "<k31-54>/snap/r1/rl_engine",
+    "source_commit": null
+   },
+   "sglang": {
+    "git": {
+     "commit": "35708f76dfb720f831f7028ddb68250b6caa8f12",
+     "dirty": false
+    },
+    "path": "/sgl-workspace/sglang/python/sglang",
+    "version": "0.5.24.dev80+g35708f7"
+   },
+   "sglang_kernel": "0.4.10",
+   "torch": "2.14.1+cu130",
+   "triton": "3.8.0"
+  },
+  "weight_version": 1,
+  "file": "rollout-r7-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": false,
+  "fallback_free": false,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [],
+    "entries": {},
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "dsa_topk": {
+    "actual": [],
+    "entries": {},
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "kda": {
+    "actual": [],
+    "entries": {},
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "logp": {
+    "actual": [],
+    "entries": {},
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "rmsnorm": {
+    "actual": [],
+    "entries": {},
+    "profile": null,
+    "requested": "canonical",
+    "visits": 0,
+    "visits_by_backend": {}
+   },
+   "situ_glu": {
+    "actual": [],
+    "entries": {},
+    "profile": null,
+    "requested": "cuda",
+    "visits": 0,
+    "visits_by_backend": {}
+   }
+  },
+  "overrides": [],
+  "pid": 893756,
+  "rank": 0,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796698279.8673127,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ],
+  "file": "trainer-r0-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": true,
+  "fallback_free": true,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "attn-res-cuda-v1",
+    "requested": "cuda",
+    "visits": 576,
+    "visits_by_backend": {
+     "cuda": 576
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "stable-topk-cuda-dsa-k31",
+    "requested": "cuda",
+    "visits": 72,
+    "visits_by_backend": {
+     "cuda": 72
+    }
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 216,
+    "visits_by_backend": {
+     "cuda": 216
+    }
+   },
+   "logp": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {
+     "selected_log_probs_and_entropy": {
+      "cuda": 128
+     }
+    },
+    "profile": "cuda-vocab-parallel-logp-ws2",
+    "requested": "cuda",
+    "visits": 128,
+    "visits_by_backend": {
+     "cuda": 128
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "entries": {},
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 985,
+    "visits_by_backend": {
+     "canonical": 985
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 504,
+    "visits_by_backend": {
+     "cuda": 504
+    }
+   }
+  },
+  "overrides": [],
+  "pid": 895889,
+  "rank": 0,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796698253.8100784,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ],
+  "file": "trainer-r0-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": true,
+  "fallback_free": true,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "attn-res-cuda-v1",
+    "requested": "cuda",
+    "visits": 576,
+    "visits_by_backend": {
+     "cuda": 576
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "stable-topk-cuda-dsa-k31",
+    "requested": "cuda",
+    "visits": 72,
+    "visits_by_backend": {
+     "cuda": 72
+    }
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 216,
+    "visits_by_backend": {
+     "cuda": 216
+    }
+   },
+   "logp": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {
+     "selected_log_probs_and_entropy": {
+      "cuda": 128
+     }
+    },
+    "profile": "cuda-vocab-parallel-logp-ws2",
+    "requested": "cuda",
+    "visits": 128,
+    "visits_by_backend": {
+     "cuda": 128
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "entries": {},
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 985,
+    "visits_by_backend": {
+     "canonical": 985
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 504,
+    "visits_by_backend": {
+     "cuda": 504
+    }
+   }
+  },
+  "overrides": [],
+  "pid": 895890,
+  "rank": 1,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796698253.8101246,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ],
+  "file": "trainer-r1-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": true,
+  "fallback_free": true,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "attn-res-cuda-v1",
+    "requested": "cuda",
+    "visits": 576,
+    "visits_by_backend": {
+     "cuda": 576
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "stable-topk-cuda-dsa-k31",
+    "requested": "cuda",
+    "visits": 72,
+    "visits_by_backend": {
+     "cuda": 72
+    }
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 216,
+    "visits_by_backend": {
+     "cuda": 216
+    }
+   },
+   "logp": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {
+     "selected_log_probs_and_entropy": {
+      "cuda": 128
+     }
+    },
+    "profile": "cuda-vocab-parallel-logp-ws2",
+    "requested": "cuda",
+    "visits": 128,
+    "visits_by_backend": {
+     "cuda": 128
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "entries": {},
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 985,
+    "visits_by_backend": {
+     "canonical": 985
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 504,
+    "visits_by_backend": {
+     "cuda": 504
+    }
+   }
+  },
+  "overrides": [],
+  "pid": 895891,
+  "rank": 2,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796698253.8100736,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ],
+  "file": "trainer-r2-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": true,
+  "fallback_free": true,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "attn-res-cuda-v1",
+    "requested": "cuda",
+    "visits": 576,
+    "visits_by_backend": {
+     "cuda": 576
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "stable-topk-cuda-dsa-k31",
+    "requested": "cuda",
+    "visits": 72,
+    "visits_by_backend": {
+     "cuda": 72
+    }
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 216,
+    "visits_by_backend": {
+     "cuda": 216
+    }
+   },
+   "logp": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {
+     "selected_log_probs_and_entropy": {
+      "cuda": 128
+     }
+    },
+    "profile": "cuda-vocab-parallel-logp-ws2",
+    "requested": "cuda",
+    "visits": 128,
+    "visits_by_backend": {
+     "cuda": 128
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "entries": {},
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 985,
+    "visits_by_backend": {
+     "canonical": 985
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 504,
+    "visits_by_backend": {
+     "cuda": 504
+    }
+   }
+  },
+  "overrides": [],
+  "pid": 895892,
+  "rank": 3,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796698253.8100996,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ],
+  "file": "trainer-r3-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": true,
+  "fallback_free": true,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "attn-res-cuda-v1",
+    "requested": "cuda",
+    "visits": 576,
+    "visits_by_backend": {
+     "cuda": 576
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "stable-topk-cuda-dsa-k31",
+    "requested": "cuda",
+    "visits": 72,
+    "visits_by_backend": {
+     "cuda": 72
+    }
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 216,
+    "visits_by_backend": {
+     "cuda": 216
+    }
+   },
+   "logp": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {
+     "selected_log_probs_and_entropy": {
+      "cuda": 128
+     }
+    },
+    "profile": "cuda-vocab-parallel-logp-ws2",
+    "requested": "cuda",
+    "visits": 128,
+    "visits_by_backend": {
+     "cuda": 128
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "entries": {},
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 985,
+    "visits_by_backend": {
+     "canonical": 985
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 504,
+    "visits_by_backend": {
+     "cuda": 504
+    }
+   }
+  },
+  "overrides": [],
+  "pid": 895893,
+  "rank": 4,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796698253.810077,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ],
+  "file": "trainer-r4-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": true,
+  "fallback_free": true,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "attn-res-cuda-v1",
+    "requested": "cuda",
+    "visits": 576,
+    "visits_by_backend": {
+     "cuda": 576
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "stable-topk-cuda-dsa-k31",
+    "requested": "cuda",
+    "visits": 72,
+    "visits_by_backend": {
+     "cuda": 72
+    }
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 216,
+    "visits_by_backend": {
+     "cuda": 216
+    }
+   },
+   "logp": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {
+     "selected_log_probs_and_entropy": {
+      "cuda": 128
+     }
+    },
+    "profile": "cuda-vocab-parallel-logp-ws2",
+    "requested": "cuda",
+    "visits": 128,
+    "visits_by_backend": {
+     "cuda": 128
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "entries": {},
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 985,
+    "visits_by_backend": {
+     "canonical": 985
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 504,
+    "visits_by_backend": {
+     "cuda": 504
+    }
+   }
+  },
+  "overrides": [],
+  "pid": 895894,
+  "rank": 5,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796698253.81008,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ],
+  "file": "trainer-r5-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": true,
+  "fallback_free": true,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "attn-res-cuda-v1",
+    "requested": "cuda",
+    "visits": 576,
+    "visits_by_backend": {
+     "cuda": 576
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "stable-topk-cuda-dsa-k31",
+    "requested": "cuda",
+    "visits": 72,
+    "visits_by_backend": {
+     "cuda": 72
+    }
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 216,
+    "visits_by_backend": {
+     "cuda": 216
+    }
+   },
+   "logp": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {
+     "selected_log_probs_and_entropy": {
+      "cuda": 128
+     }
+    },
+    "profile": "cuda-vocab-parallel-logp-ws2",
+    "requested": "cuda",
+    "visits": 128,
+    "visits_by_backend": {
+     "cuda": 128
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "entries": {},
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 985,
+    "visits_by_backend": {
+     "canonical": 985
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 504,
+    "visits_by_backend": {
+     "cuda": 504
+    }
+   }
+  },
+  "overrides": [],
+  "pid": 895896,
+  "rank": 6,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796698253.810142,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ],
+  "file": "trainer-r6-p<pid>.jsonl"
+ },
+ {
+  "arith": "v1",
+  "audit": {},
+  "bound": [
+   "situ_glu",
+   "attn_res",
+   "kda",
+   "dsa_topk",
+   "rmsnorm",
+   "logp"
+  ],
+  "complete": true,
+  "fallback_free": true,
+  "fallbacks": [],
+  "mode": "strict",
+  "ops": {
+   "attn_res": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "attn-res-cuda-v1",
+    "requested": "cuda",
+    "visits": 576,
+    "visits_by_backend": {
+     "cuda": 576
+    }
+   },
+   "dsa_topk": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "stable-topk-cuda-dsa-k31",
+    "requested": "cuda",
+    "visits": 72,
+    "visits_by_backend": {
+     "cuda": 72
+    }
+   },
+   "kda": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "kda-recurrent-cuda-v1",
+    "requested": "cuda",
+    "visits": 216,
+    "visits_by_backend": {
+     "cuda": 216
+    }
+   },
+   "logp": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {
+     "selected_log_probs_and_entropy": {
+      "cuda": 128
+     }
+    },
+    "profile": "cuda-vocab-parallel-logp-ws2",
+    "requested": "cuda",
+    "visits": 128,
+    "visits_by_backend": {
+     "cuda": 128
+    }
+   },
+   "rmsnorm": {
+    "actual": [
+     "canonical"
+    ],
+    "entries": {},
+    "profile": "canonical-rms-norm",
+    "requested": "canonical",
+    "visits": 985,
+    "visits_by_backend": {
+     "canonical": 985
+    }
+   },
+   "situ_glu": {
+    "actual": [
+     "cuda"
+    ],
+    "entries": {},
+    "profile": "situ-glu-cuda-v1",
+    "requested": "cuda",
+    "visits": 504,
+    "visits_by_backend": {
+     "cuda": 504
+    }
+   }
+  },
+  "overrides": [],
+  "pid": 895895,
+  "rank": 7,
+  "schema": "rlkernel.k31.miles_binding_readback.v1",
+  "side": "trainer",
+  "t": 1796698253.8100765,
+  "unbound": [
+   "dsa_indexer_scores (miles lighting_indexer; item 15 #957 not bound)",
+   "dsa_sparse_attention (miles sparse_attention; item 17 open, item 18 #971 bwd only)",
+   "kda_short_conv + gated output norm (fla causal_conv1d / FusedRMSNormGated)",
+   "mla_projections + dense/lora GEMMs (TE / Megatron linear; items 09/25 not bound)",
+   "moe_router + grouped experts (Megatron TopKRouter / TEGroupedMLP; items 20/22 not bound)",
+   "entropy (miles compute_entropy_from_logits; metric only)"
+  ],
+  "file": "trainer-r7-p<pid>.jsonl"
+ }
+]
