@@ -243,6 +243,8 @@ python3 <W>/h100-handoff/k31-55-perf-20261208/scripts/collect.py --run <WORK>/ru
 `--ifname` takes the `IFNAME` the 2-node cells ran with; pass it for every cell. Device names set in
 `NCCL_*`/`GLOO_*` interface or HCA settings, and DNS domains printed after a host name, are also found in the logs
 themselves; both become placeholders (`<IFACE>`, no domain) and are checked for afterwards.
+Every private IPv4 address becomes `<ip>`, also inside URL-encoded URLs (`http%3A%2F%2F<ip>%3A20000`); any private
+address left over, `10.0.0.x` included, is residue. Earlier versions wrote `10.0.0.N` placeholders instead.
 
 A results folder collected before this was added may still hold the domain or the interface name: remove it
 and collect again with this version. Run it on the machine that ran the cell, as the same user. It reads the run's `.secrets-r*` files; they are never

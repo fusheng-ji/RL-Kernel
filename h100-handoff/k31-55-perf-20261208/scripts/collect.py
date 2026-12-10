@@ -6,8 +6,8 @@
 Writes <res>/k31-55/<cell>-<TAG>/ with the cell folder (#995 layout), gates.json, summary.txt and
 the preflight records. Redacts host names (and their DNS domain, also when it is only printed
 after a host in a log), interface addresses, network-device names (NCCL/GLOO *_IFNAME, *_HCA
-values and --ifname, as <IFACE>), every private IPv4, the user, the job id, <W> and <WORK>
-paths, GPU UUIDs and PCI bus ids, then
+values and --ifname, as <IFACE>), every private IPv4 (as <ip>, also inside URL-encoded URLs),
+the user, the job id, <W> and <WORK> paths, GPU UUIDs and PCI bus ids, then
 re-creates the #995 probe on the redacted copy and verifies it. Exit 1 (and the copy is
 removed) when anything sensitive is left; nothing is committed by this script.
 """
@@ -33,7 +33,7 @@ PCI = re.compile(
     r"\b[0-9A-Fa-f]{8}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.\d\b"
     r"|\b0000:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.\d\b"
 )
-PLACEHOLDER_IP = re.compile(r"^10\.0\.0\.\d+$")
+IP_TAG = "<ip>"  # every private address, plain or inside a URL-encoded URL (%2F<ip>%3A)
 KEEP_IPS = {"127.0.0.1", "0.0.0.0"}
 # DNS suffix after a host label: two or more labels, the last one alphabetic (".ai.example.org")
 DNS_SUFFIX = r"((?:\.[A-Za-z0-9][A-Za-z0-9-]*)*\.[A-Za-z][A-Za-z0-9-]*\.[A-Za-z]{2,})(?![\w-])"
@@ -83,9 +83,9 @@ class Redactor:
         self.domains = sorted(set(self.domains), key=len, reverse=True)
 
     def ip(self, s: str) -> str:
-        if s in KEEP_IPS or PLACEHOLDER_IP.match(s):
+        if s in KEEP_IPS:
             return s
-        return self.ips.setdefault(s, f"10.0.0.{len(self.ips) + 1}")
+        return self.ips.setdefault(s, IP_TAG)
 
     def _rest(self, s: str) -> str:
         s = IFACE_KEY.sub(lambda m: m.group(1) + m.group(2) + m.group(3) + IFACE_TAG, s)
@@ -179,9 +179,8 @@ def residue(red: Redactor, blob: str, secrets: list[str], w: str, work: str) -> 
             bad.append("site path")
     if red.user and re.search(rf"(?<![A-Za-z0-9]){re.escape(red.user)}(?![A-Za-z0-9])", blob):
         bad.append("user name")
-    for m in PRIVATE_IP.finditer(blob):
-        if not PLACEHOLDER_IP.match(m.group(0)):
-            bad.append(f"private ip {m.group(0)[:4]}...")
+    for m in PRIVATE_IP.finditer(blob):  # no placeholder addresses either: all become <ip>
+        bad.append(f"private ip {m.group(0)[:4]}...")
     if UUID.search(blob):
         bad.append("gpu uuid")
     if PCI.search(blob):
@@ -292,7 +291,7 @@ def main() -> int:
                 "files": len(arts),
                 "probe_verified": ok,
                 "hosts": len(red.hosts),
-                "ips": len(red.ips),
+                "ips": len(red.ips),  # distinct addresses replaced by <ip>
             }
         )
     )
