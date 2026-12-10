@@ -16,7 +16,11 @@ then runs this file at startup (Miles forwards ``PYTHONPATH`` to its Ray workers
   (item 40), sets SGLang's ``SGLANG_EXTERNAL_MODEL_PACKAGE`` to it (``setdefault``);
 * when ``RL_KERNEL_KIMI_K31_PERF_DIR`` is set (row 55, either arm), hooks Miles' timer, the
   driver's weight sync and the rollout metrics with the timing / token probe of
-  ``perf_probe`` (no operator changes) and forwards the variables to the Ray job as above.
+  ``perf_probe`` (no operator changes) and forwards the variables to the Ray job as above;
+* when ``RL_KERNEL_KIMI_K31_MULTIUPDATE_DIR`` is set (row 54, either arm), wraps the
+  Miles trainer / SGLang weight-updater modules of
+  ``...kimi_k31_megatron.multiupdate_observer.TARGETS`` so the observer records every
+  optimizer step, weight sync and rollout (and forwards the variables the same way).
 
 The launch command and recipe stay byte-identical to the native arm; no Miles file is
 changed. Without the variables nothing is patched. This file runs at every interpreter
@@ -37,6 +41,8 @@ STRICT_ENV = PREFIX + "STRICT"
 MODE_ENV = PREFIX + "MODE"
 TRAIN_MODE_ENV = PREFIX + "TRAIN_MODE"
 PERF_DIR_ENV = PREFIX + "PERF_DIR"
+MULTIUPDATE_ENV = PREFIX + "MULTIUPDATE_DIR"
+OBSERVER = "rl_engine.integrations.orchestrators.miles.kimi_k31_megatron.multiupdate_observer"
 BINDING = "rl_engine.integrations.orchestrators.miles.kimi_k31_megatron.binding"
 # Miles builds the Ray job's runtime_env from this module's train_env_vars()
 ENV_TARGET = "miles.utils.external_utils.command_utils.common"
@@ -64,6 +70,13 @@ PERF_TARGETS = (
     "miles.utils.timer",
     "miles.ray.placement_group",
     "miles.ray.rollout.metrics",
+)
+# Mirrors multiupdate_observer.TARGETS (checked by tests).
+OBSERVER_TARGETS = (
+    "miles.backends.megatron_utils.model",
+    "miles.backends.megatron_utils.actor",
+    "miles.backends.training_utils.weight_update.updater",
+    "sglang.srt.managers.scheduler_components.weight_updater",
 )
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # <RLK>/rl_engine/integrations, found from this file
@@ -111,6 +124,13 @@ def _perf_hook(name: str) -> Callable[[Any], None]:
     return hook
 
 
+def _observer_hook(name: str) -> Callable[[Any], None]:
+    def hook(module: Any) -> None:
+        importlib.import_module(OBSERVER).on_import(name, module)
+
+    return hook
+
+
 def _chain(*hooks: Callable[[Any], None]) -> Callable[[Any], None]:
     def hook(module: Any) -> None:
         for each in hooks:
@@ -120,7 +140,8 @@ def _chain(*hooks: Callable[[Any], None]) -> Callable[[Any], None]:
 
 
 def build_hooks(env: Any = os.environ) -> dict:
-    """Import hooks for this process: the strict binding and / or the row-55 perf probe."""
+    """Import hooks for this process: the strict binding, the row-55 perf probe and / or the
+    row-54 multi-update observer."""
     hooks: dict = {}
     if requested(env):
         hooks[ENV_TARGET] = forward_strict_env
@@ -130,6 +151,11 @@ def build_hooks(env: Any = os.environ) -> dict:
         for name in PERF_TARGETS:
             perf = _perf_hook(name)
             hooks[name] = _chain(hooks[name], perf) if name in hooks else perf
+    if observing(env):
+        hooks[ENV_TARGET] = forward_strict_env
+        for name in OBSERVER_TARGETS:
+            obs = _observer_hook(name)
+            hooks[name] = _chain(hooks[name], obs) if name in hooks else obs
     return hooks
 
 
@@ -200,7 +226,11 @@ def requested(env: Any = os.environ) -> bool:
     )
 
 
+def observing(env: Any = os.environ) -> bool:
+    return bool(env.get(MULTIUPDATE_ENV))
+
+
 _run_shadowed_sitecustomize()
-if requested() or os.environ.get(PERF_DIR_ENV):
+if requested() or os.environ.get(PERF_DIR_ENV) or observing():
     install(build_hooks())
 select_sglang_package()
