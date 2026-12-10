@@ -14,15 +14,16 @@ step on node-a with the holder's node list (`outs/g6-d<n>.out`), `g6_clean.sh` b
 |---|---|---|
 | **D1** rr-fast, `ACTOR_DP=2`, 8 steps | 18:22:39-18:50:24 | **green**: exit 0, steps 1-8, `rr_gate_pass` true on every step (velocity / mean mismatch 0, train velocity / mean mismatch 0, 192 rollout and 96 training digests compared per step, `logprob_abs_diff_mean` / `_max` 0) |
 | **D2** pp-fa3 (stock arm), 8 steps | 18:50:42-19:17:06 | **green**: exit 0, steps 1-8 (P/P has no R/R gate: `rr_gate_pass` null). `logprob_abs_diff_max` per step 1-8: 3.55e-05, 1.15e-04, 4.39e-05, 9.72e-05, 8.68e-05, 3.93e-05, 8.49e-05, 3.73e-05 (gap not 0) |
-| **D3** rr-fast, `ACTOR_DP=2`, 100 steps | from 19:17:24 | running (added in a later commit) |
+| **D3** rr-fast, `ACTOR_DP=2`, 100 steps | 19:17:24-21:40:01 | **green**: exit 0, steps 1-100, `rr_gate_pass` true on every step (velocity / mean mismatch 0, train velocity / mean mismatch 0, 192 rollout and 96 training digests compared per step, `logprob_abs_diff_mean` / `_max` 0) |
 | **D4** pp-fa3, 100 steps | | after D3 (added in a later commit) |
 
-**Median over steps 2-8** (s; `summary.json` `median_steps_2_on_s`):
+**Median over steps 2-8 (D1, D2) and 2-100 (D3)** (s; `summary.json` `median_steps_2_on_s`):
 
 | Task | step | gen | old_log_prob | update_actor | update_weights |
 |---|---:|---:|---:|---:|---:|
 | D1 (R/R) | 71.76 | 28.17 | 8.11 | 28.41 | 4.95 |
 | D2 (stock) | 74.71 | 28.63 | 13.25 | 25.00 | 5.50 |
+| D3 (R/R, 100 steps; median over steps 2-100) | 74.94 | 29.41 | 8.12 | 30.14 | 5.89 |
 
 D1 / D2 step: 71.76 / 74.71 = 0.961, on the same pair, back to back.
 
@@ -30,5 +31,6 @@ D1 / D2 step: 71.76 / 74.71 = 0.961, on the same pair, back to back.
 
 - D1: node-a 71,889 / 72,303 / 72,303 / 71,887; node-b 75,035 / 79,999 / 72,223 / 71,807
 - D2: node-a 60,715 / 62,747 / 55,523 / 52,057; node-b 52,013 / 58,275 / 56,677 / 55,597
+- D3: node-a 75,119 / 80,079 / 72,303 / 71,887; node-b 71,807 / 72,225 / 72,225 / 71,809
 
 **Deviations:** none from round C's commands beyond the parameters above.
