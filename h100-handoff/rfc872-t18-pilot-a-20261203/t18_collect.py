@@ -35,6 +35,19 @@ UUID_RULES = [
     (re.compile(rf"\b(GPU|MIG)-{_HEX_UUID}\b"), r"\1-<UUID>"),
     (re.compile(rf"\b{_HEX_UUID}\b"), "<UUID>"),
 ]
+# Private IPv4 (10/8, 172.16/12, 192.168/16): plain, inside ANSI colour codes (Ray prints
+# "\x1b[1m10.0.0.2\x1b[22m", which defeats \b) and URL-encoded (10%2E0%2E0%2E2). No digit or dot may
+# precede or follow, and none may follow "==" (pip pins such as nvidia-curand-cu12==10.4.0.35).
+_OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
+_DOT = r"(?:\.|%2[eE])"
+_PRIVATE = (
+    rf"(?:10(?:{_DOT}{_OCTET}){{3}}|172{_DOT}(?:1[6-9]|2[0-9]|3[01])(?:{_DOT}{_OCTET}){{2}}"
+    rf"|192{_DOT}168(?:{_DOT}{_OCTET}){{2}})"
+)
+IP_RULE = (
+    re.compile(rf"(?<![0-9.])(?<!==){_PRIVATE}(?![0-9]|\.[0-9])"),
+    "<ip>",
+)
 
 
 def replacements(hosts: list[str], job: str) -> list:
@@ -49,7 +62,7 @@ def replacements(hosts: list[str], job: str) -> list:
     pairs.sort(key=lambda item: -len(item[0]))
     rules = [(re.compile(re.escape(value)), label) for value, label in pairs]
     rules += C.replacements(hosts, "")
-    rules += UUID_RULES
+    rules += UUID_RULES + [IP_RULE]
     if job:
         rules.append((re.compile(rf"\b{re.escape(job)}\b"), "<JOB_T18>"))
     # Catch-all: any other path under the shared filesystems the roots live on.
@@ -123,6 +136,8 @@ def main() -> int:
             ]
             if path.suffix != ".png" and UUID_RULES[1][0].search(text):
                 found.append(f"{path.relative_to(args.out)}: UUID")
+            if path.suffix != ".png" and IP_RULE[0].search(text):
+                found.append(f"{path.relative_to(args.out)}: private IP")
     for line in found:
         print(f"LEAK {line}")
     print("REDACTION OK" if not found else f"REDACTION FAILED ({len(found)})")
