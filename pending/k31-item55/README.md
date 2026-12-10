@@ -8,7 +8,9 @@ phase, throughput, and memory. It runs a reduced Kimi-K3.1 fixture (4 or 13 laye
 
 | Path | Hardware, code | Contents | Use for |
 | --- | --- | --- | --- |
-| `h100/` | H100, 4 per node. RL-Kernel `c2a940cc3`: row 55 `f0faf43f1` with #1008 `4577efc9b` (strict top-128, `kda_conv` pad-slot fix, logp host-sync fix) | Cells `l4-n1-sc-r1` and `l4-n1-policy-r1` (1 x 4, TP4 / EP4); `l4-n2-sc-r1` and `l4-n2-policy-r1` (2 x 4, TP4 / EP8, one rollout engine per node). Also `p0/prep.log` and `SUMMARY.md`. Every cell has `K31_55_CELL_PASS`, `gates.json`, a preflight record per node, `post/` (#992 / #994 / #995 logs and rc) and `cell/` in the B200 layout. `report/cells.json` and `report/charts/` come from `tools.validation.kimi_k31_perf_cells`. | **The current numbers** |
+| `h100-r2/` | H100, 4 per node. RL-Kernel `bdf36a1e5` (#1063): row 55 with #1008 `ae3fc5730` (adds `84b313ca8`, fewer seam kernels per decode step), handoff `6fc177d85` | Round 2: the four 4-layer cells of `h100/` again (`*-r2`), plus 13 layers on 2 x 4 (`l13-n2-sc-r2`, `l13-n2-policy-r2`). Same layout as `h100/`; `SUMMARY.md` and `report/` over all six cells | **The current numbers** |
+| `dryrun-ae3fc5730/` | B200, 4 of 8 GPUs (TP4 / EP4). The round 2 handoff, same code as `h100-r2/` | Round 2's dry run: `l4-n1-policy`, **3 steps** (2 measured), `K31_55_CELL_PASS` | Checks that the scripts run. Not a result |
+| `h100/` | H100, 4 per node. RL-Kernel `c2a940cc3`: row 55 `f0faf43f1` with #1008 `4577efc9b` (strict top-128, `kda_conv` pad-slot fix, logp host-sync fix) | Cells `l4-n1-sc-r1` and `l4-n1-policy-r1` (1 x 4, TP4 / EP4); `l4-n2-sc-r1` and `l4-n2-policy-r1` (2 x 4, TP4 / EP8, one rollout engine per node). Also `p0/prep.log` and `SUMMARY.md`. Every cell has `K31_55_CELL_PASS`, `gates.json`, a preflight record per node, `post/` (#992 / #994 / #995 logs and rc) and `cell/` in the B200 layout. `report/cells.json` and `report/charts/` come from `tools.validation.kimi_k31_perf_cells`. | Round 1, on the previous #1008 head |
 | `dryrun-4577efc9b/` | B200, 4 of 8 GPUs (TP4 / EP4). RL-Kernel `ae0d32bd2`, the same code as `h100/` | The H100 handoff's own dry run: `l4-n1-policy`, **3 steps** (2 measured), `K31_55_CELL_PASS` | Checks that the H100 scripts run. A 3-step dry run, not a result |
 | `nsys-64f10a981/` | B200, 1 x 8. RL-Kernel at item 40 `64f10a981` | `nsys stats` exports of one 8 s strict rollout window per arm (native / strict / strict with native logp), and `summary.json` | Why rollout was 2x before the logp host-sync fix. Profiling only |
 | `item40-64f10a981/` | B200, 8 per node. Item 40 `64f10a981` | The four `policy_loss` cells rerun after strict top-128 and the pad-slot fix, but before the logp host-sync fix (rollout about 2x). `item40-caveat.json` notes the `kda_conv` pad-row bug in this revision. | Performance and memory only, not logp or consistency |
@@ -29,11 +31,27 @@ Each cell folder, on either GPU, has the same parts:
 Not run:
 * The fixed-head B200 matrix (8 cells on `4577efc9b`), cancelled by Wenbo's call ("取消在b200上的验证任务，直接交个h100做").
 * The optional 13-layer 1-node B200 cells on the fixed head; B200 time went to other rows.
-* The optional 13-layer H100 cells on 2 x 4. 13 layers do not fit on 1 x 4 H100.
+* 13 layers on 1 x 4 H100: they do not fit. The 2 x 4 13-layer cells ran in round 2 only (`h100-r2/`).
 
-## H100, the current numbers
+## H100 round 2, the current numbers
 
-Strict / native, medians of steps 1-5. Decode is SGLang's batch throughput at 16 running requests, with CUDA graphs
+Strict / native, medians of steps 1-5, on #1008 `ae3fc5730` (`h100-r2/SUMMARY.md`). Peak HBM is the per-GPU maximum
+over steps 1-5.
+
+| Cell | step | rollout | train | decode tok/s (native → strict) | peak HBM GiB (native → strict) |
+| --- | ---: | ---: | ---: | --- | --- |
+| 4L, 1 x 4, `score_centering` | 1.05 | 1.19 | 1.01 | 3319 → 2632 (0.79) | 53.0 → 47.6 |
+| 4L, 1 x 4, `policy_loss` | 1.05 | 1.20 | 1.01 | 4172 → 3474 (0.83) | 52.7 → 47.8 |
+| 4L, 2 x 4, `score_centering` | 1.06 * | 1.21 | 0.99 * | 3263 → 2533 (0.78) | 35.9 → 34.5 |
+| 4L, 2 x 4, `policy_loss` | 0.98 * | 1.20 | 0.84 * | 4159 → 3472 (0.83) | 35.9 → 34.5 |
+| 13L, 2 x 4, `score_centering` | 1.03 | 1.19 | 0.96 | 1312 → 1096 (0.84) | 81.6 → 80.5 |
+| 13L, 2 x 4, `policy_loss` | 1.00 | 1.18 | 0.93 | 1329 → 1114 (0.84) | 81.6 → 80.5 |
+
+\* Native noise on 2 nodes, as in round 1 (below).
+
+## H100 round 1
+
+Strict / native, medians of steps 1-5, on #1008 `4577efc9b`. Decode is SGLang's batch throughput at 16 running requests, with CUDA graphs
 on in both arms. HBM is the per-GPU peak over all processes (NVML).
 
 | Cell | step | rollout | train | decode tok/s (native → strict) | peak HBM GiB (native → strict) |
@@ -48,7 +66,7 @@ while the strict arm stays at 36-37 s. In the steps where native is at its floor
 per arm).
 
 Compared with B200: rollout was about 2x at `64f10a981` (`item40-64f10a981/`, `nsys-64f10a981/`) and 1.33x in the
-4-GPU dry run on the fixed code. On H100 it is 1.20-1.27x.
+4-GPU dry run on the fixed code. On H100 it is 1.20-1.27x in round 1 and 1.18-1.21x in round 2.
 
 ## Provenance and redaction
 
@@ -56,11 +74,12 @@ Every run builds `rl_engine._C` in its own source copy and loads that build (`en
 Each arm has its own cold Triton / Inductor / XDG cache on node-local storage.
 
 The B200 cells were packed by `stages/pack_evidence.py`. `h100/` and `dryrun-4577efc9b/` were packed by the
-handoff's `collect.py` (`c271a176b`), which also re-creates and verifies the #995 probe on the redacted bytes.
+handoff's `collect.py` (`c271a176b`); `h100-r2/` and `dryrun-ae3fc5730/` by its round 2 version (`47318ffaf`). It
+also re-creates and verifies the #995 probe on the redacted bytes.
 Placeholders:
 * paths: `<WORK>`, `<W>`, `<RES>`;
 * host names: `node0..`; DNS domains are removed;
-* private IPs: `10.0.0.N`;
+* private IPs: `<ip>`, also inside URL-encoded URLs;
 * the user: `user`; job IDs: `JOB`;
 * network devices: `<IFACE>`.
 
