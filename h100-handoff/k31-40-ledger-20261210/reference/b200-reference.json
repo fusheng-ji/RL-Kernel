@@ -1,0 +1,116 @@
+{
+ "note": "B200 values, for the record only: H100 bits are compared with H100 bits, and the gates never use these numbers except the fixture keyset",
+ "f0": {
+  "fixture_4l": {
+   "layers": 4,
+   "seed": 20261207,
+   "num_tensors": 16407,
+   "total_bytes": 58495341568,
+   "keyset_sha256": "62f5842eebf223f048b0e22c975f0a53436f41b159fd4d0ef9d8e3d4ad967932",
+   "weights_sha256": "a1f4d99d4b73c1fc3e8d943b99a4288f6795440c90145947494457ab1b59c83a"
+  },
+  "fixture_13l": {
+   "layers": 13,
+   "seed": 20261207,
+   "num_tensors": 65041,
+   "total_bytes": 210589113856,
+   "keyset_sha256": "f689e5dcbe1874c516f01e8520aa3c0f7bae6704e9fb116e46322c69decf3d4e",
+   "weights_sha256": "893220e4791ea438b0704be3c11bf499e9f12bfbff5e7243123f407dfb82767c"
+  },
+  "hf_files_sha256": {
+   "config.json": "d95037631e3f23bf527a9f476f25209b231b46853a84877b9c56d5672b8d1202",
+   "configuration_kimi_k3.py": "7156d9489ee9bf14ac4c5e9410bfa0f9679f5831a26bf6d007296f14e90ab329",
+   "encoding_k3.py": "12f5e7ef583339f0bf489a37072d535fa86ec4da1e9fbd2f159cd7ab3cf739a2",
+   "generation_config.json": "c6648c25e9705af7fba8847e243840d21b5cc63ddeb6297f750a7ddbb6a02836",
+   "kimi_k3_processor.py": "ec9f7e86d2ab0eee07a8e7e7c037046e77ac3c25a710ad1298ec13be3b585b54",
+   "kimi_k3_vision_processing.py": "d122b30bfd3a51a6f05d4bfcfda1e657827322b1353f7caefeebc2835d7736b5",
+   "media_utils.py": "78403540328f9847d6b7ebc5c44eb2e6a752863de0afb7d0710728bb161dc60d",
+   "preprocessor_config.json": "4be333605990c53a816e586dee9d5dd545afb7a59947c17f8f7ef26b4782668e",
+   "tiktoken.model": "b6c497a7469b33ced9c38afb1ad6e47f03f5e5dc05f15930799210ec050c5103",
+   "tokenization_kimi.py": "204ee39fbf13a6d6608b0d3ca1b4b04a14ac5f0a062a7fdee02e61f5d936f9c6",
+   "tokenizer_config.json": "9fc322181b8ec44236e148916aea4b6c2467b66ded7bfaff0efe623ad750b852"
+  }
+ },
+ "s1": {
+  "layout": "1 x 8 B200, trainer TP8/EP8, rollout TP8",
+  "code": "#1003 8cd0b3d32-era heads (rollout seams kda, situ_glu, router_top16)",
+  "l4-strict-u10": {
+   "valid_updates": "10/10",
+   "step0_mean_abs_diff": 0.0119,
+   "median": 0.0118
+  },
+  "l4-native-u10": {
+   "valid_updates": "10/10",
+   "step0_mean_abs_diff": 0.0125,
+   "median": 0.0125
+  }
+ },
+ "s2": {
+  "l4-strict-stale": {
+   "valid_updates": "1/4",
+   "lagged_steps": [
+    2,
+    3,
+    4
+   ],
+   "adapter_lag": [
+    1,
+    1,
+    1
+   ],
+   "checker": "refused: rollout did not acknowledge the new adapter"
+  },
+  "l4-strict-skip": {
+   "valid_updates": "1/4",
+   "lagged_steps": [
+    2,
+    3,
+    4
+   ],
+   "version_lag": [
+    1,
+    2,
+    3
+   ],
+   "checker": "refused: missing SHA-256 policy digest"
+  }
+ },
+ "s3": {
+  "layout": "1 x 8 B200",
+  "code": "#1003 7f503b458 + #1008 64f10a981, policy loss (score centering was refused by strict SGLang there)",
+  "l13-strict-pol-u3": {
+   "valid_updates": "3/3",
+   "step0_mean_abs_diff": 0.0322,
+   "per_step": [
+    0.0322,
+    0.0323,
+    0.055,
+    0.0327
+   ],
+   "outlier": "step 2 sample 46 (0.383): the kda_conv pad-slot bug fixed in the pinned #1008 head"
+  },
+  "l13-native-pol-u3": {
+   "valid_updates": "3/3",
+   "step0_mean_abs_diff": 0.034,
+   "per_step": [
+    0.034,
+    0.0338,
+    0.034,
+    0.0339
+   ]
+  },
+  "l13-strict-u10_old_heads": {
+   "valid_updates": "10/10",
+   "step0_mean_abs_diff": 0.0324
+  }
+ },
+ "s4": {
+  "layout": "2 x 8 B200, trainer TP8 DP2, two rollout engines of TP8",
+  "n2-l4-strict-u10": {
+   "valid_updates": "10/10",
+   "rollout_ranks": 16,
+   "step0_mean_abs_diff": 0.0119,
+   "median": 0.0118
+  }
+ }
+}
