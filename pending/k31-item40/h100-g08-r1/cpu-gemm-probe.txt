@@ -1,0 +1,11 @@
+# Item 40 r1: CPU GEMM probe (read only; user 2026-12-10)
+# node-b of the r1 run, right after r1 ended (20:42 CET), same image (miles-kimi-k31), same container flags and step resources (whole node, 4 GPU) as r1; no file changed
+== (1) lscpu | grep "Model name"
+Model name:                              AMD EPYC 9254 24-Core Processor
+== (1) lscpu | grep -o -w -E "avx512f|amx_tile" | sort -u
+avx512f
+== (2) python3 -c ... (environment as the item 40 step)
+chunked==full False max_abs 1.0728836059570312e-06 4 48
+== (3) OMP_NUM_THREADS=1 python3 -c ...
+chunked==full False max_abs 1.0728836059570312e-06 4 1
+== probe step exit=0
