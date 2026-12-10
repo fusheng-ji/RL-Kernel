@@ -1,4 +1,6 @@
-"""Gates of the item 40 ledger H100 handoff (row 54's harness). Writes <RUN>/gates.json and <RUN>/summary.txt.
+"""Gates of the item 40 ledger H100 handoff (row 54's harness).
+
+Writes <RUN>/gates.json and <RUN>/summary.txt.
 
     python3 check.py f0|l4o|s3n2 <RUN> --reference <b200-reference.json> \
         [--nodes N --gpus-per-node G]

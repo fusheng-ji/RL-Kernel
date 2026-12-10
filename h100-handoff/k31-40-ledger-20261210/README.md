@@ -1,272 +1,124 @@
-# H100 handoff: Kimi-K3.1 multi-update strict run (RFC #924 row 54), 2 x 4 H100
+# H100 handoff: Kimi-K3.1 strict SGLang ledger across weight updates (RFC #924 item 40)
 
 ## Why
 
-RFC RL-Align/RL-Kernel#924 row 54 (`cuda_multiupdate_strict`) runs real Miles LoRA updates of Kimi-K3.1:
-* the Megatron trainer, with item 39's strict operators (draft PR #1003);
-* the SGLang rollout, with item 40's strict operators (draft PR #1008).
+RFC RL-Align/RL-Kernel#924 item 40 (draft PR #1008) binds Kimi-K3.1's strict operators into SGLang. Its
+dispatch ledger counts, per seam, how often the strict and the native path ran. A rollout readback is
+`complete` only when every bound seam was visited.
 
-The run streams the adapter to the rollout after every update. At every step it records:
-* the adapter digest each SGLang rank installed, against the one the trainer streamed (SHA-256 per tensor);
-* the selected-token logprob of every response token from the rollout, against the trainer's independent
-  same-version recompute;
-* the #979 shard audit (LoRA elements changed, frozen base digest unchanged).
+On H100, row 54's S3N2 r3 (13 layers, rollout TP8, SGLang's base host copy off) found a bug. After the first
+weight update every ledger counter read 0 and the forward count restarted from 1. The counters were plain
+attributes allocated inside SGLang's `weights` memory-saver region. With the host copy off, a release / resume
+hands that region back as fresh pages, and SGLang restores only parameters (by the weight update) and
+registered buffers.
 
-`rl_engine.validation.kimi_k31.multiupdate_evidence` turns that into `row54/report.json`. It also runs the
-#993 multi-update checker, which accepts a run only if every rollout ran on the policy the trainer had just
-streamed. Two negative controls check that the evidence catches a rollout that serves an older adapter: a
-stale adapter, and a skipped sync. Their lag is reported separately from kernel mismatch.
+Row 54 fixed this on its own branch, and its r4 rerun passed. #1008 then ported the fix onto its own ledger,
+which tallies a forward's calls on the host and adds them to the device counters with one add
+(`57923ab32`, head `c81bf5a01`). The port registers the counters as non-persistent model buffers. A snapshot
+also counts resets, and the strict verdict fails on any reset as lost counters. B200 has checked the port
+only on a single server with no weight update. This handoff checks it on H100 across real weight updates
+with the host copy off.
 
-On 8 B200 per node, row 54's runs on 1 and 2 nodes pass the policy-identity gates below (C.U, C.P, C.R, C.K)
-and both controls (N.*), at 4 and 13 layers. The 13-layer score-centering cell on the pinned #1008 head (S3)
-has not run on B200: strict SGLang served top-128 logprobs only from that head on, and its B200 run was
-cancelled for this handoff. This handoff runs everything on **Hopper (SM90)** with 4 GPUs per node.
+**H100 bits are compared with H100 bits only.** The gates check the ledger and the policy identity, not
+logprob bits.
 
-**H100 bits are compared with H100 bits only.** The trainer and the rollout are not bitwise equal yet, on any
-GPU: dense GEMMs, the MXFP4 experts and MLA/DSA attention are still native on both sides (items 09, 10/22,
-14, 15/17/19, 20, 26). So the gates check the **policy identity** and the evidence chain, not logprob bits.
-The logprob gap is reported per step.
+| Stage | What | Hardware | Limit to ask |
+|---|---|---|---|
+| **L4O** | 4 layers, strict, 3 updates, base host copy off | 1 node x 4 GPU | 2 h |
+| **S3N2** (optional) | row 54's S3N2 strict cell on this code: 13 layers, trainer TP8 / EP8, one rollout engine of TP8, 3 updates, score centering, base host copy off | 2 nodes x 4 GPU | 4 h |
 
-| Stage | What | Hardware | Time on 8 B200 per node | Limit to ask |
-|---|---|---|---|---|
-| **I0** | the Miles Kimi-K3.1 image (46 GB); the item 39 handoff already imported it | no GPU | - | - |
-| **M0** | Miles at `e48b551` (the item 39 handoff's clone), K3.1 tokenizer files, the checkout | no GPU | 5 min | 15 min |
-| **F0** | build `_C`; write the 4- and 13-layer synthetic fixtures (252 GB) | 1 node, 1 GPU | 10 min + build | 1 h |
-| **S1** | 4 layers, strict and native, 10 updates each | 1 node x 4 GPU | 2 x 18 min | 3 h |
-| **S2** | 4 layers, strict, stale-adapter and skipped-sync controls, 4 updates each | 1 node x 4 GPU | 2 x 8 min | 1 h 30 |
-| **S3** | 13 layers, strict and native, 3 updates each, score-centering loss | 1 node x 4 GPU | 2 x 22 min | 4 h |
-| **S3N2** | S3's cells on the B200 13-layer layout: trainer TP8 / EP8, one rollout engine of TP8 across both nodes | 2 nodes x 4 GPU | 2 x 22 min | 4 h |
-| **S4** | 4 layers, strict, 10 updates, trainer DP2 x TP4, one rollout engine per node | 2 nodes x 4 GPU | 40 min | 3 h |
-
-The B200 times are from row 54's own runs on 8 B200 per node (TP8), each cell including Miles and SGLang
-start-up. On 4 H100 per node every GPU holds twice the weights and does twice the work, so the limits allow
-about 3x to 5x.
-
-Order with two nodes `a` and `b`: F0 on `a`; then S1 on `a` and S3 on `b` at the same time; then S2 on
-either; then S4 on both. All stages use the same `<W>` and `<WORK>`, which both nodes must see.
-S3N2 replaces S3 after S3 failed twice on one node (see "S3 on two nodes (r3)" below); r4 reruns S3N2 with
-the ledger fix (see "S3N2 rerun (r4)").
+L4O is the check. Run S3N2 only if two nodes are free: it repeats the exact layout where the bug showed up.
 
 ## Tree
 
-`<W>` is the handoff branch's tip. Its parent is the code under test:
-* row 54's harness (runner, observers, evidence builder, charts);
-* merged with #1003 at `7f503b458` (`ARITH=v3`);
-* merged with #1008 at `4577efc9b`: every contract group bound in SGLang, a strict top-k logprob path for
-  score centering, and the `kda_conv` decode fix (CUDA-graph pad rows no longer touch a live request's conv
-  state).
-
-This folder only adds the runbook and its scripts. `preflight.py` checks that the trees of `rl_engine/`,
-`scripts/`, `csrc/` and `setup.py` equal the head's.
+`<W>` is this branch's tip: row 54's handoff tree at `6963bc8e3` (its runner, observers, evidence builder,
+#1003 at `7f503b458`) merged with #1008 at `c81bf5a01`. The strict SGLang package
+(`rl_engine/integrations/engines/rollout/sglang/kimi_k31_strict/`) and its tests are #1008's exactly.
+This folder copies row 54's scripts. It changes only the stage list, the run names (`k31-40-*`), the
+verdict (`K31_40_*`), the pinned code trees and one new gate (`ledger_intact`).
 
 ## Rules
 
-* **Use a new, self-contained checkout.** Create `<W>` with `git init` + fetch, not `git worktree`: the
-  container does not mount the parent repository. Before and after, `git status --porcelain
-  --untracked-files=no` must be empty. Change no file.
-  * The build writes `build/` and `rl_engine/_C*.so` into `<W>`. Both are untracked; that is expected.
-* **Install nothing.** Everything runs inside the imported image. `preflight.py` stops the stage with exit 3
-  if any of these differs:
-  * the code trees;
-  * the Miles commit;
-  * torch, CUDA, Triton, Transformer Engine, fla, Megatron-Core or SGLang.
-* **Whole nodes, GPUs idle at start.** `run_stage.sbatch` asks for exclusive nodes. Every visible GPU must hold
-  less than 1 GiB, and S1-S4 need exactly 4 GPUs per node. Otherwise the stage exits 96. That is not a result:
-  rerun with a new `TAG`.
-  * Each stage starts its own Ray cluster and runs `ray stop --force` first and last. Do not share a node
-    with another Ray job.
-* **Report failures as they are.** Change no script, bound or size. Keep a failed run's directory unchanged
-  and rerun only with a new `TAG`. Out of memory is a result: report it.
-* **A dead SGLang scheduler ends its cell early.** The stage checks each cell's log every 30 s. When an
-  SGLang scheduler dies (`Scheduler hit an exception`), the stage saves the matching lines to
-  `<cell>.failfast`, stops the Ray job, waits for the GPUs to free, and moves on to the next cell with
-  `rc 97` in `<cell>.rc`. Without this, Miles retries `/generate` until `CELL_TIMEOUT` (3 h). It is a
-  result: report it with `<cell>.failfast`.
-* **2-node only (S3N2, S4):** the stage sets `NCCL_RUNTIME_CONNECT=0` and pins `NCCL_SOCKET_IFNAME` and
-  `GLOO_SOCKET_IFNAME` to `IFNAME`. Pass the interface both nodes reach each other on (`IFNAME=<if>`); the
-  default is the interface of the default route. In S4 no tensor-parallel group spans the two nodes; in S3N2
-  the trainer's TP8 group and the rollout engine both span them.
-* Compile caches (Triton, Inductor, XDG) and `TMPDIR` live in a run-unique node-local `/tmp` directory that the
-  stage removes at exit: a shared-FS cache races when ranks compile at the same time.
-* **Push only** the results branch `handoff/h100-k31-54-multiupdate-results-20261208`. No PR, no comment.
-* **Redaction as before.** Nothing pushed may contain:
-  * host names, node numbers or IP addresses;
-  * job ids or user names;
-  * absolute paths;
-  * PCI ids or GPU UUIDs.
+The rules of row 54's handoff apply unchanged (`h100-handoff/k31-54-multiupdate-20261208/README.md`,
+"Rules"):
+* use a new, self-contained checkout and change no file;
+* install nothing (`preflight.py` exits 3 on any identity or tree difference);
+* use whole nodes with idle GPUs (exit 96 is not a result: rerun with a new `TAG`);
+* report failures as they are, keep a failed run's directory and rerun only with a new `TAG`. Out of memory
+  is a result; `rc 97` with `<cell>.failfast` means an SGLang scheduler died;
+* S3N2 only: pass `IFNAME=<if>`;
+* push only the results branch `handoff/h100-k31-40-ledger-results-20261210`. No PR, no comment;
+* redact as before (`collect.py` refuses residue). Commit with `git commit -s`, no AI attribution lines.
 
-  `collect.py` does the copy, redacts, and refuses to write residue.
-* Commit with `git commit -s`. No AI attribution lines.
-
-## Placeholders
+## Placeholders and inputs
 
 * `<W>`: the handoff checkout (below).
-* `<WORK>`: holds `images/`, `src/`, `hf/`, `fixtures/` and `runs/`, on a file system every compute node sees.
-  It needs about 260 GB for the fixtures and under 1 GB per stage, plus the image.
+* `<WORK>`: row 54's `<WORK>` can be reused as is. It needs `images/miles-kimi-k31.sqsh`,
+  `src/miles-e48b551`, `hf/` and `fixtures/k31-{4,13}l-896e`. If you start from an empty `<WORK>`, follow
+  row 54's README, "I0 and M0", then run `f0` here.
 * `<RES>`: a checkout of the results branch, for `collect.py`.
-
-## I0 and M0: image, Miles, tokenizer files, checkout
-
-The image is the one the item 39 handoff imported (`docker://radixark/miles:kimi-k31`, amd64
-`sha256:4a3295266f102ad956ce2c0462875c5566700b6172ca4cb2e3205e86ec29e1b7`). Link or copy it to
-`<WORK>/images/miles-kimi-k31.sqsh`. Miles is the item 39 handoff's clone at `e48b55133a`; link it to
-`<WORK>/src/miles-e48b551` or clone it again:
-
-```bash
-git clone --filter=blob:none https://github.com/radixark/miles.git <WORK>/src/miles-e48b551
-git -C <WORK>/src/miles-e48b551 checkout -q --detach e48b55133a96758c4c3de47a21c4aa14882faa47
-```
-
-The fixtures take the release config and tokenizer of `moonshotai/Kimi-K3.1`, 11 small files (about 3 MB),
-no weights. F0 checks their SHA-256 against `reference/b200-reference.json`:
-
-```bash
-huggingface-cli download moonshotai/Kimi-K3.1 --revision 80aff651e9b2d2f5b9f70f92a0a7a77054418e16 \
-  --local-dir <WORK>/hf config.json configuration_kimi_k3.py encoding_k3.py generation_config.json \
-  kimi_k3_processor.py kimi_k3_vision_processing.py media_utils.py preprocessor_config.json tiktoken.model \
-  tokenization_kimi.py tokenizer_config.json
-```
 
 The checkout:
 
 ```bash
 git init -q <W>
-git -C <W> fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-k31-54-multiupdate-20261208
+git -C <W> fetch https://github.com/fusheng-ji/RL-Kernel.git handoff/h100-k31-40-ledger-20261210
 git -C <W> checkout -q --detach FETCH_HEAD
-git -C <W> log -2 --format='%H %s'
+git -C <W> log -3 --format='%H %s'
 ```
 
 ## Stages
 
 ```bash
 SB="sbatch <site partition/account/cpu options>"
-S=<W>/h100-handoff/k31-54-multiupdate-20261208/scripts/run_stage.sbatch
-$SB --nodes=1 --gres=gpu:1 --time=01:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=f0,TAG=r1 $S
-$SB --nodes=1 --gres=gpu:4 --time=03:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s1,TAG=r1 $S
-$SB --nodes=1 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s3,TAG=r1 $S
-$SB --nodes=1 --gres=gpu:4 --time=01:30:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s2,TAG=r1 $S
-$SB --nodes=2 --gres=gpu:4 --time=03:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s4,TAG=r1,IFNAME=<if> $S
-$SB --nodes=2 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s3n2,TAG=r3,IFNAME=<if> $S
-$SB --nodes=2 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W4>,WORK=<WORK>,STAGE=s3n2,TAG=r4,IFNAME=<if> $S
+S=<W>/h100-handoff/k31-40-ledger-20261210/scripts/run_stage.sbatch
+$SB --nodes=1 --gres=gpu:4 --time=02:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=l4o,TAG=r1 $S
+# optional, two nodes:
+$SB --nodes=2 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s3n2,TAG=r1,IFNAME=<if> $S
 ```
 
-F0 must finish before the others start; S1, S2 and S3 may run on different nodes at the same time.
+A stage builds `_C` in `<W>` when the checkout has none. `f0` is needed only for a new `<WORK>`
+(`STAGE=f0`, `--gres=gpu:1`, 1 h).
 
-**S3 rerun (r2).** Check this tip out into a new `<W2>`; do not move the `<W>` that S1, S2 or S4 run from.
-Run `f0` from `<W2>` with a new `TAG`: it builds `_C` there and keeps the existing fixtures (it prints
-"exists, kept"). Then run `s3` from `<W2>` with `TAG=r2`.
-
-**S3 on two nodes (r3).** Same steps from a new `<W3>` at this tip: `f0` with a new `TAG` (fixtures kept),
-then `s3n2` on two nodes with `TAG=r3` and `IFNAME`. Why: S3 on one node failed twice. In r1 (SGLang's base
-host copy on) freeing that copy outlasted Miles' 120 s tick; in r2 (copy off) the release took 0.3 s, but the
-first weight sync ran out of GPU memory in SGLang's LoRA stash (13 layers at rollout TP4: about 61 GB of
-weights per GPU of 93 GB). S3N2 runs the same two cells with the B200 13-layer layout, so each GPU holds about
-30 GB of weights, as on B200. The copy stays off (`S3_BASE_BACKUP`); SGLang keeps the launcher's memory
-fraction (0.7). The cells are `n2-l13-strict-sc-u3` (gated) and `n2-l13-native-sc-u3` (reported).
-**S3N2 rerun (r4).** Same steps from a new `<W4>` at this tip: `f0` with a new `TAG` (fixtures kept), then
-`s3n2` on two nodes with `TAG=r4` and `IFNAME`. Why: in r3 every gate passed except the strict cell's
-`readback_strict`. After the first weight update every SGLang ledger counter read 0 (strict and native, all
-seams) and the forward count restarted from 1. The ledger's counters lived in SGLang's `weights` memory region;
-with the base host copy off, SGLang restores only parameters (by the weight update) and registered buffers
-after a resume, so the counters came back as zeros. The tip registers them as buffers. Expected in r4: every
-rollout readback record after an update `complete` with nonzero strict counts, and `ledger.resets` 0.
-Inside an existing allocation of the image you can run a stage by hand, once per node:
-
-```bash
-W=<W> WORK=<WORK> TAG=r1 bash <W>/h100-handoff/k31-54-multiupdate-20261208/scripts/stage.sh s1
-```
-
-Output goes to `<WORK>/runs/k31-54-<stage>-<TAG>/`:
-* `stage-node<i>.log`: everything printed on node `i`;
-* `identity-node<i>.json`: the preflight record;
-* `<cell>/` and `<cell>.log`: one Miles run each, with `<cell>/row54/report.json` and `checker.json`;
-* `<cell>.rc`: the cell's exit code and seconds; `<cell>.failfast` only when a scheduler died;
-* `gates.json` and `summary.txt`: the verdict.
-
-Each cell is `scripts/kimi_k31_multiupdate_run.py`, the same runner as on B200, with `--gpus-per-node 4` and
-`--hardware H100`. The layout follows from 4 GPUs per node: trainer TP4 / EP4 and a rollout engine of TP4 on
-each node. The 13-layer cells raise SGLang's static memory fraction to 0.85: its weights take about 61 GB per
-GPU at TP4, and the launcher's fixture default (0.7) would leave too little of a 95 GB GPU for its pool.
-
-The 13-layer cells also run with `--lora-base-cpu-backup off` (`S3_BASE_BACKUP`, default `off`). The
-recipe default (on, as in every B200 run) has SGLang copy its frozen base, about 61 GB per GPU here, to
-pinned host memory inside Miles' 120 s cell tick. In the first S3 attempt that copy outran the tick: the
-engine paused anyway, Miles never resumed it, and the next rollout's prefill hit the paused pool
-(`Pointer argument cannot be accessed from Triton`). With `off` the trainer keeps the base copy and
-re-sends the base at every weight sync, outside the tick. The B200 13-layer runs (TP8, 30 GB per GPU)
-finished that release in 15 s with the copy on. S3N2 keeps the copy off.
+Output goes to `<WORK>/runs/k31-40-<stage>-<TAG>/`, laid out as in row 54's runs, with `gates.json` and
+`summary.txt`.
 
 ### Pass
 
-`summary.txt` ends with `K31_54_<STAGE>_PASS`.
+`summary.txt` ends with `K31_40_<STAGE>_PASS`. The gates are row 54's cell gates for a strict cell: `rc0`,
+`report`, `observer_errors_none`, `updates`, `on_trainer_policy`, `checker_accepted`, `rollout_ranks`,
+`updates_audited`, `no_outlier_sample`, `readback_strict`, and in S3N2 also `score_centering`. One gate is
+new:
 
-| Gate | Stage | Pass |
-|---|---|---|
-| F0.H | F0 | the 11 tokenizer/config files have the reference SHA-256 |
-| F0.K | F0 | both fixtures have the release schema: the B200 tensor count and key-set digest |
-| F0.C | F0 | `_C` is the checkout's build and has the #979 audit and base freeze guard |
-| C.rc | S1-S4 | every cell rc=0 and wrote its report |
-| C.U | S1, S3, S3N2, S4 | every update valid (10, or 3 on 13 layers): the rollout acknowledged the new adapter, the frozen base digest unchanged, LoRA elements changed |
-| C.P | S1, S3, S3N2, S4 | every rollout on the trainer's just-streamed policy: version lag 0, adapter lag 0 |
-| C.R | S1, S3, S3N2, S4 | every step's adapter digest identical on all SGLang ranks (4 per engine; 8 in S3N2 and S4) |
-| C.K | S1, S3, S3N2, S4 | the #993 checker accepts the run |
-| C.L | strict cells | trainer and rollout readback `complete` and `fallback_free` on every process that ran the model |
-| C.O | strict cells | no outlier sample: no sample's mean logprob gap above 3x its step's median |
-| C.S | S3, S3N2 | the cells used the recipe loss: score centering with `--rollout-top-logprobs-num 128` |
-| N.C | S2 | the checker refuses both controls |
-| N.L | S2 | lag found from the control sync on (steps 2-4) and kept out of the kernel totals; 1 valid update before it |
-| N.V | S2 | skipped sync: version lag 1, 2, 3; stale adapter: version lag 0 and adapter lag 1 or more |
+| Gate | Pass |
+|---|---|
+| `ledger_intact` | for every SGLang process, across all its readback records (not only the last), `ledger.resets` is 0 and the forward count never goes down; the last record's `ledger_verdict` is ok |
 
-C.O catches a request whose decode diverges on its own, as one sample did after another request finished
-early (the `kda_conv` pad-slot bug fixed in the pinned #1008 head). A whole-step mean hides that.
-
-The 13-layer native cell in S3 and S3N2 (stock Miles and SGLang kernels) is reported, not gated. S3N2's
-B200 reference is S3's (`reference/b200-reference.json`: 1 x 8 B200, the same TP8 layout).
-
-**Reported, not gates:**
-* per cell and step: the mean and max logprob gap, the share of tokens whose FP32 bits differ, the per-sample
-  maximum;
-* the step-0 gap (before any update, so it is pure kernel difference), strict against native;
-* the fixture weight digests against B200 (seeded CUDA generators);
-* per-cell seconds;
-* the B200 numbers in `reference/b200-reference.json`, for the record only.
+`readback_strict` catches the original bug too: a zeroed ledger makes the rollout readback not `complete`.
+`ledger_intact` names the cause. `gates.json` reports, per process, the record count and the first and last
+forward count.
 
 ## Return
 
 ```bash
-for st in f0 s1 s2 s3 s4; do
-  python3 <W>/h100-handoff/k31-54-multiupdate-20261208/scripts/collect.py <WORK>/runs/k31-54-$st-r1 <RES>/results/k31-54-$st-r1
-done
+python3 <W>/h100-handoff/k31-40-ledger-20261210/scripts/collect.py <WORK>/runs/k31-40-l4o-r1 <RES>/results/k31-40-l4o-r1
 ```
 
-Collect the reruns the same way, under their own names (`k31-54-s3-r2`, `k31-54-s3n2-r3`, `k31-54-s3n2-r4`, ...).
+Collect S3N2 and any rerun the same way, under its own name. Push `<RES>` to
+`handoff/h100-k31-40-ledger-results-20261210`, including failed or not-green runs.
 
-`collect.py` copies, per stage, the summary, gates, identity and stage logs, and per cell: `launch.json`,
-`row54/{report,checker,steps}.json`, the per-step token captures (gzipped, about 10 MB per cell), the last
-readback record of every process, the trainer's sync records, and the cell log's last 300 lines. It copies no
-weights, no Ray logs and no Triton cache. It turns paths into `<RUN>`, `<WORK>`, `<W>` or `<path>` and IPv4
-addresses into `<ip>`, then scans for the run's host names, IPs, user, job id, PCI ids, GPU UUIDs and absolute
-paths. On any hit it deletes its output and exits 2. Report that output instead of editing around it.
+## B200 dry run
 
-Push `<RES>` to `handoff/h100-k31-54-multiupdate-results-20261208`, including any failed or not-green runs.
+L4O ran end to end on 1 node with 4 B200 GPUs, each held at 88 GiB free by a ballast process (an H100's
+memory), from the scripts commit of this branch (`517dc6744`; later commits change only the README and a
+docstring):
+`K31_40_L4O_PASS` in 16.5 min, the cell itself 810 s.
+* SGLang ran with `sglang_enable_weights_cpu_backup False` (`--lora-base-cpu-backup off`); the cell log has
+  26 release / resume memory-occupation lines.
+* `ledger_intact`: each of the 4 rollout ranks wrote 19 readback records; the forward count rose from 1 to
+  6,928 without going down, `resets` 0, last verdict ok.
+* `readback_strict`: complete and fallback free on both sides, the 9 bound seams.
+* 3 / 3 updates valid, the checker accepts the run, step-0 mean logprob gap 0.0112.
 
-## No B200 dry run
-
-Skipped by Wenbo's call (2026-12-08: "取消在b200上的验证任务，直接交个h100做"). So `stage.sh` and
-`run_stage.sbatch` have not run end to end before this handoff. What was checked instead:
-* the runner, the observers and the evidence builder are the ones behind every B200 result (`--gpus-per-node`,
-  `--hardware` and `--sglang-mem-fraction-static` are the only new runner flags);
-* `check.py` on the B200 runs' outputs: it passes the controls' lag gates, and it fails the 13-layer policy-loss
-  run on the pre-fix #1008 head on C.O (sample 46 at step 2), C.S (policy loss) and, for the 4-layer runs on the
-  older #1008 heads, on C.L (the rollout readback was not `complete` there yet). That is what it should do;
-* `collect.py` on a B200 13-layer run: 33 files, nothing private left.
-
-Two things are therefore new on this hardware and only measured here:
-* **13 layers at rollout TP4 on a 95 GB GPU (S3).** Its weights take about 61 GB per GPU in SGLang and about
-  60 GB per GPU in the trainer (half of each, and the other side offloaded, at any time). Out of memory is a
-  result: report it with the cell log, and do not retry on two nodes (a rollout engine there would still hold
-  all 13 layers on 4 GPUs).
-* **The 2-node layout (S4),** with one TP4 trainer group and one TP4 rollout engine per node.
-
-If a stage fails for a reason outside the gates (Ray start, `IFNAME`, a path), report it as it is; the owner
-fixes the script and sends a new tip.
+Not run here: S3N2 (two nodes), and the gate on the code before the fix. On that code H100 r3 of row 54
+already failed `readback_strict` the same way the new gate would.
