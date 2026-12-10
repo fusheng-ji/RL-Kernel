@@ -1,0 +1,15 @@
+T19 launch on H100 (deviations from the README's single batch-step start; owner OK 2026-12-09; attempt 2 after the node-list fix, user 2026-12-10):
+- two steps on node 1: part A (STAGES="build test capture") a step with the node's 4 GPUs; part B (STAGES="grids collect", same OUT) a step without GPU, started after part A's step had ended
+- part B: SLURM_* reduced to the job id, plus the job's node list (SLURM_JOB_NODELIST / SLURM_NODELIST = both nodes, SLURM_NNODES / SLURM_JOB_NUM_NODES = 2), SLURM_OVERLAP=1, --mem=0, CPUs per task = node CPUs / 4; t19.sh's own srun steps unchanged (-N2 --ntasks-per-node=4 --gres=gpu:4)
+- attempt 1 (not green, not a T19 result): part B ran without the job's node list, so every cross-node grid failed 'Only allocated 1 nodes asked for 2'
+- nodes-gpus.txt comes from part B's srun (step without GPU) and is kept as it is; nvidia-smi.txt is part A's, part B's is nvidia-smi-gridstep.txt
+- NCCL_SOCKET_IFNAME / GLOO_SOCKET_IFNAME: not set
+
+Make-up of attempt 2's two red grids (user 2026-12-10; handoff 96554fc22, README "Rerun after attempt 2"):
+- one step without GPU on node-a of the job (node-a after MAGI F3, F3n waiting): SLURM_* reduced to the job id, plus that node alone as the node list (SLURM_JOB_NODELIST / SLURM_NODELIST = that node, SLURM_NNODES / SLURM_JOB_NUM_NODES = 1), SLURM_OVERLAP=1, --mem=0, CPUs per task = node CPUs / 4
+- README steps 1-4 as written; NNODES=1 GRIDS="1:3:ring 2:2:ring:sp" STAGES="grids collect" with this handoff's t19.sh and attempt 2's W19, OUT and environment variables; output appended to T19.log in OUT
+- attempt 2's rank.sh copied to not-green-attempt2/rank.sh before t19.sh wrote the new one
+- nvidia-smi.txt, host-memory.txt, nodes-gpus.txt, tasks-gpus.txt: attempt 2's kept; this run's are *-makeup.txt
+- NCCL_SOCKET_IFNAME / GLOO_SOCKET_IFNAME: not set (one-node grids)
+- the driver's first start (2026-12-10 18:32Z) stopped before any step and changed nothing: its GPU check ran in a step without GPU and counted nvidia-smi's No devices were found line; the check now runs with the node's 4 GPUs
+- limit 90 min (no --time on t19.sh's own steps; this run's steps cancelled at 90 min)
