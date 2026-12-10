@@ -7,13 +7,13 @@
 #     job's full CPUs per node (-c NumCPUs/NumNodes), started from this (login) shell;
 #   - the driver runs from the run directory, CUDA_HOME is not exported;
 #   - snapshots of both nodes every 60 s from the driver start until stats.jsonl has 2 rows.
-# EXPECT is what rr_check.py compares the consistency result with: clean | diverge | record.
+# EXPECT is what rr_check.py compares the consistency result with: clean | mixed | diverge | record.
 # usage (login shell, no SLURM_* variables): bash rr_run.sh JOB RUN_ID EXPECT head|worker <verify args>
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd); source "$D/rr_env.sh"
-J=${1:?job}; ID=${2:?run id}; EXPECT=${3:?clean|diverge|record}; ACTOR_NODE=${4:?head|worker}; shift 4
+J=${1:?job}; ID=${2:?run id}; EXPECT=${3:?clean|mixed|diverge|record}; ACTOR_NODE=${4:?head|worker}; shift 4
 TREE=$RR_TREE
-case $EXPECT in clean|diverge|record) ;; *) echo "bad EXPECT" >&2; exit 2 ;; esac
+case $EXPECT in clean|mixed|diverge|record) ;; *) echo "bad EXPECT" >&2; exit 2 ;; esac
 case $ACTOR_NODE in head|worker) ;; *) echo "bad ACTOR_NODE" >&2; exit 2 ;; esac
 TREE_ID=$(cat "$TREE/RLK_TREE_ID" 2>/dev/null) || { echo "run rr_build.sh first" >&2; exit 2; }
 R=$RR_OUT/runs/$ID; RDIR=$R/run

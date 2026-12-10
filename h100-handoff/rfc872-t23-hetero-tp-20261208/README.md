@@ -66,9 +66,11 @@ node-b. One fresh Ray cluster per run. "rollout 2 x 2" = two vLLM servers of TP2
   processes. A C4/C8 run must show the asked values on both nodes. A "noC" run must show them on
   neither, and the Ray base environment (probe) must not carry them.
 
-The **expectation** (clean / diverge / record) is compared and reported, not gated:
+The **expectation** (clean / mixed / diverge / record) is compared and reported, not gated:
 
 - **clean:** verdict PASS with 0 mismatching tokens (sync) or 0 same-version mismatching tokens (async).
+- **mixed:** clean, and the async run has same-version tokens inside mixed-version sequences (> 0,
+  none mismatching). Used by tier M.
 - **diverge:** the trainer exited 0 and mismatching tokens > 0, which means a silent divergence.
 - **record:** reported only.
 
@@ -202,6 +204,16 @@ Steps:
 3. Return the results as in step 3 below, on a new branch
    `handoff/h100-rfc872-t23-hetero-tp-results-r4-20261210`, created from the tip of this branch, in
    `h100-handoff/rfc872-t23-hetero-tp-20261208-results-r4/`.
+
+**Re-run of M1/M2 (2026-12-10).** At `b3facba7b`, `rr_run.sh` rejected the new expectation `mixed`
+("bad EXPECT", exit 2) before it created a run directory, so M1 and M2 did not run. M3 to M6 ran. This
+commit adds `mixed` to `rr_run.sh`; nothing else changes. Re-run in the same allocation layout and the
+same `RR_OUT`:
+1. `cp "$RR_OUT/build/build-check.txt" "$RR_OUT/build/build-check-b3facba7b.txt"` (the build rewrites it).
+2. `git -C "$RR_TREE" pull --ff-only`, then `bash rr_build.sh <JOB>` (`BUILD OK`). The code is
+   unchanged, so ninja has no work and `_C` keeps its sha256. Check that.
+3. `bash rr_queue.sh <JOB> M`. M3 to M6 are skipped as TRUSTED, and only M1 and M2 run, about 30 min.
+4. Return all six runs together on the r4 results branch, and record both tree ids in SUMMARY.
 
 ## Step 0: prepare (login node, no GPU)
 
