@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Allocation C: 2-node Ray placement from areal-rlkg <BUNDLE_SCRIPTS_DIR>/ + release NOTES (L1/L2 + C1-C4).
+# Allocation C: 2-node Ray placement from <WORK> <BUNDLE_SCRIPTS_DIR>/ + release NOTES (L1/L2 + C1-C4).
 source "$(dirname "$0")/common.sh"
 D=$(dirname "$0")
 B=${AREAL_BUNDLE:-$H/<WORK>}; BUNDLE_SCRIPTS=$B/<BUNDLE_SCRIPTS_DIR>

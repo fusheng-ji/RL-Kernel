@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Like areal-rlkg <BUNDLE_SCRIPTS_DIR>/run_verify.sh but cwd is OUT (HANDOFF: do not cd into RL-Kernel source tree).
+# Like <WORK> <BUNDLE_SCRIPTS_DIR>/run_verify.sh but cwd is OUT (HANDOFF: do not cd into RL-Kernel source tree).
 set -uo pipefail
 HEAD_IP="${1:?head ip}"; OUT="${2:?out dir}"; shift 2
 BUNDLE="${AREAL_BUNDLE:-$HOME/datastorage/<WORK>}"
