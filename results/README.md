@@ -13,3 +13,6 @@ Handoff `handoff/h100-vs3-ws2-slotsum-20261210` at `eaad5e7e9`, `<RLK>` a full-h
 GPU: NVIDIA H100 (94 GB), compute capability 9.0 (each stage's `env.txt`). Driver 580.178.04: the stage outputs do not record
 the driver; this is the version `nvidia-smi` reported on node-a of the same allocation the same morning (another task's
 `gpu.txt`). S3's inter-node interface was pinned (`IFACE=<IFACE>`).
+
+The run recorded no NVIDIA driver version for node-b; 580.178.04 above is node-a's. Read afterwards on node-b of the same
+allocation (2026-12-10 ~12:35 CET, `/proc/driver/nvidia/version`): 580.178.04, the same as node-a.
