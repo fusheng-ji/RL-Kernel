@@ -2,7 +2,7 @@
 # Allocation C: 2-node Ray placement from areal-rlkg <BUNDLE_SCRIPTS_DIR>/ + release NOTES (L1/L2 + C1-C4).
 source "$(dirname "$0")/common.sh"
 D=$(dirname "$0")
-B=${AREAL_BUNDLE:-$H/areal-rlkg-1121}; BUNDLE_SCRIPTS=$B/<BUNDLE_SCRIPTS_DIR>
+B=${AREAL_BUNDLE:-$H/<WORK>}; BUNDLE_SCRIPTS=$B/<BUNDLE_SCRIPTS_DIR>
 J=${SLURM_JOB_ID:-${JOB:?}}; mapfile -t N < <(nodes_of "$J"); NA=${N[0]}; NB=${N[1]}
 O=$OUT/areal; mkdir -p $O/logs $O/runs
 export RLK_TMPDIR=${RLK_TMPDIR:-/tmp/rlk-$(id -u)}; mkdir -p "$RLK_TMPDIR"

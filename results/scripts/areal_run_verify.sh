@@ -2,7 +2,7 @@
 # Like areal-rlkg <BUNDLE_SCRIPTS_DIR>/run_verify.sh but cwd is OUT (HANDOFF: do not cd into RL-Kernel source tree).
 set -uo pipefail
 HEAD_IP="${1:?head ip}"; OUT="${2:?out dir}"; shift 2
-BUNDLE="${AREAL_BUNDLE:-$HOME/datastorage/areal-rlkg-1121}"
+BUNDLE="${AREAL_BUNDLE:-$HOME/datastorage/<WORK>}"
 HERE="$BUNDLE/<BUNDLE_SCRIPTS_DIR>"
 for v in $(env | cut -d= -f1 | grep -E '^SLURM_' || true); do unset "$v"; done
 export AREAL_ALLOW_DEFAULT_ADMIN_KEY=1
