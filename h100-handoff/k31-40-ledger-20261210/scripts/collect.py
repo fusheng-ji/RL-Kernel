@@ -9,8 +9,9 @@ weight-sync records (digests dropped), the evidence log and the last 300 lines o
 No Triton cache, no Ray logs, no weights.
 
 Absolute paths outside the image's system prefixes become <W>, <WORK>, <RUN> or <path>; IPv4
-addresses become <ip>. Every text is then scanned for the run's host names, IPs, user, job id,
-PCI ids, GPU UUIDs and absolute paths; any hit deletes the output and exits 2.
+addresses become <ip>, plain, URL-encoded or inside ANSI color codes. Every text is then
+scanned for the run's host names, IPs, user, job id, PCI ids, GPU UUIDs and absolute paths;
+any hit deletes the output and exits 2.
 """
 
 import gzip
@@ -39,9 +40,11 @@ PCI = re.compile(
 )
 UUID = re.compile(r"GPU-[0-9a-fA-F-]{20,}|MIG-[0-9a-fA-F-]{20,}")
 DOT = r"(?:\.|%2[eE]|\\u002[eE])"
-# a URL-encoded ":" or "/" (``http%3A%2F%2F<ip>``) ends in a word character: allow it before
-AFTER = r"(?:(?<=%2[fF])|(?<=%3[aA])|(?<![\w.]))"
-IPV4 = re.compile(AFTER + r"(?:\d{1,3}" + DOT + r"){3}\d{1,3}(?![\w.])")
+# Left anchor: no digit or dot. A letter may touch an address: a URL-encoded ":" or "/"
+# (``%3A%2F%2F<ip>``) and an ANSI bold code (Ray's ``\x1b[1m<ip>\x1b[22m``) end in one.
+IPV4 = re.compile(r"(?<![0-9.])(?:\d{1,3}" + DOT + r"){3}\d{1,3}(?!\d)(?!" + DOT + r"\d)")
+# the same for host names and other run values: after a URL-encoded ":" / "/" or an ANSI code
+BEFORE = r"(?:(?<=%2[fF])|(?<=%3[aA])|(?<=\[\dm)|(?<=\[\d\dm)|(?<![\w-]))"
 LOCAL = {"127.0.0.1", "0.0.0.0"}
 
 
@@ -51,7 +54,7 @@ def main() -> int:
         s for s in (run / ".private").read_text().split() if len(s) >= 3 and s != "root"
     } - LOCAL
     private = [
-        re.compile(r"(?:(?<=%2[fF])|(?<=%3[aA])|(?<![\w-]))" + re.escape(s) + r"(?![\w-])")
+        re.compile(BEFORE + re.escape(s) + r"(?![\w-])")
         for s in sorted(values, key=len, reverse=True)
     ]
     w = Path(__file__).resolve().parents[3]
