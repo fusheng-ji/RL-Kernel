@@ -1,10 +1,10 @@
 [qwen3-next] preflight: <HOME>/h100run-20261118/out/A/chain-543/runs/20261119T040404Z-preflight-5375881f-a7f7d063
-PREFLIGHT environment-lock: ['<HOME>/datastorage/venvs/rlk_ep4_venv/bin/python', '-m', 'pip', 'freeze', '--all']
-PREFLIGHT build: ['<HOME>/datastorage/venvs/rlk_ep4_venv/bin/python', 'setup.py', 'build_ext', '--inplace']
+PREFLIGHT environment-lock: ['<HOME>/datastorage/venvs/<ENV>/bin/python', '-m', 'pip', 'freeze', '--all']
+PREFLIGHT build: ['<HOME>/datastorage/venvs/<ENV>/bin/python', 'setup.py', 'build_ext', '--inplace']
 PREFLIGHT operators: ['bash', 'ci/scripts/run_qwen3_next_operator_gates.sh']
-PREFLIGHT device-guards: ['<HOME>/datastorage/venvs/rlk_ep4_venv/bin/python', '-m', 'pytest', '-q', 'tests/models/qwen3_next/check_qwen3_next_multigpu.py', '--junitxml=<HOME>/h100run-20261118/out/A/chain-543/runs/20261119T040404Z-preflight-5375881f-a7f7d063/attempts/0/device-guards.xml']
-PREFLIGHT tp4: ['<HOME>/datastorage/venvs/rlk_ep4_venv/bin/python', '-m', 'torch.distributed.run', '--standalone', '--nproc_per_node=4', 'tools/validation/models/qwen3_next/qwen3_next_tp_probe.py', '--output', '<HOME>/h100run-20261118/out/A/chain-543/runs/20261119T040404Z-preflight-5375881f-a7f7d063/attempts/0/tp4']
-PREFLIGHT rollout-smoke: ['<HOME>/datastorage/venvs/rlk_ep4_venv/bin/python', 'tools/validation/models/qwen3_next/qwen3_next_rollout_smoke.py', '--model', '<HOME>/models/9c7f2fbe84465e40164a94cc16cd30b6999b0cc7', '--output', '<HOME>/h100run-20261118/out/A/chain-543/runs/20261119T040404Z-preflight-5375881f-a7f7d063/attempts/0/rollout-smoke.json', '--tensor-parallel-size', '4', '--non-strict-smoke']
+PREFLIGHT device-guards: ['<HOME>/datastorage/venvs/<ENV>/bin/python', '-m', 'pytest', '-q', 'tests/models/qwen3_next/check_qwen3_next_multigpu.py', '--junitxml=<HOME>/h100run-20261118/out/A/chain-543/runs/20261119T040404Z-preflight-5375881f-a7f7d063/attempts/0/device-guards.xml']
+PREFLIGHT tp4: ['<HOME>/datastorage/venvs/<ENV>/bin/python', '-m', 'torch.distributed.run', '--standalone', '--nproc_per_node=4', 'tools/validation/models/qwen3_next/qwen3_next_tp_probe.py', '--output', '<HOME>/h100run-20261118/out/A/chain-543/runs/20261119T040404Z-preflight-5375881f-a7f7d063/attempts/0/tp4']
+PREFLIGHT rollout-smoke: ['<HOME>/datastorage/venvs/<ENV>/bin/python', 'tools/validation/models/qwen3_next/qwen3_next_rollout_smoke.py', '--model', '<HOME>/models/9c7f2fbe84465e40164a94cc16cd30b6999b0cc7', '--output', '<HOME>/h100run-20261118/out/A/chain-543/runs/20261119T040404Z-preflight-5375881f-a7f7d063/attempts/0/rollout-smoke.json', '--tensor-parallel-size', '4', '--non-strict-smoke']
 WARNING 11-19 05:18:54 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
 INFO 11-19 05:18:54 [RL-Kernel]: RL-Engine initialized with NVIDIA CUDA backend (Version: 13.0)
 INFO 11-19 05:18:54 [RL-Kernel]: KernelRegistry initialized for cuda
@@ -107,9 +107,9 @@ Traceback (most recent call last):
     assert os.environ.get('CUDA_DEVICE_MAX_CONNECTIONS') == "1", \
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: Using tensor model parallelism or context parallelism require setting the environment variable CUDA_DEVICE_MAX_CONNECTIONS to 1
-W1119 06:06:11.206000 2057305 <HOME>/conda_envs/rlk_ep4/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:165] Terminating process 2058405 via signal SIGTERM
-W1119 06:06:11.211000 2057305 <HOME>/conda_envs/rlk_ep4/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:165] Terminating process 2058463 via signal SIGTERM
-W1119 06:06:11.211000 2057305 <HOME>/conda_envs/rlk_ep4/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:165] Terminating process 2058473 via signal SIGTERM
+W1119 06:06:11.206000 2057305 <HOME>/conda_envs/<ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:165] Terminating process 2058405 via signal SIGTERM
+W1119 06:06:11.211000 2057305 <HOME>/conda_envs/<ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:165] Terminating process 2058463 via signal SIGTERM
+W1119 06:06:11.211000 2057305 <HOME>/conda_envs/<ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:165] Terminating process 2058473 via signal SIGTERM
 Traceback (most recent call last):
   File "<HOME>/h100run-20261118/out/A/chain-543/runs/20261119T044334Z-l2-5375881f-3f67abb1/source/tools/validation/models/qwen3_next/qwen3_next_l2.py", line 740, in <module>
     raise SystemExit(main())
@@ -123,13 +123,13 @@ Traceback (most recent call last):
            ^^^^^^^^^^
   File "<HOME>/h100run-20261118/out/A/chain-543/runs/20261119T044334Z-l2-5375881f-3f67abb1/source/rl_engine/integrations/orchestrators/vime/experiments/qwen3_next/native_recompute.py", line 297, in run_recompute_cases
     mp.spawn(_rank_main, args=(cases, str(staging)), nprocs=4, join=True)
-  File "<HOME>/datastorage/conda_envs/rlk_ep4/lib/python3.12/site-packages/torch/multiprocessing/spawn.py", line 340, in spawn
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py", line 340, in spawn
     return start_processes(fn, args, nprocs, join, daemon, start_method="spawn")
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "<HOME>/datastorage/conda_envs/rlk_ep4/lib/python3.12/site-packages/torch/multiprocessing/spawn.py", line 296, in start_processes
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py", line 296, in start_processes
     while not context.join():
               ^^^^^^^^^^^^^^
-  File "<HOME>/datastorage/conda_envs/rlk_ep4/lib/python3.12/site-packages/torch/multiprocessing/spawn.py", line 200, in join
+  File "<HOME>/datastorage/conda_envs/<ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py", line 200, in join
     raise ProcessExitedException(
 torch.multiprocessing.spawn.ProcessExitedException: process 1 terminated with exit code 3
 
