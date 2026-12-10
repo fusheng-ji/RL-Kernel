@@ -18,7 +18,7 @@ env | grep ^SLURM_ | sort > "$R/launch-shell-slurm-env-after.txt"
 # same environment as attempt 3's u_areal.sh: no CUDA_HOME, bundle venv active, same RLK_TMPDIR and role resources
 unset CUDA_HOME CUDA_PATH
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/cuda13_home/' | paste -sd:); export PATH
-B=${AREAL_BUNDLE:-$H/areal-rlkg-1121}; BUNDLE_SCRIPTS=$B/<BUNDLE_SCRIPTS_DIR>
+B=${AREAL_BUNDLE:-$H/<WORK>}; BUNDLE_SCRIPTS=$B/<BUNDLE_SCRIPTS_DIR>
 export RLK_TMPDIR=${RLK_TMPDIR:-/tmp/rlk-$(id -u)}
 # shellcheck disable=SC1091
 source "$B/activate.sh" >/dev/null

@@ -18,7 +18,7 @@ for v in SLURM_CPUS_PER_TASK SLURM_TRES_PER_TASK SLURM_CPUS_ON_NODE SLURM_JOB_CP
 env | grep ^SLURM_ | sort > "$R/launch-shell-slurm-env-after.txt"
 unset CUDA_HOME CUDA_PATH RLK_AREAL_WORKERS_READY_TIMEOUT FLASH_ATTENTION_CUTE_DSL_CACHE_DIR
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/cuda13_home/' | paste -sd:); export PATH
-B=${AREAL_BUNDLE:-$H/areal-rlkg-1121}; <CLUSTER>=$B/<BUNDLE_SCRIPTS_DIR>
+B=${AREAL_BUNDLE:-$H/<WORK>}; <CLUSTER>=$B/<BUNDLE_SCRIPTS_DIR>
 export RLK_TMPDIR=${RLK_TMPDIR:-/tmp/rlk-$(id -u)}
 # shellcheck disable=SC1091
 source "$B/activate.sh" >/dev/null
