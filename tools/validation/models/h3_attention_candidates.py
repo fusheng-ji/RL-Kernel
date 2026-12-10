@@ -23,7 +23,12 @@ measures every candidate on one GPU and writes a JSON report:
 * FlashAttention 4 (CuTe DSL) as bundled by vLLM, ``deterministic`` off and on, ``num_splits=1``;
 * FlexAttention (``torch.compile``d, no score or mask modification).
 
-vLLM's FA2 / FA3 builds are forward only (no backward), so they cannot serve the actor and are
+* FlashAttention 3 as verl-omni's H3 recipe runs it in the actor: diffusers' ``_flash_3_varlen_hub``
+  backend loads ``kernels-community/flash-attn3`` (version 1) from the Hugging Face kernel hub and
+  calls its ``flash_attn_varlen_func`` on the batch packed into one varlen sequence list
+  (``deterministic`` off, the recipe's call); also with ``deterministic=True``. Hopper only.
+
+vLLM's own FA2 / FA3 builds are forward only (no backward), so they cannot serve the actor and are
 not run; FlashInfer likewise.
 
     python tools/validation/models/h3_attention_candidates.py --seq 4296 --out <dir>
@@ -106,6 +111,59 @@ def _fa4(deterministic):
     return run
 
 
+FA3_REPO, FA3_VERSION = "kernels-community/flash-attn3", 1  # as diffusers' _FLASH_3_VARLEN_HUB
+_FA3: dict = {}
+
+
+def _fa3_kernel():
+    """The recipe FA3's ``flash_attn_varlen_func``, loaded once; ``_FA3["source"]`` records it."""
+
+    if "fn" not in _FA3:
+        from kernels import get_kernel
+
+        try:
+            module = get_kernel(FA3_REPO, version=FA3_VERSION)
+        except TypeError:  # a ``kernels`` release without ``version=``
+            module = get_kernel(FA3_REPO)
+        _FA3["fn"] = module.flash_attn_varlen_func
+        _FA3["source"] = {
+            "repo": FA3_REPO,
+            "version": FA3_VERSION,
+            "module": str(getattr(module, "__file__", module)),
+        }
+    return _FA3["fn"]
+
+
+def _fa3(deterministic):
+    def run(q, k, v):
+        cap = torch.cuda.get_device_capability()
+        if cap[0] != 9:
+            raise RuntimeError(
+                f"FA3 ({FA3_REPO}) is built for SM90 (Hopper) only; this GPU is {cap}"
+            )
+        fn = _fa3_kernel()
+        b, s = q.shape[:2]
+        # diffusers' unmasked varlen packing: B sequences of S rows, cu_seqlens 0, S, 2S, ...
+        cu = torch.arange(0, (b + 1) * s, s, dtype=torch.int32, device=q.device)
+        extra = {"deterministic": True} if deterministic else {}
+        out = fn(
+            q=q.flatten(0, 1),
+            k=k.flatten(0, 1),
+            v=v.flatten(0, 1),
+            cu_seqlens_q=cu,
+            cu_seqlens_k=cu,
+            max_seqlen_q=s,
+            max_seqlen_k=s,
+            softmax_scale=SCALE,
+            causal=False,
+            **extra,
+        )
+        out = out[0] if isinstance(out, tuple) else out
+        return out.unflatten(0, (b, s))
+
+    return run
+
+
 _FLEX = None
 
 
@@ -130,6 +188,8 @@ CANDIDATES = {
     "sdpa_efficient_detalg": _sdpa("EFFICIENT_ATTENTION", True),
     "fa4": _fa4(False),
     "fa4_deterministic": _fa4(True),
+    "fa3": _fa3(False),
+    "fa3_deterministic": _fa3(True),
     "flex": _flex,
 }
 
@@ -269,6 +329,8 @@ def main() -> None:
             det = getattr(fn, "deterministic_algorithms", False)
             with _deterministic() if det else contextlib.nullcontext():
                 r, alone = measure(name, fn, args.seq, args.heads_full, heads_local, args.repeats)
+            if "source" in _FA3 and name.startswith("fa3"):
+                r["kernel_source"] = _FA3["source"]
             if name == "h3_full_553":
                 reference = alone
             if reference is not None:
