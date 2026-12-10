@@ -1,0 +1,1204 @@
+{
+ "schema": "inkling2-ablation-model-probes/v1",
+ "model": "Inkling-2-Mini-bf16",
+ "device": "NVIDIA H100",
+ "capability": [
+  9,
+  0
+ ],
+ "torch": "2.14.1+cu130",
+ "python": "3.12.16",
+ "kernel_id": "arith=v3;triton=3.8.0;ptxas=cuda_12.9.r12.9/compiler.36037853_0;attention=rl_engine.triton.inkling2_attention[ebbf10913,varlen+paged,bf16-out,fused-sink-gate];moe=rl_engine.triton.inkling2_moe[d6038218e,interleaved-w13]+ink28-slot-order-merge+bf16-experts=torch._grouped_mm[cutlass,no-split-k];gemm=rl_engine.triton.inkling2_rowwise_tc_gemm[bf16-mma,fp32-acc,bm128-bk64,no-split-k;dw=row-chunks-in-order;cast-in-epilogue]+bf16-fwd-dx=torch._grouped_mm[cutlass,no-split-k]",
+ "full_tokens": 1773,
+ "full_documents": [
+  1125,
+  648
+ ],
+ "grad_documents": [
+  192,
+  128
+ ],
+ "cached_doc": 320,
+ "prefill": 288,
+ "reference_forward_seconds": 42.53,
+ "reference_rerun_bitwise": true,
+ "cached_reference_seconds": 50.54,
+ "cached_vs_full_mismatches": 0,
+ "overlay_probes_covered": [
+  "INK-44/A4/loop_pass_count",
+  "INK-44/A7/loop_pass_order",
+  "INK-45/A2/loop_message_gate",
+  "INK-46/A4/shared_weight_owner",
+  "INK-46/A7/shared_gradient_order",
+  "INK-47/A5/logical_visit_cache_identity",
+  "INK-48/A6/attention_residual_normalization",
+  "INK-48/A7/attention_residual_order",
+  "INK-49/A1/relative_bias_and_log_scaling",
+  "INK-49/A3/local_global_attention_mask",
+  "INK-50/A3/short_conv_sequence_boundary",
+  "INK-51/A6/top8_router_weight_policy",
+  "INK-52/A6/low_bit_precision",
+  "INK-53/A4/tp_ep_cp_ownership",
+  "INK-53/A6/logit_softcap_padding"
+ ],
+ "overlay_probes_missing": [],
+ "rows": [
+  {
+   "id": "INK-44/A7/loop_pass_order/order_0_2_1",
+   "task": "INK-44",
+   "row": "A7",
+   "probe": "loop_pass_order",
+   "fault": "order_0_2_1",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [],
+   "note": "core passes run 0, 2, 1; visits keep logical IDs",
+   "fault_hits": {},
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit18.attention",
+    "first_drift_visit": 18,
+    "changed_visits": 24,
+    "changed_boundaries": 72,
+    "first_drift_elements": 5429044,
+    "first_drift_max_abs": 4.111328125,
+    "last_visit_partial_mismatches": 0
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 0,
+    "nonfinite": 0,
+    "max_abs": 0.0,
+    "mean_abs": 0.0
+   },
+   "per_document_mismatches": [
+    0,
+    0
+   ],
+   "status": "measured",
+   "seconds": 0.29,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-44/A4/loop_pass_count/two_passes",
+   "task": "INK-44",
+   "row": "A4",
+   "probe": "loop_pass_count",
+   "fault": "two_passes",
+   "expected": "rejected",
+   "mode": "full",
+   "targets": [],
+   "note": "36 visits: incomparable with 48",
+   "fault_hits": {},
+   "logical_visits": 36,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 36,
+   "boundaries": {
+    "comparable": false,
+    "reason": "incomparable boundary order or coverage"
+   },
+   "status": "rejected: 36 logical visits, reference has 48",
+   "seconds": 0.13,
+   "peak_gib": 51.26
+  },
+  {
+   "id": "INK-45/A2/loop_message_gate/bypass_attn",
+   "task": "INK-45",
+   "row": "A2",
+   "probe": "loop_message_gate",
+   "fault": "bypass_attn",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "message_controller.attn": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 5424777,
+    "first_drift_max_abs": 2.87890625,
+    "last_visit_partial_mismatches": 3935900
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1385,
+    "nonfinite": 0,
+    "max_abs": 4.543280601501465,
+    "mean_abs": 0.0788796991109848
+   },
+   "per_document_mismatches": [
+    896,
+    489
+   ],
+   "status": "measured",
+   "seconds": 0.53,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-45/A2/loop_message_gate/bypass_k",
+   "task": "INK-45",
+   "row": "A2",
+   "probe": "loop_message_gate",
+   "fault": "bypass_k",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "message_controller.k": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 5394111,
+    "first_drift_max_abs": 1.310546875,
+    "last_visit_partial_mismatches": 3919595
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1370,
+    "nonfinite": 0,
+    "max_abs": 4.79708194732666,
+    "mean_abs": 0.07505614310503006
+   },
+   "per_document_mismatches": [
+    887,
+    483
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-45/A2/loop_message_gate/bypass_v",
+   "task": "INK-45",
+   "row": "A2",
+   "probe": "loop_message_gate",
+   "fault": "bypass_v",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "message_controller.v": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 5428903,
+    "first_drift_max_abs": 2.11328125,
+    "last_visit_partial_mismatches": 3946537
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1380,
+    "nonfinite": 0,
+    "max_abs": 3.990633964538574,
+    "mean_abs": 0.08054913580417633
+   },
+   "per_document_mismatches": [
+    898,
+    482
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-45/A2/loop_message_gate/bypass_mlp",
+   "task": "INK-45",
+   "row": "A2",
+   "probe": "loop_message_gate",
+   "fault": "bypass_mlp",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "message_controller.mlp": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.moe",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 86,
+    "first_drift_elements": 4082544,
+    "first_drift_max_abs": 5.44140625,
+    "last_visit_partial_mismatches": 3969944
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1397,
+    "nonfinite": 0,
+    "max_abs": 4.845365524291992,
+    "mean_abs": 0.11587432771921158
+   },
+   "per_document_mismatches": [
+    908,
+    489
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-45/A2/loop_message_gate/misroute_attn_from_k",
+   "task": "INK-45",
+   "row": "A2",
+   "probe": "loop_message_gate",
+   "fault": "misroute_attn_from_k",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "attn_res.message": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 4598978,
+    "first_drift_max_abs": 0.3984375,
+    "last_visit_partial_mismatches": 3745834
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1313,
+    "nonfinite": 0,
+    "max_abs": 5.344307899475098,
+    "mean_abs": 0.03850922733545303
+   },
+   "per_document_mismatches": [
+    857,
+    456
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-46/A7/shared_gradient_order/fold_0_2_1",
+   "task": "INK-46",
+   "row": "A7",
+   "probe": "shared_gradient_order",
+   "fault": "fold_0_2_1",
+   "expected": "diagnostic",
+   "mode": "grad",
+   "targets": [
+    6,
+    18,
+    30
+   ],
+   "note": "wq grads of the 3 visits of layer 6, folded in other orders",
+   "logprob_split_vs_shared_mismatches": 0,
+   "fp32_fold_mismatches_vs_0_1_2": {
+    "0_1_2": 0,
+    "0_2_1": 39,
+    "2_1_0": 28
+   },
+   "fp32_fold_max_abs_vs_0_1_2": {
+    "0_1_2": 0.0,
+    "0_2_1": 2.9802322387695312e-08,
+    "2_1_0": 2.9802322387695312e-08
+   },
+   "autograd_shared_bf16_equals_bf16_fold": {
+    "0_1_2": false,
+    "0_2_1": false,
+    "2_1_0": true
+   },
+   "elements": 7077888,
+   "grad_norms": [
+    143.34417724609375,
+    135.67068481445312,
+    125.05335235595703
+   ],
+   "status": "measured",
+   "seconds": 78.68,
+   "peak_gib": 54.7
+  },
+  {
+   "id": "INK-46/A4/shared_weight_owner/visit30_runs_layer7",
+   "task": "INK-46",
+   "row": "A4",
+   "probe": "shared_weight_owner",
+   "fault": "visit30_runs_layer7",
+   "expected": "rejected",
+   "mode": "full",
+   "targets": [
+    30
+   ],
+   "note": "owners (6, 6, 7) fail validate_shared_owner",
+   "fault_hits": {
+    "visit": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit30.attention",
+    "first_drift_visit": 30,
+    "changed_visits": 18,
+    "changed_boundaries": 54,
+    "first_drift_elements": 5443101,
+    "first_drift_max_abs": 6.80328369140625,
+    "last_visit_partial_mismatches": 4067710
+   },
+   "status": "rejected: core visits must share one physical weight owner",
+   "seconds": 5.16,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-47/A5/logical_visit_cache_identity/visit18_uses_visit6_kv",
+   "task": "INK-47",
+   "row": "A5",
+   "probe": "logical_visit_cache_identity",
+   "fault": "visit18_uses_visit6_kv",
+   "expected": "diagnostic",
+   "mode": "cached",
+   "targets": [
+    18
+   ],
+   "note": "decode after prefill",
+   "logprob": {
+    "scored": 319,
+    "mismatches": 23,
+    "nonfinite": 0,
+    "max_abs": 0.37363624572753906,
+    "mean_abs": 0.0035412826109677553
+   },
+   "prefill_mismatches": 0,
+   "decode_mismatches": 23,
+   "boundaries": {
+    "call": 1,
+    "kind": "decode",
+    "comparable": true,
+    "first_drift": "visit06.attention",
+    "first_drift_visit": 6,
+    "changed_visits": 42,
+    "changed_boundaries": 126,
+    "first_drift_elements": 3067,
+    "first_drift_max_abs": 0.8046875,
+    "last_visit_partial_mismatches": 2178
+   },
+   "status": "measured",
+   "seconds": 6.6,
+   "peak_gib": 50.44
+  },
+  {
+   "id": "INK-47/A5/logical_visit_cache_identity/stale_conv_state_visit19",
+   "task": "INK-47",
+   "row": "A5",
+   "probe": "logical_visit_cache_identity",
+   "fault": "stale_conv_state_visit19",
+   "expected": "diagnostic",
+   "mode": "cached",
+   "targets": [
+    19
+   ],
+   "note": "set_conv_state dropped at visit 19",
+   "logprob": {
+    "scored": 319,
+    "mismatches": 22,
+    "nonfinite": 0,
+    "max_abs": 0.1259479522705078,
+    "mean_abs": 0.0014170643407851458
+   },
+   "prefill_mismatches": 0,
+   "decode_mismatches": 22,
+   "boundaries": {
+    "call": 1,
+    "kind": "decode",
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 1879,
+    "first_drift_max_abs": 0.0830078125,
+    "last_visit_partial_mismatches": 1649
+   },
+   "status": "measured",
+   "seconds": 6.54,
+   "peak_gib": 50.44
+  },
+  {
+   "id": "INK-48/A6/attention_residual_normalization/skip_value_norm",
+   "task": "INK-48",
+   "row": "A6",
+   "probe": "attention_residual_normalization",
+   "fault": "skip_value_norm",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "attn_res.input": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 5423664,
+    "first_drift_max_abs": 3.00390625,
+    "last_visit_partial_mismatches": 3935610
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1365,
+    "nonfinite": 0,
+    "max_abs": 4.642733573913574,
+    "mean_abs": 0.07958520948886871
+   },
+   "per_document_mismatches": [
+    884,
+    481
+   ],
+   "status": "measured",
+   "seconds": 0.31,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-48/A7/attention_residual_order/reverse_sources",
+   "task": "INK-48",
+   "row": "A7",
+   "probe": "attention_residual_order",
+   "fault": "reverse_sources",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "attn_res.input": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 103661,
+    "first_drift_max_abs": 0.015625,
+    "last_visit_partial_mismatches": 3643498
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1283,
+    "nonfinite": 0,
+    "max_abs": 4.897353172302246,
+    "mean_abs": 0.028067132458090782
+   },
+   "per_document_mismatches": [
+    843,
+    440
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-49/A3/local_global_attention_mask/local_visit_full_window",
+   "task": "INK-49",
+   "row": "A3",
+   "probe": "local_global_attention_mask",
+   "fault": "local_visit_full_window",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "visible only past the 1024 window",
+   "fault_hits": {
+    "attention": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 216948,
+    "first_drift_max_abs": 0.634765625,
+    "last_visit_partial_mismatches": 3202984
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1087,
+    "nonfinite": 0,
+    "max_abs": 4.84134578704834,
+    "mean_abs": 0.01950996182858944
+   },
+   "per_document_mismatches": [
+    777,
+    310
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-49/A3/local_global_attention_mask/full_visit_local_window",
+   "task": "INK-49",
+   "row": "A3",
+   "probe": "local_global_attention_mask",
+   "fault": "full_visit_local_window",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    29
+   ],
+   "note": "visible only past the 1024 window",
+   "fault_hits": {
+    "attention": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit29.attention",
+    "first_drift_visit": 29,
+    "changed_visits": 19,
+    "changed_boundaries": 57,
+    "first_drift_elements": 295360,
+    "first_drift_max_abs": 0.86865234375,
+    "last_visit_partial_mismatches": 3187383
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1123,
+    "nonfinite": 0,
+    "max_abs": 2.8156070709228516,
+    "mean_abs": 0.013062083162367344
+   },
+   "per_document_mismatches": [
+    764,
+    359
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-49/A1/relative_bias_and_log_scaling/zero_relative_bias",
+   "task": "INK-49",
+   "row": "A1",
+   "probe": "relative_bias_and_log_scaling",
+   "fault": "zero_relative_bias",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "relative_logits": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 5405668,
+    "first_drift_max_abs": 2.13818359375,
+    "last_visit_partial_mismatches": 3960274
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1389,
+    "nonfinite": 0,
+    "max_abs": 4.3807172775268555,
+    "mean_abs": 0.08063683658838272
+   },
+   "per_document_mismatches": [
+    901,
+    488
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-49/A1/relative_bias_and_log_scaling/no_log_scaling",
+   "task": "INK-49",
+   "row": "A1",
+   "probe": "relative_bias_and_log_scaling",
+   "fault": "no_log_scaling",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    29
+   ],
+   "note": "tau = 1 below position 8192: invisible on short documents",
+   "fault_hits": {
+    "l2_clip.q": 1,
+    "l2_clip.r": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": null,
+    "first_drift_visit": null,
+    "changed_visits": 0,
+    "changed_boundaries": 0,
+    "first_drift_elements": null,
+    "first_drift_max_abs": null,
+    "last_visit_partial_mismatches": 0
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 0,
+    "nonfinite": 0,
+    "max_abs": 0.0,
+    "mean_abs": 0.0
+   },
+   "per_document_mismatches": [
+    0,
+    0
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-49/A1/relative_bias_and_log_scaling/no_attention_sink",
+   "task": "INK-49",
+   "row": "A1",
+   "probe": "relative_bias_and_log_scaling",
+   "fault": "no_attention_sink",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "attention": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 2535957,
+    "first_drift_max_abs": 1.9375,
+    "last_visit_partial_mismatches": 3835603
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1338,
+    "nonfinite": 0,
+    "max_abs": 4.401888847351074,
+    "mean_abs": 0.05206026881933212
+   },
+   "per_document_mismatches": [
+    870,
+    468
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-50/A3/short_conv_sequence_boundary/history_crosses_documents",
+   "task": "INK-50",
+   "row": "A3",
+   "probe": "short_conv_sequence_boundary",
+   "fault": "history_crosses_documents",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "needs >= 2 packed documents",
+   "fault_hits": {
+    "short_conv.k": 1,
+    "short_conv.v": 1,
+    "short_conv.attn": 1,
+    "short_conv.mlp": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 336921,
+    "first_drift_max_abs": 0.2578125,
+    "last_visit_partial_mismatches": 1342126
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 453,
+    "nonfinite": 0,
+    "max_abs": 1.035757064819336,
+    "mean_abs": 0.008405984379351139
+   },
+   "per_document_mismatches": [
+    0,
+    453
+   ],
+   "status": "measured",
+   "seconds": 1.33,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-50/A3/short_conv_sequence_boundary/reversed_taps_k",
+   "task": "INK-50",
+   "row": "A3",
+   "probe": "short_conv_sequence_boundary",
+   "fault": "reversed_taps_k",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "short_conv.k": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 5413493,
+    "first_drift_max_abs": 3.5546875,
+    "last_visit_partial_mismatches": 3957530
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1375,
+    "nonfinite": 0,
+    "max_abs": 4.72806453704834,
+    "mean_abs": 0.07947599142789841
+   },
+   "per_document_mismatches": [
+    890,
+    485
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-51/A6/top8_router_weight_policy/bias_in_weights",
+   "task": "INK-51",
+   "row": "A6",
+   "probe": "top8_router_weight_policy",
+   "fault": "bias_in_weights",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "route": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.moe",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 86,
+    "first_drift_elements": 3968930,
+    "first_drift_max_abs": 0.640625,
+    "last_visit_partial_mismatches": 3756337
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1310,
+    "nonfinite": 0,
+    "max_abs": 1.761734962463379,
+    "mean_abs": 0.028794841840863228
+   },
+   "per_document_mismatches": [
+    854,
+    456
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-51/A6/top8_router_weight_policy/reverse_tie_break",
+   "task": "INK-51",
+   "row": "A6",
+   "probe": "top8_router_weight_policy",
+   "fault": "reverse_tie_break",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "reverse tie-break only differs on exact score ties",
+   "fault_hits": {
+    "route": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": null,
+    "first_drift_visit": null,
+    "changed_visits": 0,
+    "changed_boundaries": 0,
+    "first_drift_elements": null,
+    "first_drift_max_abs": null,
+    "last_visit_partial_mismatches": 0
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 0,
+    "nonfinite": 0,
+    "max_abs": 0.0,
+    "mean_abs": 0.0
+   },
+   "per_document_mismatches": [
+    0,
+    0
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-51/A6/top8_router_weight_policy/wrong_scale",
+   "task": "INK-51",
+   "row": "A6",
+   "probe": "top8_router_weight_policy",
+   "fault": "wrong_scale",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "",
+   "fault_hits": {
+    "route": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.moe",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 86,
+    "first_drift_elements": 4084992,
+    "first_drift_max_abs": 6.53515625,
+    "last_visit_partial_mismatches": 3974160
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1387,
+    "nonfinite": 0,
+    "max_abs": 5.007612228393555,
+    "mean_abs": 0.11572615802288055
+   },
+   "per_document_mismatches": [
+    902,
+    485
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-52/A6/low_bit_precision/int8_symmetric_attention_linears",
+   "task": "INK-52",
+   "row": "A6",
+   "probe": "low_bit_precision",
+   "fault": "int8_symmetric_attention_linears",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "per-tensor fake quant of every attention linear at one visit",
+   "fault_hits": {
+    "linear.q_group": 1,
+    "linear.wk": 1,
+    "linear.wv": 1,
+    "linear.wo": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 5178359,
+    "first_drift_max_abs": 0.15625,
+    "last_visit_partial_mismatches": 3770158
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1316,
+    "nonfinite": 0,
+    "max_abs": 4.347939491271973,
+    "mean_abs": 0.03726579621434212
+   },
+   "per_document_mismatches": [
+    857,
+    459
+   ],
+   "status": "measured",
+   "seconds": 0.24,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-52/A6/low_bit_precision/float8_e4m3fn_attention_linears",
+   "task": "INK-52",
+   "row": "A6",
+   "probe": "low_bit_precision",
+   "fault": "float8_e4m3fn_attention_linears",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [
+    19
+   ],
+   "note": "per-tensor fake quant of every attention linear at one visit",
+   "fault_hits": {
+    "linear.q_group": 1,
+    "linear.wk": 1,
+    "linear.wv": 1,
+    "linear.wo": 1
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": "visit19.attention",
+    "first_drift_visit": 19,
+    "changed_visits": 29,
+    "changed_boundaries": 87,
+    "first_drift_elements": 5056236,
+    "first_drift_max_abs": 0.09375,
+    "last_visit_partial_mismatches": 3724003
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1302,
+    "nonfinite": 0,
+    "max_abs": 4.091741561889648,
+    "mean_abs": 0.03102010302245617
+   },
+   "per_document_mismatches": [
+    848,
+    454
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-53/A6/logit_softcap_padding/include_padding",
+   "task": "INK-53",
+   "row": "A6",
+   "probe": "logit_softcap_padding",
+   "fault": "include_padding",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [],
+   "note": "",
+   "fault_hits": {
+    "lm_head": 2
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": null,
+    "first_drift_visit": null,
+    "changed_visits": 0,
+    "changed_boundaries": 0,
+    "first_drift_elements": null,
+    "first_drift_max_abs": null,
+    "last_visit_partial_mismatches": 0
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 738,
+    "nonfinite": 0,
+    "max_abs": 24.117687225341797,
+    "mean_abs": 0.054040778428316116
+   },
+   "per_document_mismatches": [
+    440,
+    298
+   ],
+   "status": "measured",
+   "seconds": 0.23,
+   "peak_gib": 51.59
+  },
+  {
+   "id": "INK-53/A6/logit_softcap_padding/omit_softcap",
+   "task": "INK-53",
+   "row": "A6",
+   "probe": "logit_softcap_padding",
+   "fault": "omit_softcap",
+   "expected": "diagnostic",
+   "mode": "full",
+   "targets": [],
+   "note": "",
+   "fault_hits": {
+    "lm_head": 2
+   },
+   "logical_visits": 48,
+   "fallback_free": false,
+   "mutated": true,
+   "executed_visits": 48,
+   "boundaries": {
+    "comparable": true,
+    "first_drift": null,
+    "first_drift_visit": null,
+    "changed_visits": 0,
+    "changed_boundaries": 0,
+    "first_drift_elements": null,
+    "first_drift_max_abs": null,
+    "last_visit_partial_mismatches": 0
+   },
+   "logprob": {
+    "scored": 1771,
+    "mismatches": 1437,
+    "nonfinite": 0,
+    "max_abs": 55.185508728027344,
+    "mean_abs": 1.3591334819793701
+   },
+   "per_document_mismatches": [
+    925,
+    512
+   ],
+   "status": "measured",
+   "seconds": 1.11,
+   "peak_gib": 52.21
+  },
+  {
+   "id": "INK-53/A4/tp_ep_cp_ownership/ep_owner_swap",
+   "task": "INK-53",
+   "row": "A4",
+   "probe": "tp_ep_cp_ownership",
+   "fault": "ep_owner_swap",
+   "expected": "rejected",
+   "mode": "metadata",
+   "targets": [],
+   "note": "ownership metadata check, not a numerical comparison",
+   "status": "rejected: incomparable ep logical ownership",
+   "seconds": 0.0,
+   "peak_gib": 50.06
+  }
+ ],
+ "recompute": null,
+ "peak_gib_total": 50.06,
+ "seconds_total": 247.8
+}
