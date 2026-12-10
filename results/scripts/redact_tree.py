@@ -46,7 +46,7 @@ def build_rules():
     # prefix followed by one or two more ".<digits>" becomes <IP>, so full and truncated addresses both match
     # ("<prefix>.x.y", "<prefix>.x"). A prefix not followed by ".<digits>" is left alone: timestamps such as
     # hh:mm:ss.mmm, where the prefix is followed by a space or the end of the field. Not after a digit or "." (part of a
-    # longer number); after ":" it does match ("ibo8.8005:<address>" in NCCL OOB lines) and after letters too (ANSI
+    # longer number); after ":" it does match ("<IFACE>:<address>" in NCCL OOB lines) and after letters too (ANSI
     # colour codes). 127.0.0.1 and 0.0.0.0 never match. Without the variable fall back to every full 10.x.x.x quad.
     nets = os.environ.get("LEAK_NET_PREFIXES", "").split()
     if nets:
