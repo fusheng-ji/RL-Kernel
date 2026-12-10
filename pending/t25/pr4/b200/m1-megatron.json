@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "--out",
+    "<OUT>/H2/m1-megatron.json"
+  ],
+  "capability": [
+    10,
+    0
+  ],
+  "error": "RuntimeError('strict MoE router projection is validated only on SM90')",
+  "git_sha": "<pre-push handoff commit; trees = 0661f451c>",
+  "gpu": "NVIDIA B200",
+  "megatron_core": "0.19.0+8e43d3852",
+  "pass": false,
+  "provenance": {
+    "activation": "swiglu.fp32",
+    "backend": "rlkernel.moe_strict.v1",
+    "combine": "contracts.moe_hybrid.reference_combine",
+    "expert_gemm": "rlkernel.moe_grouped_gemm.torch_grouped_mm.v1",
+    "route": "contracts.moe_hybrid.reference_route",
+    "router_contract": "sm90_cublaslt_fixed_chunk",
+    "router_projection": "rlkernel.router_projection.cublaslt_fixed_chunk_fp32.v1"
+  },
+  "torch": "2.14.1+cu130",
+  "traceback": "Traceback (most recent call last):\n  File \"<RLK>/scripts/check_megatron_strict_moe.py\", line 393, in main\n    report[\"layers\"] = [check_one(kind == \"te_grouped\") for kind in kinds]\n                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<RLK>/scripts/check_megatron_strict_moe.py\", line 168, in check_one\n    out, dx, grads = _run(layer, hidden, grad)\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<RLK>/scripts/check_megatron_strict_moe.py\", line 142, in _run\n    out, bias = layer(x)\n                ^^^^^^^^\n  File \"/opt/sglang/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1783, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/sglang/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1794, in _call_impl\n    return forward_call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<RLK>/rl_engine/integrations/engines/train/megatron/moe.py\", line 384, in strict_forward\n    output = operator(layer, hidden_states)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<RLK>/rl_engine/integrations/engines/train/megatron/moe.py\", line 330, in __call__\n    out = strict_moe_forward(hidden, layer.router.weight, w13, w2, spec, replay_ids=replay_ids)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<RLK>/rl_engine/backends/cuda/moe/strict_moe.py\", line 216, in strict_moe_forward\n    logits = strict_router_logits(hidden, router_weight)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/sglang/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py\", line 1548, in _fn\n    return fn(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"<RLK>/rl_engine/backends/cuda/moe/strict_moe.py\", line 137, in strict_router_logits\n    _require_router_contract(hidden.device)\n  File \"<RLK>/rl_engine/backends/cuda/moe/strict_moe.py\", line 96, in _require_router_contract\n    raise RuntimeError(\"strict MoE router projection is validated only on SM90\")\nRuntimeError: strict MoE router projection is validated only on SM90\n"
+}
