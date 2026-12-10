@@ -1,0 +1,47 @@
+nodes=2 head_ip_set=yes
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1       100G   20G   81G  20% /
+/dev/sda1       100G   20G   81G  20% /
+tmpfs            32G   24K   32G   1% /dev/shm
+<CLUSTER>     126T  120T  5.9T  96% <SITE_FS_PATH>
+ray GPUs=8
++ source <WORK>/miles/ink56/e3-armb1209/native/h100-handoff/miles-inkling2-20261126/scripts/lib_train.sh
+++ '[' -f <WORK>/miles/h100.env ']'
+++ source <WORK>/miles/h100.env
++++ export SG_TP=1 SG_MEM=0.80
++++ SG_TP=1
++++ SG_MEM=0.80
++++ export NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0
++++ NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0
+++ SG_TP=1
+++ SG_MEM=0.80
++ O=<WORK>/miles/runs/h6_strict-armb1209/run
++ mkdir -p <WORK>/miles/runs/h6_strict-armb1209/run/hf
++ run_miles 100 '--dump-details <WORK>/miles/runs/h6_strict-armb1209/run/dump --save <WORK>/miles/runs/h6_strict-armb1209/run/ckpt --save-interval 33 --save-hf <WORK>/miles/runs/h6_strict-armb1209/run/hf/{rollout_id}' run
++ local O=<WORK>/miles/runs/h6_strict-armb1209
++ '[' -n run ']'
++ O=<WORK>/miles/runs/h6_strict-armb1209/run
++ mkdir -p <WORK>/miles/runs/h6_strict-armb1209/run
++ cd /root/miles
++ kill_engines
++ python3 -c '
+from ray.job_submission import JobSubmissionClient
+c = JobSubmissionClient('\''http://127.0.0.1:8265'\'')
+for j in c.list_jobs():
+    if str(j.status).split('\''.'\'')[-1] in ('\''PENDING'\'', '\''RUNNING'\''): print('\''stopping'\'', j.submission_id, c.stop_job(j.submission_id))
+'
++ python3 -c 'import miles.utils.external_utils.command_utils.legacy as U; U.exec_command_multi_node('\''pkill -9 -f "[s]glang.launch_server"; sleep 3; true'\'')'
++ echo 'SG_TP=1 SG_MEM=0.80'
+++ h100_args
+++ echo '--expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
++ timeout --kill-after=60 0 python3 -c '
+import sys
+from scripts.run_inkling2_mini import ScriptArgs, execute
+execute(ScriptArgs(num_nodes=2, num_gpus_per_node=4, num_rollout=int(sys.argv[1]), model_dir=sys.argv[2], data_dir=sys.argv[3], output_dir=sys.argv[4], extra_args=sys.argv[5]))
+' 100 <WORK>/miles/models <WORK>/miles/datasets <WORK>/miles/runs/h6_strict-armb1209/run/out '--dump-details <WORK>/miles/runs/h6_strict-armb1209/run/dump --save <WORK>/miles/runs/h6_strict-armb1209/run/ckpt --save-interval 33 --save-hf <WORK>/miles/runs/h6_strict-armb1209/run/hf/{rollout_id} --expert-model-parallel-size 8 --rollout-num-gpus-per-engine 1 --sglang-mem-fraction-static 0.80'
+slurmstepd: error: *** STEP <JOB_10>.302 ON node-a CANCELLED AT 2026-12-10T03:33:01 ***
+srun: Job step aborted: Waiting up to 32 seconds for job step to finish.
+srun: error: Timed out waiting for job step to complete
+stage rc=0
+pipe rc=0
+CORRECTION (2026-12-10T02:41:35Z, operator): the 'stage rc=0' / 'pipe rc=0' lines above are not the run's result. The run step was cancelled at 2026-12-10T02:33:01Z (03:33 CET), during rollout 74 of 100, by an operator-side cleanup (a dispatcher test cancelled the step); the run itself had not failed. h6 never returned, so h6_strict.sh wrote no h6_rc.txt, no e3_gates and no e3_collect; h6_rc.txt was written by hand afterwards.
