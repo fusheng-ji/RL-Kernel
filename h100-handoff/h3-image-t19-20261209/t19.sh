@@ -62,7 +62,6 @@ if has capture; then
 fi
 
 if has grids; then
-  export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -1)
   srun -N$NNODES --ntasks-per-node=1 nvidia-smi --query-gpu=index,name,memory.total,memory.used --format=csv,noheader > $OUT/nodes-gpus.txt 2>&1
   # Each grid step takes whole nodes: GPN tasks per node. Ranks 0-3 are on node 1 and ranks 4-7 on node 2, so a
   # TP group (consecutive ranks) stays inside a node unless TP > 4. Tasks past the grid's rank count exit at
@@ -73,6 +72,8 @@ if has grids; then
 #!/bin/bash
 [ "$SLURM_PROCID" -ge "$T19_WORLD" ] && exit 0
 export RANK=$SLURM_PROCID WORLD_SIZE=$T19_WORLD LOCAL_RANK=$SLURM_LOCALID
+# rank 0 runs on the step's first node (block distribution); a one-node step may land on either node of the job
+export MASTER_ADDR=$(scontrol show hostnames "$SLURM_STEP_NODELIST" | head -1)
 export CUDA_VISIBLE_DEVICES=$(seq -s, 0 $((T19_GPN - 1)))
 export TRITON_CACHE_DIR=${TMPDIR:-/tmp}/t19-triton-${SLURM_JOB_ID}-${SLURM_STEP_ID}-${SLURM_PROCID}
 mkdir -p $TRITON_CACHE_DIR

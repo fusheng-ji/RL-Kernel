@@ -72,6 +72,22 @@ bash <THIS_DIR>/t19.sh > <OUT>/T19.log 2>&1
 
 Stages: `build test capture grids collect`. To resume, run the remaining stages, e.g. `STAGES="grids collect" bash <THIS_DIR>/t19.sh`. A grid already in `grids.txt` with `exit=0` is skipped; delete its folder and its `grids.txt` line before rerunning it.
 
+## Rerun after attempt 2 (2026-12-10)
+
+Attempt 2 on H100 passed 7 of 9 grids. `tp1-cp3-ring` and `tp2-cp2-ring-sp` failed at the rendezvous (`DistNetworkError`, timed out after 600 s; step cancelled, exit 143). Both are one-node grids, and Slurm placed each step on the job's second node, while `t19.sh` exported `MASTER_ADDR` as the job's first node for every step. The cause was the script, not the operator. `rank.sh` now sets `MASTER_ADDR` per step to the step's own first node, where rank 0 runs. A B200 check on two nodes (`reference/b200/rendezvous.txt`) ran one-node steps on each node and a two-node step with the new `rank.sh`. The old one reproduced the timeout on the second node.
+
+To rerun only these two grids, use attempt 2's `W19` as built and its `OUT` (its tests, inputs and the other seven grids stay) with this handoff's `t19.sh` and the same environment variables. One node of 4 H100 is enough: both grids are one-node grids.
+
+```bash
+cd <OUT>/T19
+mkdir -p not-green-attempt2
+for g in tp1-cp3-ring tp2-cp2-ring-sp; do mv grids/$g grids/$g.log not-green-attempt2/ 2>/dev/null; done
+cp grids.txt collect.log collect.json not-green-attempt2/ 2>/dev/null
+NNODES=1 GRIDS="1:3:ring 2:2:ring:sp" STAGES="grids collect" bash <THIS_DIR>/t19.sh >> <OUT>/T19.log 2>&1
+```
+
+The script skips grids already in `grids.txt` with `exit=0` and appends the two new lines; the collector reads the last line of each grid. `collect` then gates all nine grids. Time: `tp1-cp3-ring` is accepted (about 45-50 min), `tp2-cp2-ring-sp` is refused (a few minutes). Ask for `--time=01:30:00`. Send `not-green-attempt2/` with the results.
+
 ## Expected
 
 B200 values are in `reference/b200/<grid>/summary.json`. The step-input metadata of the three fixtures is in `reference/b200/inputs/`.
