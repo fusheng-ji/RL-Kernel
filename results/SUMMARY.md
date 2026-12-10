@@ -6,13 +6,13 @@
 |---|---|
 | GPUs | 4 x NVIDIA H100 (sm90, 95830 MiB each), all 4 visible (`CUDA_VISIBLE_DEVICES=0,1,2,3`) |
 | driver / CUDA | 580.173.02 / 13.0 |
-| python / torch / triton | 3.12.15 / 2.13.0+cu130 / 3.7.1 (`<HOME>/conda_envs/rlk_ep4/...`, same env for all runs, nothing installed) |
+| python / torch / triton | 3.12.15 / 2.13.0+cu130 / 3.7.1 (`<HOME>/conda_envs/<ENV>/...`, same env for all runs, nothing installed) |
 | head worktree | detached at `2ef6e6ffbd338ede917e629176754150584cdaaa` (PR head confirmed with `gh pr view 536 --json headRefOid` right before starting) |
 | main worktree | detached at `49941801f942428fd52ac5b66a1b0c070418724e` (`RL-Align/RL-Kernel` main at the time) |
 | sm90-gemm worktree | detached at `2ef6e6ffbd338ede917e629176754150584cdaaa`, separate build, see section 4 |
 | build | `TORCH_CUDA_ARCH_LIST=9.0 python setup.py build_ext --inplace` for head and main; sm90-gemm additionally `KERNEL_ALIGN_FORCE_SM90=1 KERNEL_ALIGN_DET_GEMM_SM90=1` |
 | `_C` location | `c-file.txt` in each result directory; each points inside its own worktree |
-| env | `PYTHONNOUSERSITE=1 PYTHONPATH=. RL_KERNEL_MODE=auto`, a fresh `RL_KERNEL_AUTOTUNE_CACHE_DIR=$(mktemp -d)` per command (default `/tmp`), `PATH` with `rlk_ep4/bin` and `cuda13_home/bin` |
+| env | `PYTHONNOUSERSITE=1 PYTHONPATH=. RL_KERNEL_MODE=auto`, a fresh `RL_KERNEL_AUTOTUNE_CACHE_DIR=$(mktemp -d)` per command (default `/tmp`), `PATH` with `<ENV>/bin` and `cuda13_home/bin` |
 | git status | `git status --porcelain --untracked-files=no` is **empty before and after every step** (`status-before.txt` / `status-after.txt`). The shared filesystem drops the executable bit, which shows up as 21 mode-only changes (`100755 => 100644`, 0 lines changed) unless `core.fileMode=false` is set; I ran with `core.fileMode=false` via environment (`node/mode-only-note.txt`). No file was edited. |
 | other job on the node | No. The allocation was used serially, only on one node (node A) for all GPU steps. At the start `nvidia-smi` showed 0 MiB used and 0 compute processes on all 4 GPUs (`node/nvidia-smi-before.txt`, `header.txt`), and `squeue` for the node listed only this allocation (`node/squeue-node.txt`). The two other builds (head/main in sequence on node A; sm90-gemm on the second node of the allocation) were CPU-only compilation, no GPU was used by them, and finished before any GPU step started. |
 
