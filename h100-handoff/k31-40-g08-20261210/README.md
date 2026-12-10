@@ -213,4 +213,18 @@ unchanged `stage.sh`. Two differences make it an H100 stand-in:
 * `SGLANG_K3_AR_FUSION=0`: SGLang's K3 all-reduce fusion needs NVLink multicast and turns itself on only on
   SM100 / SM103, so an SM90 node takes the regular all-reduce path.
 
-Result: (filled in after the dry run)
+Result at tree `5061d035b` (this branch before this paragraph; same code and scripts):
+* `K31_40_ALL_PASS`, G0-G8 true, in 73 min. Tree clean before and after; `IMAGE_IDENTICAL`.
+* 105 unit tests passed. The readback shows 4 ranks per server, `tp.size` 4, `arith: v3`, `complete: true`,
+  `fallback_free: true`; 4,716 readback lines, `ledger.resets` 0 on all.
+* G0: the update changes 7,402 / 7,436 / 7,436 of 7,847 prefill logprobs.
+* G3: 81,100 calls, 0 mismatched. G5: 0 of 5,142 pairs per rank.
+* Memory per GPU: weights 44.94 GB; 31.5 GB free after loading; KV pool FP8, 8.4 GB, 11.4 M tokens; 23.0 GB
+  free after the pool. No fallback needed.
+* Throughput (16 x 128): native graph 4,844 tok/s, strict graph 3,424, native eager 1,604, strict eager 1,423.
+* Reported, not gated, as in the 12-08 dry run: with the regular all-reduce at TP4, the strict eager server's
+  G8 shows 4 of 360 survivor values one ulp apart at each shrink position. The gated strict graph server shows
+  none, and neither do native or passthrough. In eager mode the batch really shrinks from 16 to 15 rows; in
+  graph mode the pad row keeps the captured 16-row shapes, so the difference comes from a batch-size-dependent
+  kernel outside the bound seams. Report the H100 count as it comes.
+* `collect.py` on this run: 37 files, scan clean.
