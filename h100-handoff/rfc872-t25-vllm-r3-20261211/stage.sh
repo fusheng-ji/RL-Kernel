@@ -1,10 +1,15 @@
 #!/bin/bash
 # #872 task 25 vLLM R3 handoff: one stage on one 8-GPU node. Nothing is built or installed.
-# usage: bash stage.sh <RLK> <AREAL> <OUT> <MODEL> <GSM8K> <STAGE>
+# usage: bash stage.sh <RLK> <AREAL> <OUT> <MODEL> <GSM8K> <STAGE> [<CLUSTER_ENV>]
 #   <RLK>    clean checkout of this branch        <AREAL>  AReaL clone with areal-vllm-r3.patch applied
 #   <OUT>    output root                          <MODEL>  Marco-Nano-Instruct directory
 #   <GSM8K>  GSM8K dataset directory (openai/gsm8k, config "main")
-#   <STAGE>  H1 | H2 | H3 | ALL (H1 and H2 side by side on GPUs 0 and 1, then H3 on all 8)
+#   <STAGE>  H1 | H2 | H3 | ALL (H1 and H2 side by side on GPUs 0 and 1, then H3 on all 8; one 8-GPU node)
+#            H12 (H1 and H2 side by side on GPUs 0 and 1; one node with >= 2 GPUs)
+#            H3X (H3 on two 4-GPU nodes: run on the first node of a 2-node allocation; stage.sh starts
+#                 a fresh Ray cluster per arm, head here and a worker on the other node via srun)
+#   <CLUSTER_ENV>  optional file sourced first on every node (the bundle's cluster_env.sh: CUDA, NCCL
+#                  and network settings of the H100 cluster); stage.sh's own settings come after it
 # Runs with the `python` first on PATH (the bundle's AReaL venv: vLLM 0.19.1, Megatron).
 # T25_DRY_RUN=1 (off-Hopper dry runs only) sets RL_KERNEL_STRICT_MOE_DRY_RUN=1, and T25_H3_ARGS adds
 # AReaL overrides to both H3 arms (dry runs on fewer GPUs only). Leave both unset on H100.
@@ -15,6 +20,12 @@ OUT=$3
 MODEL=$(cd "$4" && pwd)
 GSM8K=$(cd "$5" && pwd)
 STAGE=$6
+CLUSTER_ENV=${7:-}
+if [ -n "$CLUSTER_ENV" ]; then
+  CLUSTER_ENV=$(cd "$(dirname "$CLUSTER_ENV")" && pwd)/$(basename "$CLUSTER_ENV")
+  # shellcheck disable=SC1090
+  source "$CLUSTER_ENV"
+fi
 HERE=$RLK/h100-handoff/rfc872-t25-vllm-r3-20261211
 LAYERS=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['num_hidden_layers'])" "$MODEL/config.json")
 H3_CAP=${T25_H3_CAP:-45m}
@@ -33,6 +44,16 @@ export VLLM_PLUGINS=t25_r3 T25_RLK=$RLK
 export CUBLAS_WORKSPACE_CONFIG=:16:8 CUBLASLT_WORKSPACE_SIZE=1
 export RL_KERNEL_VLLM_STRICT_MOE=0 RL_KERNEL_MEGATRON_STRICT_MOE=0
 export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+# Megatron pipeline parallel (pp > 1): NCCL's lazy runtime connect has hung PP p2p setup before.
+export NCCL_RUNTIME_CONNECT=0
+H3_CONFIG=$HERE/h3.yaml
+RAY_PORT=${T25_RAY_PORT:-26391}
+RAY_TMP=/tmp/rt25-$(id -u)
+# the venv may not put Ray's console script on PATH; the module always works
+RAY_CLI="python -m ray.scripts.scripts"
+# Ray's daemons must not carry the Slurm step's variables: every process Ray spawns inherits them, and
+# AReaL's RPC server takes SLURM_PROCID over --worker-index, so all workers would register as index 0.
+ray_cli() { env $(env | cut -d= -f1 | grep '^SLURM_' | sed 's/^/-u /') $RAY_CLI "$@"; }
 
 identity() {
   local out=$1
@@ -105,19 +126,70 @@ h3_arm() {
   export H3_RUN=$R H3_MODEL=$MODEL H3_GSM8K=$GSM8K H3_PYTHONPATH=$PYTHONPATH T25_R3_STATS=$R/stats.jsonl
   export RL_KERNEL_VLLM_STRICT_MOE=$strict RL_KERNEL_MEGATRON_STRICT_MOE=$strict
   local t0=$(date +%s)
-  (cd "$AREAL" && timeout --kill-after=60 "$H3_CAP" python "$HERE"/h3_run.py --config "$HERE"/h3.yaml \
+  if [ "$STAGE" = H3X ] && ! ray_up; then
+    echo "H3-$arm exit=ray seconds=$(( $(date +%s) - t0 ))" >> "$OUT"/H3/exits.txt
+    node_clean; ray_down
+    return
+  fi
+  (cd "$AREAL" && timeout --kill-after=60 "$H3_CAP" python "$HERE"/h3_run.py --config "$H3_CONFIG" \
      trial_name=$arm ${T25_H3_ARGS:-}) > "$R"/run.log 2>&1
   echo "H3-$arm exit=$? seconds=$(( $(date +%s) - t0 ))" >> "$OUT"/H3/exits.txt
-  # leftovers of a timed-out run hold GPUs; this stage owns the node
-  pkill -u "$(id -u)" -f "areal.infra.rpc.rpc_server|areal_vllm_server|vllm.entrypoints" 2>/dev/null
+  # leftovers of a timed-out run hold GPUs; this stage owns the node(s)
+  node_clean
+  [ "$STAGE" = H3X ] && ray_down
   sleep 20
   python "$HERE"/h3_check.py "$R" --arm $arm --layers "$LAYERS" > "$R"/check.log 2>&1
   echo "H3-$arm check=$?" >> "$OUT"/H3/exits.txt
   export RL_KERNEL_VLLM_STRICT_MOE=0 RL_KERNEL_MEGATRON_STRICT_MOE=0
 }
 
+node_clean() {
+  $RAY_CLI stop --force > /dev/null 2>&1
+  pkill -u "$(id -u)" -f "areal.infra.rpc.rpc_server|areal_vllm_server|vllm.entrypoints|raylet|gcs_server" 2>/dev/null
+}
+
+# Two-node H3 (H3X): a fresh Ray cluster per arm. The head runs here (node A, with the driver); the
+# worker runs on node B in an `srun --overlap` step that executes this script's _rayworker stage, so
+# both nodes get the same environment. Each AReaL role asks for 4 one-GPU workers, which Ray packs
+# into one 4-GPU bundle, so rollout takes one whole node and the actor the other.
+other_node() {
+  scontrol show hostnames "$SLURM_JOB_NODELIST" | grep -v -x "$(hostname -s)" | head -1
+}
+
+ray_up() {
+  local nodeb ip
+  nodeb=$(other_node)
+  ip=$(python -c 'import socket; print(socket.gethostbyname(socket.gethostname()))')
+  mkdir -p "$RAY_TMP"
+  ray_cli start --head --port="$RAY_PORT" --num-gpus=4 --temp-dir="$RAY_TMP" --disable-usage-stats \
+    > "$OUT"/H3/ray-head.log 2>&1
+  srun --overlap -N 1 -n 1 -w "$nodeb" bash "$0" "$RLK" "$AREAL" "$OUT" "$MODEL" "$GSM8K" _rayworker \
+    "$CLUSTER_ENV" "$ip:$RAY_PORT" > "$OUT"/H3/ray-worker.log 2>&1 &
+  RAY_WORKER_STEP=$!
+  export RAY_ADDRESS=$ip:$RAY_PORT
+  # each probe gets its own timeout: ray.init against a head that is not up can block forever
+  local t0=$(date +%s)
+  while [ $(( $(date +%s) - t0 )) -lt 300 ]; do
+    timeout 30 python -c 'import ray, sys; ray.init(address="auto", logging_level="ERROR"); sys.exit(0 if ray.cluster_resources().get("GPU", 0) >= 8 else 1)' \
+      > /dev/null 2>&1 && { echo "ray up: 2 nodes, 8 GPUs ($(( $(date +%s) - t0 )) s)" >> "$OUT"/H3/ray.txt; return 0; }
+    kill -0 "$RAY_WORKER_STEP" 2> /dev/null || { echo "ray up: worker step exited (ray-worker.log)" >> "$OUT"/H3/ray.txt; return 1; }
+    sleep 5
+  done
+  echo "ray up: worker did not join within 300 s" >> "$OUT"/H3/ray.txt
+  return 1
+}
+
+ray_down() {
+  srun --overlap -N 1 -n 1 -w "$(other_node)" bash "$0" "$RLK" "$AREAL" "$OUT" "$MODEL" "$GSM8K" _nodeclean \
+    "$CLUSTER_ENV" > /dev/null 2>&1
+  kill "$RAY_WORKER_STEP" 2> /dev/null
+  wait "$RAY_WORKER_STEP" 2> /dev/null
+  unset RAY_ADDRESS
+}
+
 stage_h3() {
-  # H3: AReaL GRPO, vLLM rollout, Megatron actor, R3 on; native arm, then strict arm. 8 GPUs.
+  # H3: AReaL GRPO, vLLM rollout, Megatron actor, R3 on; native arm, then strict arm.
+  # H3: one 8-GPU node (h3.yaml); H3X: two 4-GPU nodes (h3_2x4.yaml).
   mkdir -p "$OUT"/H3; : > "$OUT"/H3/exits.txt; identity "$OUT"/H3
   h3_arm native 0
   h3_arm strict 1
@@ -130,6 +202,16 @@ case $STAGE in
   H1) stage_h1 ;;
   H2) stage_h2 ;;
   H3) stage_h3 ;;
+  H3X) H3_CONFIG=$HERE/h3_2x4.yaml; node_clean; stage_h3 ;;
+  H12)
+    (export CUDA_VISIBLE_DEVICES=0; stage_h1) & p1=$!
+    (export CUDA_VISIBLE_DEVICES=1; stage_h2) & p2=$!
+    wait $p1 $p2 ;;
+  _rayworker)
+    # internal (H3X): Ray worker on the other node, same environment as the head
+    mkdir -p "$RAY_TMP"
+    exec env $(env | cut -d= -f1 | grep '^SLURM_' | sed 's/^/-u /') $RAY_CLI start --address="$8" --num-gpus=4 --temp-dir="$RAY_TMP" --disable-usage-stats --block ;;
+  _nodeclean) node_clean ;;
   ALL)
     (export CUDA_VISIBLE_DEVICES=0; stage_h1) & p1=$!
     (export CUDA_VISIBLE_DEVICES=1; stage_h2) & p2=$!

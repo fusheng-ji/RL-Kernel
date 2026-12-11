@@ -1,7 +1,8 @@
 # H100 handoff: #872 task 25, vLLM R3 (router replay with vLLM rollout), H1-H3 (2026-12-11)
 
-One 8xH100 node, **3 h allocation** (expected about 2 h; the caps add up to about 2.5 h). One `srun`; `stage.sh`
-runs everything and stops each step at its cap.
+**On 4-GPU nodes (the H100 cluster): H1 + H2 on one 4-GPU node (1 h 15 min), then H3 on two 4-GPU nodes (2 h).**
+Expected about 2 h in all; the caps add up to about 2.6 h. One step per part; `stage.sh` runs everything and stops
+each step at its cap. The one-node, 8-GPU layout of the first version (`ALL`) is kept as an alternative at the end.
 
 ## Why
 
@@ -38,12 +39,12 @@ them.
 |---|---|---|---|
 | **H1** | 1 (GPU 0) | TA: RL-Kernel strict MoE tests, plus the Megatron binding tests. TB: AReaL R3 and vLLM tests, with the patch. L: the strict layer's row invariance at the Marco shape (random weights, plus layers 0 and 27). SN/SS: AReaL's vLLM server with routes, native MoE (SN) and strict MoE (SS), S1-S5 | 10 + 10 + 10 + 15 + 15 min |
 | **H2** | 1 (GPU 1, alongside H1) | `scripts/check_vllm_strict_moe.py --routed-experts` on the model, in-process vLLM, strict layer: eager (captured routes == strict ids recomputed from each block's input) and compiled (`torch.compile` + CUDA graphs) | 20 + 20 min |
-| **H3** | 8 | AReaL GRPO on GSM8K (`examples/r3/gsm8k_rlvr`): vLLM rollout `vllm:d2p1t1`, Megatron actor `megatron:d3p2t1`, R3 on, synchronous, 4 steps of 8 prompts x 4 samples. Native arm, then strict arm | 45 + 45 min |
+| **H3** | 2 nodes x 4 (`H3X`) | AReaL GRPO on GSM8K (`examples/r3/gsm8k_rlvr`), R3 on, synchronous, 4 steps of 8 prompts x 4 samples. Rollout `vllm:d4p1t1` on one node, Megatron actor `megatron:d2p2t1` on the other (`h3_2x4.yaml`). Native arm, then strict arm, each on a fresh Ray cluster | 45 + 45 min |
 
-The two H3 arms run the same config (`h3.yaml`). They differ only in `RL_KERNEL_VLLM_STRICT_MOE` and
+The two H3 arms run the same config (`h3_2x4.yaml`). They differ only in `RL_KERNEL_VLLM_STRICT_MOE` and
 `RL_KERNEL_MEGATRON_STRICT_MOE`.
 - **Strict rollout** needs TP1 (all experts on one GPU).
-- **Strict training** needs TP = EP = 1, so the actor is DP3 x PP2.
+- **Strict training** needs TP = EP = 1, so the actor is DP2 x PP2: each rank holds 14 of the 28 layers.
 - **Aux losses:** both arms train without them (`moe_aux_loss_coeff = 0`), because the strict binding refuses them.
 
 **How RL-Kernel reaches the processes (nothing is installed):**
@@ -53,6 +54,39 @@ The two H3 arms run the same config (`h3.yaml`). They differ only in `RL_KERNEL_
 - In Megatron, `actor.megatron.numerics_backend=t25_r3_backend:make` (AReaL's numerics-backend hook) installs the
   strict binding when `RL_KERNEL_MEGATRON_STRICT_MOE=1`. It also adds a read-only probe on every `MoELayer` (below).
 - `stage.sh` sets the router contract env itself (`CUBLAS_WORKSPACE_CONFIG=:16:8 CUBLASLT_WORKSPACE_SIZE=1`).
+
+**Two-node layout (`H3X`, `h3_2x4.yaml`).**
+- **Why this split:** strict rollout must be TP1, and the strict training binding must be TP = EP = 1. AReaL's Ray
+  scheduler packs each role's four one-GPU workers into one 4-GPU bundle, so a whole node per role is the natural
+  placement. Neither role then spans nodes: Megatron's PP and DP traffic stays inside one node, and the four vLLM
+  servers need nothing from each other.
+- **The actor fits one node:** DP2 x PP2 is about 8 GB of weights, 16 GB of FP32 grads and 24 GB of optimizer state
+  per GPU, plus the strict layer's stacked expert copies and activations (gradient checkpointing on).
+- **Rollout gets four servers:** in the 8-GPU layout it had two. The gates don't depend on the count.
+- **Fresh Ray per arm:** `stage.sh` starts a Ray head on the node it runs on, with the driver, and a worker on the
+  other node through `srun --overlap`. Both run the same script, so they get the same environment. At the end of
+  the arm it stops Ray and this account's leftover AReaL and vLLM processes on both nodes.
+- **Smaller worker requests:** each worker asks for 4 CPUs and 64 GB in place of 8 and 96, so four fit in one
+  node's Ray resources.
+
+**What changes from the 8-GPU plan:**
+- placement (above) and the Ray scheduler;
+- the actor is DP2 x PP2 (was DP3 x PP2);
+- rollout runs 4 servers (was 2);
+- `NCCL_RUNTIME_CONNECT=0` is set for both layouts, because Megatron runs PP2.
+
+The workflow, data, steps, batch, R3 settings, gates and caps are the same.
+
+**New risks with two nodes:**
+- **Ray across nodes:** the worker must join within 300 s. `H3/ray.txt` and `H3/ray-*.log` record it.
+- **Weight update across nodes:** xccl means NCCL from the Megatron node to the four vLLM servers on the other node.
+  This is the first cross-node NCCL in this package, so pass the bundle's `cluster_env.sh` as `<CLUSTER_ENV>` (as
+  in the task 22/23 runs) for the cluster's NCCL and network settings.
+- **PP2 setup:** `NCCL_RUNTIME_CONNECT=0` is set because NCCL's lazy connect has hung PP p2p setup before.
+- **Actor memory:** DP2 x PP2 is estimated at about 60 GB per GPU on 80 GB. An out-of-memory error shows in
+  `run.log`.
+- **Ray resources:** if a node gives Ray fewer than 16 CPUs or 256 GB, the placement group waits and the arm ends at
+  its cap. `ray-head.log` shows the resources.
 
 ## Commits
 
@@ -146,6 +180,8 @@ B200-tested AReaL commit.
 - `<MODEL>`, `<GSM8K>`: as above.
 - `<PY>`: the bundle venv's `python`.
 - `<PART>`, `<ACCOUNT>`: your Slurm partition and account. Job names stay `exp`.
+- `<CLUSTER_ENV>`: the AReaL bundle's `cluster_env.sh` (CUDA, NCCL and network settings), as in the task 22/23 runs.
+  `stage.sh` sources it first on every node, then sets its own variables.
 
 ## Rules
 
@@ -173,7 +209,33 @@ mkdir -p <OUT>
 cp <RLK>/h100-handoff/rfc872-t25-vllm-r3-20261211/README.md <OUT>/README-t25-vllm-r3.md
 ```
 
-## Run (one node, 8 GPUs)
+## Run on 4-GPU nodes
+
+**H1 + H2: one 4-GPU node, 1 h 15 min.**
+```bash
+srun -p <PART> -A <ACCOUNT> -J exp -N 1 --gres=gpu:4 -t 01:15:00 \
+  env PATH=$(dirname <PY>):$PATH bash <RLK>/h100-handoff/rfc872-t25-vllm-r3-20261211/stage.sh \
+  <RLK> <AREAL> <OUT> <MODEL> <GSM8K> H12 <CLUSTER_ENV>
+```
+`H12` runs H1 on GPU 0 and H2 on GPU 1, side by side.
+
+**H3: two 4-GPU nodes, 2 h**, after H12 or in parallel with it on other nodes.
+```bash
+sbatch -p <PART> -A <ACCOUNT> -J exp -N 2 --ntasks-per-node=1 --gres=gpu:4 --exclusive -t 02:00:00 \
+  --wrap "env PATH=$(dirname <PY>):\$PATH bash <RLK>/h100-handoff/rfc872-t25-vllm-r3-20261211/stage.sh <RLK> <AREAL> <OUT> <MODEL> <GSM8K> H3X <CLUSTER_ENV>"
+```
+- **Where to run it:** `stage.sh` must run on one node of a 2-node allocation, for example the batch step above or
+  `srun --overlap -N 1 -n 1 -w <first node>` inside a held 2-node allocation. `SLURM_JOB_NODELIST` must list both
+  nodes.
+- **What it starts:** the Ray worker on the other node, with `srun --overlap -N 1 -n 1 -w <other node>`.
+- **Slurm variables:** both Ray daemons start without the Slurm step's `SLURM_*` variables. AReaL's RPC server
+  takes `SLURM_PROCID` over `--worker-index`, so with them every worker registers as index 0.
+- **Ports:** the Ray port is 26391. Set `T25_RAY_PORT` only if that port is taken.
+- **Leftovers:** at the end of each arm it kills this account's leftover Ray, AReaL and vLLM processes on both nodes.
+
+If an allocation is lost part way, rerun only what is missing (`H1`, `H2`, `H12` or `H3X`).
+
+## Alternative: one 8-GPU node
 
 ```bash
 srun -p <PART> -A <ACCOUNT> -J exp -N 1 --gres=gpu:8 --exclusive -t 03:00:00 \
@@ -181,9 +243,8 @@ srun -p <PART> -A <ACCOUNT> -J exp -N 1 --gres=gpu:8 --exclusive -t 03:00:00 \
   <RLK> <AREAL> <OUT> <MODEL> <GSM8K> ALL
 ```
 
-`ALL` runs H1 and H2 side by side (GPUs 0 and 1), then H3 on all 8. If the allocation is lost part way, rerun only
-what is missing (`H1`, `H2` or `H3` in place of `ALL`). H3 needs the whole node to itself: at the end of each arm it
-kills this account's leftover AReaL and vLLM processes on the node.
+`ALL` runs H1 and H2 side by side (GPUs 0 and 1), then H3 with `h3.yaml` on all 8 (local scheduler,
+`vllm:d2p1t1` + `megatron:d3p2t1`). H3 needs the whole node to itself.
 
 ## Results
 

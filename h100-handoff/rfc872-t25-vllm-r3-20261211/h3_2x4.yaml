@@ -1,0 +1,196 @@
+# #872 task 25 vLLM R3 handoff, H3 on two 4-GPU nodes (stage H3X). Same workflow, loss, data, steps,
+# batch and R3 settings as h3.yaml (the one-node, 8-GPU variant); only the placement differs:
+#   scheduler ray, 2 nodes x 4 GPUs (stage.sh starts the Ray cluster per arm);
+#   rollout vllm:d4p1t1: 4 servers, TP1 (strict rollout needs all experts on one GPU), one node;
+#   actor megatron:d2p2t1: 4 GPUs (the strict training binding needs TP = EP = 1), the other node.
+#     DP2 x PP2: each rank holds half the layers (~4.1 B parameters); with the distributed
+#     optimizer that is about 8 GB weights + 16 GB FP32 grads + 24 GB optimizer state, plus the
+#     strict layer's stacked expert copies and activations (gradient checkpointing on).
+# Ray packs each role's four one-GPU workers into one 4-GPU bundle, so neither role spans nodes;
+# the only cross-node traffic is rollout requests and the weight update (xccl, NCCL across nodes).
+# Workers ask for less CPU and memory than h3.yaml (4 CPUs, 64 GB): four of them must fit in one
+# node's Ray resources.
+experiment_name: t25-vllm-r3
+trial_name: arm
+seed: 1
+enable_offload: false
+total_train_epochs: 1
+total_train_steps: 4
+tokenizer_path: ${actor.path}
+
+cluster:
+  n_nodes: 2
+  n_gpus_per_node: 4
+  fileroot: ${oc.env:H3_RUN}/fileroot
+  name_resolve:
+    type: nfs
+    nfs_record_root: ${oc.env:H3_RUN}/name_resolve
+
+scheduler:
+  type: ray
+
+rollout:
+  backend: "vllm:d4p1t1"
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+  max_concurrent_rollouts: 32
+  queue_size: null
+  consumer_batch_size: ${train_dataset.batch_size}
+  # synchronous: every training forward sees the weights that generated its rollouts
+  max_head_offpolicyness: 0
+  enable_rollout_tracing: false
+  scheduling_spec: ${actor.scheduling_spec}
+  scheduling_strategy:
+    type: separation
+  tokenizer_path: ${tokenizer_path}
+  dump_to_file: false
+  agent:
+    mode: inline
+    export_style: individual
+    turn_discount: 1.0
+  return_routed_experts: true
+
+gconfig:
+  n_samples: 4
+  min_new_tokens: 0
+  max_new_tokens: 512
+  max_tokens: 1024
+  greedy: false
+  temperature: 1.0
+
+actor:
+  backend: "megatron:d2p2t1"
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  path: ${oc.env:H3_MODEL}
+  init_from_scratch: false
+  disable_dropout: true
+  gradient_checkpointing: true
+  dtype: bfloat16
+  mb_spec:
+    max_tokens_per_mb: 4096
+  optimizer:
+    type: adam
+    lr: 1e-6
+    weight_decay: 0.003
+    beta1: 0.9
+    beta2: 0.999
+    eps: 1e-8
+    lr_scheduler_type: constant
+    gradient_clipping: 1.0
+    warmup_steps_proportion: 0.001
+  weight_update_mode: xccl
+  eps_clip: 0.4
+  temperature: ${gconfig.temperature}
+  reward_scaling: 10.0
+  reward_bias: -0.5
+  kl_ctl: 0.0
+  ppo_n_minibatches: 1
+  recompute_logprob: true
+  use_decoupled_loss: true
+  rejection_sampling:
+    metric: ratio
+    upper: 5.0
+  reward_norm:
+    mean_level: group
+    std_level: group
+    group_size: ${gconfig.n_samples}
+  adv_norm:
+    mean_level: batch
+    std_level: batch
+  max_new_tokens: ${gconfig.max_new_tokens}
+  megatron:
+    bridge_type: mbridge
+    enable_router_replay: true
+    moe_router_fusion: false
+    numerics_backend: t25_r3_backend:make
+  scheduling_spec:
+    - task_type: worker
+      cpu: 4
+      gpu: 1
+      mem: 64
+      port_count: 2
+      cmd: python3 -m areal.infra.rpc.rpc_server
+      env_vars:
+        PYTHONPATH: ${oc.env:H3_PYTHONPATH}
+        VLLM_PLUGINS: t25_r3
+        RL_KERNEL_VLLM_STRICT_MOE: ${oc.env:RL_KERNEL_VLLM_STRICT_MOE}
+        RL_KERNEL_MEGATRON_STRICT_MOE: ${oc.env:RL_KERNEL_MEGATRON_STRICT_MOE}
+        RL_KERNEL_STRICT_MOE_DRY_RUN: ${oc.env:RL_KERNEL_STRICT_MOE_DRY_RUN,""}
+        CUBLAS_WORKSPACE_CONFIG: ${oc.env:CUBLAS_WORKSPACE_CONFIG}
+        CUBLASLT_WORKSPACE_SIZE: ${oc.env:CUBLASLT_WORKSPACE_SIZE}
+        T25_R3_PROBE_DIR: ${oc.env:H3_RUN}/probe
+        T25_R3_MARKS: ${oc.env:H3_RUN}/marks
+        T25_RLK: ${oc.env:T25_RLK}
+        TRITON_CACHE_DIR: ${oc.env:TRITON_CACHE_DIR}
+        NCCL_TIMEOUT: "600"
+        NCCL_RUNTIME_CONNECT: "0"
+        PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+
+ref: null
+critic: null
+teacher: null
+
+vllm:
+  model: ${actor.path}
+  seed: ${seed}
+  skip_tokenizer_init: false
+  dtype: ${actor.dtype}
+  max_model_len: 2048
+  gpu_memory_utilization: 0.8
+  enforce_eager: true
+
+train_dataset:
+  path: ${oc.env:H3_GSM8K}
+  type: rl
+  split: train
+  batch_size: 8
+  shuffle: true
+  pin_memory: true
+  num_workers: 4
+  drop_last: true
+  max_length: 1024
+  scheduling_spec: null
+
+valid_dataset: null
+
+saver:
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+  freq_epochs: null
+  freq_steps: null
+  freq_secs: null
+
+recover:
+  mode: disabled
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+  freq_epochs: null
+  freq_steps: null
+  freq_secs: null
+
+evaluator:
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+  freq_epochs: null
+  freq_steps: null
+  freq_secs: null
+
+stats_logger:
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+  wandb:
+    mode: disabled
+
+perf_tracer:
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+  enabled: false
+  session_tracer:
+    enabled: false
