@@ -1,0 +1,722 @@
+From 0d1ba7d9f921635c9293b990fc36abae5e916213 Mon Sep 17 00:00:00 2001
+From: Wenbo Ji <36562829+fusheng-ji@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 20:13:29 +0000
+Subject: [PATCH] feat(r3): support router replay with vLLM rollout
+
+R3 was SGLang-only: the trainer refused vLLM with return_routed_experts.
+vLLM records routes itself (--enable-return-routed-experts puts a
+capture hook on each FusedMoE router), so this wires them through:
+
+- vLLMConfig.enable_return_routed_experts renders the server flag; the
+  trainer (_enable_r3_capture, shared with SGLang) and the SPMD vLLM
+  launcher set it with rollout.return_routed_experts, plus Megatron
+  router replay. The two vLLM refusals are gone; R3 still requires a
+  Megatron actor.
+- Newer vLLM returns choices[i].routed_experts (base64 .npy of
+  [tokens - 1, layers, top_k]); vLLM 0.19.1 keeps the routes on the
+  engine output only. The AReaL vLLM server now patches
+  request_output_to_completion_response to add the same field in the
+  same format when vLLM lacks it, so the client decodes one format.
+- decode_vllm_routed_experts checks the row count (prompt + completion
+  - 1, as for SGLang) and returns int32 [tokens, layers * top_k];
+  parse_vllm_generation_response fills HttpGenerationResult.
+  routed_experts, which the existing abort/resubmit accumulation uses.
+
+Out of scope: the v2 data-proxy path, chat-completion requests and
+expert-parallel vLLM layouts.
+
+Signed-off-by: Wenbo Ji <36562829+fusheng-ji@users.noreply.github.com>
+---
+ areal/api/cli_args.py                      |   3 +
+ areal/engine/r3/__init__.py                |   2 +
+ areal/engine/r3/preprocess.py              |  44 +++
+ areal/engine/vllm_ext/areal_vllm_server.py |   7 +
+ areal/engine/vllm_ext/routed_experts.py    |  77 ++++++
+ areal/infra/launcher/vllm_server.py        |   3 +
+ areal/infra/remote_inf_engine.py           |   7 +-
+ areal/trainer/rl_trainer.py                |  24 +-
+ areal/utils/vllm_response.py               |  32 +++
+ docs/en/cli_reference.md                   |   1 +
+ docs/zh/cli_reference.md                   |   1 +
+ tests/test_vllm_r3_capture.py              | 294 +++++++++++++++++++++
+ 12 files changed, 480 insertions(+), 15 deletions(-)
+ create mode 100644 areal/engine/vllm_ext/routed_experts.py
+ create mode 100644 tests/test_vllm_r3_capture.py
+
+diff --git a/areal/api/cli_args.py b/areal/api/cli_args.py
+index b11429f6..febba9c0 100644
+--- a/areal/api/cli_args.py
++++ b/areal/api/cli_args.py
+@@ -2613,6 +2613,9 @@ class vLLMConfig:
+             "choices": ["triton", "flashinfer"],
+         },
+     )
++    # R3: record each token's routed experts (vLLM --enable-return-routed-experts).
++    # Set automatically when rollout.return_routed_experts is on.
++    enable_return_routed_experts: bool = False
+     # lora
+     enable_lora: bool = False
+     max_lora_rank: int = 16  # vllm's default
+diff --git a/areal/engine/r3/__init__.py b/areal/engine/r3/__init__.py
+index 299d603f..fee3900c 100644
+--- a/areal/engine/r3/__init__.py
++++ b/areal/engine/r3/__init__.py
+@@ -9,6 +9,7 @@ from areal.engine.r3.discovery import (
+ )
+ from areal.engine.r3.preprocess import (
+     decode_sglang_routed_experts,
++    decode_vllm_routed_experts,
+     preprocess_routed_experts_batch,
+ )
+ 
+@@ -16,6 +17,7 @@ __all__ = [
+     "NativeRouterReplayRef",
+     "R3MoEConfig",
+     "decode_sglang_routed_experts",
++    "decode_vllm_routed_experts",
+     "discover_native_router_replay",
+     "preprocess_routed_experts_batch",
+     "resolve_r3_moe_config",
+diff --git a/areal/engine/r3/preprocess.py b/areal/engine/r3/preprocess.py
+index da1e11f3..09a0f612 100644
+--- a/areal/engine/r3/preprocess.py
++++ b/areal/engine/r3/preprocess.py
+@@ -2,6 +2,7 @@
+ 
+ from __future__ import annotations
+ 
++import io
+ from collections.abc import Sequence
+ 
+ import numpy as np
+@@ -63,6 +64,49 @@ def decode_sglang_routed_experts(
+     return flat.reshape(num_sgl_tokens, -1)
+ 
+ 
++def decode_vllm_routed_experts(
++    raw_routed_experts: str,
++    *,
++    prompt_tokens: int,
++    completion_tokens: int,
++    source: str,
++) -> np.ndarray:
++    """Decode vLLM's base64 ``.npy`` routed_experts into int32 ``[tokens, flat_dim]``.
++
++    vLLM sends ``(prompt + completion - 1, num_layers, top_k)``: the last sampled
++    token has not been forwarded, so it has no route (the same row count as SGLang).
++    The dtype may be uint8, uint16 or int32.
++    """
++
++    num_tokens = int(prompt_tokens) + int(completion_tokens) - 1
++    try:
++        decoded = pybase64.b64decode(raw_routed_experts.encode("ascii"))
++        arr = np.load(io.BytesIO(decoded), allow_pickle=False)
++    except Exception as exc:
++        raise r3_error(
++            "Failed to decode vLLM routed_experts",
++            source=source,
++            prompt_tokens=prompt_tokens,
++            completion_tokens=completion_tokens,
++        ) from exc
++    if arr.ndim != 3 or not np.issubdtype(arr.dtype, np.integer):
++        raise r3_error(
++            "vLLM routed_experts must be an integer [tokens, layers, top_k] array",
++            source=source,
++            shape=arr.shape,
++            dtype=arr.dtype,
++        )
++    if arr.shape[0] != num_tokens:
++        raise r3_error(
++            "vLLM routed_experts row count does not match prompt + completion - 1",
++            source=source,
++            rows=arr.shape[0],
++            prompt_tokens=prompt_tokens,
++            completion_tokens=completion_tokens,
++        )
++    return np.ascontiguousarray(arr.reshape(arr.shape[0], -1), dtype=np.int32)
++
++
+ def _reshape_routed_experts(
+     routed_experts: np.ndarray,
+     *,
+diff --git a/areal/engine/vllm_ext/areal_vllm_server.py b/areal/engine/vllm_ext/areal_vllm_server.py
+index f5e60225..4a846d9b 100644
+--- a/areal/engine/vllm_ext/areal_vllm_server.py
++++ b/areal/engine/vllm_ext/areal_vllm_server.py
+@@ -394,6 +394,13 @@ if __name__ == "__main__":
+     # Patch build_app so run_server uses our version
+     _api_server_module.build_app = _areal_build_app
+ 
++    # R3: return routed experts from /v1/completions on vLLM without the field.
++    from areal.engine.vllm_ext.routed_experts import (
++        install_completion_routed_experts_patch,
++    )
++
++    install_completion_routed_experts_patch()
++
+     cli_env_setup()
+     parser = FlexibleArgumentParser(
+         description="vLLM OpenAI-Compatible RESTful API server."
+diff --git a/areal/engine/vllm_ext/routed_experts.py b/areal/engine/vllm_ext/routed_experts.py
+new file mode 100644
+index 00000000..c8318828
+--- /dev/null
++++ b/areal/engine/vllm_ext/routed_experts.py
+@@ -0,0 +1,77 @@
++# SPDX-License-Identifier: Apache-2.0
++
++"""Return vLLM's routed experts (R3) from ``/v1/completions`` on vLLM without the field.
++
++With ``--enable-return-routed-experts`` vLLM records each token's routed expert ids and
++puts them on ``CompletionOutput.routed_experts`` (``[tokens - 1, layers, top_k]``).
++Newer vLLM (e.g. 0.30) also returns them as ``choices[i].routed_experts``, a base64
++``.npy`` string. vLLM 0.19.1 keeps them on the engine output only; this patch adds the
++same field, in the same format, to each completion choice, so the client decodes one
++format on every vLLM version. It does nothing when vLLM already has the field.
++"""
++
++from __future__ import annotations
++
++import io
++from typing import Any
++
++import numpy as np
++import pybase64
++
++_PATCH_MARKER = "_areal_routed_experts_patch"
++
++
++def encode_routed_experts(routed_experts: np.ndarray) -> str:
++    """Base64 ``.npy`` bytes: the format of vLLM's native ``routed_experts`` field."""
++
++    with io.BytesIO() as buffer:
++        np.save(buffer, np.asarray(routed_experts), allow_pickle=False)
++        return pybase64.b64encode(buffer.getbuffer()).decode("ascii")
++
++
++def install_completion_routed_experts_patch(
++    serving_cls: Any | None = None, choice_cls: Any | None = None
++) -> bool:
++    """Patch ``request_output_to_completion_response`` to attach routed experts.
++
++    Returns True when the patch is (or already was) installed, False when vLLM
++    returns the field natively. The classes are parameters for tests only.
++    """
++
++    if choice_cls is None:
++        from vllm.entrypoints.openai.completion.protocol import CompletionResponseChoice
++
++        choice_cls = CompletionResponseChoice
++    if "routed_experts" in getattr(choice_cls, "model_fields", {}):
++        return False
++    if serving_cls is None:
++        from vllm.entrypoints.openai.completion.serving import OpenAIServingCompletion
++
++        serving_cls = OpenAIServingCompletion
++    original = serving_cls.request_output_to_completion_response
++    if getattr(original, _PATCH_MARKER, False):
++        return True
++
++    def request_output_to_completion_response(self, final_res_batch, *args, **kwargs):
++        response = original(self, final_res_batch, *args, **kwargs)
++        # One choice per CompletionOutput, in batch order (vLLM builds them that way).
++        outputs = [output for res in final_res_batch for output in res.outputs]
++        if len(outputs) != len(response.choices):
++            raise RuntimeError(
++                "routed_experts patch: completion choices do not match engine outputs "
++                f"({len(response.choices)} vs {len(outputs)})"
++            )
++        for choice, output in zip(response.choices, outputs):
++            routed = getattr(output, "routed_experts", None)
++            if routed is not None:
++                # OpenAIBaseModel allows extra fields; they are serialized.
++                setattr(choice, "routed_experts", encode_routed_experts(routed))
++        return response
++
++    setattr(request_output_to_completion_response, _PATCH_MARKER, True)
++    setattr(
++        serving_cls,
++        "request_output_to_completion_response",
++        request_output_to_completion_response,
++    )
++    return True
+diff --git a/areal/infra/launcher/vllm_server.py b/areal/infra/launcher/vllm_server.py
+index 3882cf70..810a509c 100644
+--- a/areal/infra/launcher/vllm_server.py
++++ b/areal/infra/launcher/vllm_server.py
+@@ -278,6 +278,9 @@ def launch_vllm_server(argv):
+     # Get CPU per GPU from rollout scheduling spec
+     rollout_spec = get_scheduling_spec(config.rollout)
+ 
++    if config.rollout.return_routed_experts:
++        config.vllm.enable_return_routed_experts = True
++
+     vllm_server = vLLMServerWrapper(
+         config.experiment_name,
+         config.trial_name,
+diff --git a/areal/infra/remote_inf_engine.py b/areal/infra/remote_inf_engine.py
+index ea13331b..5a968e23 100644
+--- a/areal/infra/remote_inf_engine.py
++++ b/areal/infra/remote_inf_engine.py
+@@ -1367,7 +1367,8 @@ class RemoteInfEngine(InferenceEngine):
+             ):
+                 if stop_reason != "abort":  # Only validate for successful generations
+                     raise RuntimeError(
+-                        "Requested return_routed_experts=True but received None from SGLang. "
++                        "Requested return_routed_experts=True but the inference server "
++                        "returned None. "
+                         "This usually means the model is not a MoE (Mixture of Experts) model. "
+                         "Please use a MoE model to get routed_experts information."
+                     )
+@@ -1390,7 +1391,7 @@ class RemoteInfEngine(InferenceEngine):
+             accumulated_versions.extend(
+                 [request_version] * len(gen_result.output_tokens)
+             )
+-            # Accumulate routed_experts for MoE models. SGLang returns routing
++            # Accumulate routed_experts for MoE models. SGLang and vLLM return routing
+             # for the full request prefix on abort/resubmit, so keep already
+             # accepted rows and append only the newly covered suffix.
+             if gen_result.routed_experts is not None:
+@@ -1400,7 +1401,7 @@ class RemoteInfEngine(InferenceEngine):
+                     consumed_rows = final_routed_experts.shape[0]
+                     if gen_result.routed_experts.shape[0] < consumed_rows:
+                         raise RuntimeError(
+-                            "SGLang routed_experts for a resubmitted request is "
++                            "routed_experts for a resubmitted request is "
+                             "shorter than the previously accumulated routing rows: "
+                             f"new_shape={gen_result.routed_experts.shape}, "
+                             f"accumulated_shape={final_routed_experts.shape}."
+diff --git a/areal/trainer/rl_trainer.py b/areal/trainer/rl_trainer.py
+index 7e029ebe..a8a52048 100644
+--- a/areal/trainer/rl_trainer.py
++++ b/areal/trainer/rl_trainer.py
+@@ -1705,9 +1705,7 @@ class PPOTrainer:
+         # Determine engine class and server args based on backend
+         rollout_backend = self.rollout_alloc.backend
+         if rollout_backend == "sglang":
+-            if self.config.rollout.return_routed_experts:
+-                self.config.sglang.enable_return_routed_experts = True
+-                self.config.actor.megatron.enable_router_replay = True
++            self._enable_r3_capture(rollout_backend)
+             if lora_path is not None and self.config.actor.use_lora:
+                 self.config.sglang.lora_paths = [
+                     f"{self.config.gconfig.lora_name}-v0={lora_path}"
+@@ -1729,10 +1727,7 @@ class PPOTrainer:
+                 # rather than an optional inference tuning flag.
+                 server_args["enable_memory_saver"] = True
+         elif rollout_backend == "vllm":
+-            if self.config.rollout.return_routed_experts:
+-                raise ValueError(
+-                    "return_routed_experts is not supported with vLLM backend. Please disable return_routed_experts or switch to SGLang backend."
+-                )
++            self._enable_r3_capture(rollout_backend)
+             if lora_path is not None and self.config.actor.use_lora:
+                 self.config.vllm.lora_modules = [
+                     f"{self.config.gconfig.lora_name}-v0={lora_path}"
+@@ -2162,6 +2157,16 @@ class PPOTrainer:
+         updated.setdefault("r3_topk", r3_config.topk)
+         return updated
+ 
++    def _enable_r3_capture(self, rollout_backend: str) -> None:
++        """R3: capture routes in the rollout server, replay them in the actor."""
++        if not self.config.rollout.return_routed_experts:
++            return
++        server_cfg = {"sglang": self.config.sglang, "vllm": self.config.vllm}[
++            rollout_backend
++        ]
++        server_cfg.enable_return_routed_experts = True
++        self.config.actor.megatron.enable_router_replay = True
++
+     def _validate_cfg(self):
+         """validate config for incompatible settings before weight initialization, to avoid wasted resources on spawning workers and loading models."""
+         rollout_backend = self.rollout_alloc.backend
+@@ -2203,11 +2208,6 @@ class PPOTrainer:
+                     f"got {rollout_backend!r}."
+                 )
+ 
+-        if rollout_backend == "vllm" and self.config.rollout.return_routed_experts:
+-            raise ValueError(
+-                "return_routed_experts is only supported with SGLang backend. "
+-                "Please disable return_routed_experts or switch to SGLang backend."
+-            )
+         if self.config.rollout.return_routed_experts and actor_backend != "megatron":
+             raise ValueError(
+                 "return_routed_experts requires actor.backend='megatron' because "
+diff --git a/areal/utils/vllm_response.py b/areal/utils/vllm_response.py
+index bcbd653a..560e9c5d 100644
+--- a/areal/utils/vllm_response.py
++++ b/areal/utils/vllm_response.py
+@@ -38,15 +38,47 @@ def parse_vllm_generation_response(
+                 "evidence is required."
+             )
+ 
++    routed_experts = _parse_routed_experts(response, meta_info)
++
+     if stop_reason == "abort" and len(output_tokens) == 0:
+         return HttpGenerationResult(
+             output_tokens=[],
+             output_logprobs=[],
+             stop_reason=stop_reason,
++            routed_experts=routed_experts,
+         )
+ 
+     return HttpGenerationResult(
+         output_tokens=output_tokens,
+         output_logprobs=output_logprobs,
+         stop_reason=stop_reason,
++        routed_experts=routed_experts,
++    )
++
++
++def _parse_routed_experts(response: dict[str, Any], choice: dict[str, Any]):
++    """Routes of a vLLM completion choice (``enable_return_routed_experts``), or None.
++
++    Newer vLLM (e.g. 0.30) returns ``choices[i].routed_experts`` natively; on vLLM
++    without the field (e.g. 0.19.1) AReaL's vLLM server adds it in the same format
++    (see ``areal.engine.vllm_ext.routed_experts``).
++    """
++
++    raw = choice.get("routed_experts")
++    if raw is None:
++        return None
++    from areal.engine.r3.asserts import r3_error
++    from areal.engine.r3.preprocess import decode_vllm_routed_experts
++
++    usage = response.get("usage") or {}
++    if "prompt_tokens" not in usage or "completion_tokens" not in usage:
++        raise r3_error(
++            "vLLM response has routed_experts but no token usage",
++            source="vLLM completion",
++        )
++    return decode_vllm_routed_experts(
++        raw,
++        prompt_tokens=usage["prompt_tokens"],
++        completion_tokens=usage["completion_tokens"],
++        source="vLLM completion",
+     )
+diff --git a/docs/en/cli_reference.md b/docs/en/cli_reference.md
+index 855378f5..5e65498d 100644
+--- a/docs/en/cli_reference.md
++++ b/docs/en/cli_reference.md
+@@ -729,6 +729,7 @@ https://docs.vllm.ai/en/stable/api/index.html for detailed documentation.
+ | `enable_sleep_mode`            | boolean                | `False`                                                             | -                                                                                       |
+ | `uvicorn_log_level`            | string                 | `"warning"`                                                         | -                                                                                       |
+ | `gdn_prefill_backend`          | string \| None         | `None`                                                              | GDN prefill backend for hybrid models like Qwen3.5. **Choices:** `triton`, `flashinfer` |
++| `enable_return_routed_experts` | boolean                | `False`                                                             | -                                                                                       |
+ | `enable_lora`                  | boolean                | `False`                                                             | -                                                                                       |
+ | `max_lora_rank`                | integer                | `16`                                                                | -                                                                                       |
+ | `max_loras`                    | integer                | `8`                                                                 | -                                                                                       |
+diff --git a/docs/zh/cli_reference.md b/docs/zh/cli_reference.md
+index c5a29147..c5dfad62 100644
+--- a/docs/zh/cli_reference.md
++++ b/docs/zh/cli_reference.md
+@@ -727,6 +727,7 @@ https://docs.vllm.ai/en/stable/api/index.html for detailed documentation.
+ | `enable_sleep_mode`            | boolean                | `False`                                                             | -                                                                                       |
+ | `uvicorn_log_level`            | string                 | `"warning"`                                                         | -                                                                                       |
+ | `gdn_prefill_backend`          | string \| None         | `None`                                                              | GDN prefill backend for hybrid models like Qwen3.5. **Choices:** `triton`, `flashinfer` |
++| `enable_return_routed_experts` | boolean                | `False`                                                             | -                                                                                       |
+ | `enable_lora`                  | boolean                | `False`                                                             | -                                                                                       |
+ | `max_lora_rank`                | integer                | `16`                                                                | -                                                                                       |
+ | `max_loras`                    | integer                | `8`                                                                 | -                                                                                       |
+diff --git a/tests/test_vllm_r3_capture.py b/tests/test_vllm_r3_capture.py
+new file mode 100644
+index 00000000..2a8f038a
+--- /dev/null
++++ b/tests/test_vllm_r3_capture.py
+@@ -0,0 +1,294 @@
++# SPDX-License-Identifier: Apache-2.0
++"""R3 with vLLM rollout: route capture, transport and decode."""
++
++from __future__ import annotations
++
++from types import SimpleNamespace
++from typing import Any
++
++import numpy as np
++import pytest
++
++from areal.api.cli_args import (
++    GenerationHyperparameters,
++    InferenceEngineConfig,
++    vLLMConfig,
++)
++from areal.api.io_struct import ModelRequest
++from areal.engine.r3.asserts import R3Error
++from areal.engine.r3.preprocess import decode_vllm_routed_experts
++from areal.engine.vllm_ext.routed_experts import (
++    encode_routed_experts,
++    install_completion_routed_experts_patch,
++)
++from areal.engine.vllm_remote import VLLMBackend
++from areal.infra import remote_inf_engine
++from areal.infra.remote_inf_engine import RemoteInfEngine
++from areal.utils.vllm_response import parse_vllm_generation_response
++
++LAYERS, TOPK = 3, 2
++
++
++def _routes(tokens: int, dtype=np.int32, start: int = 0) -> np.ndarray:
++    return (np.arange(tokens * LAYERS * TOPK) + start).reshape(
++        tokens, LAYERS, TOPK
++    ).astype(dtype) % 64
++
++
++def _vllm_response(
++    tokens: list[int],
++    finish_reason: str = "stop",
++    *,
++    routed: np.ndarray | None = None,
++    prompt_tokens: int | None = None,
++) -> dict[str, Any]:
++    choice: dict[str, Any] = {
++        "finish_reason": finish_reason,
++        "logprobs": {
++            "tokens": [f"token_id:{t}" for t in tokens],
++            "token_logprobs": [-0.1] * len(tokens),
++        },
++    }
++    if routed is not None:
++        choice["routed_experts"] = encode_routed_experts(routed)
++    response: dict[str, Any] = {"choices": [choice]}
++    if prompt_tokens is not None:
++        response["usage"] = {
++            "prompt_tokens": prompt_tokens,
++            "completion_tokens": len(tokens),
++        }
++    return response
++
++
++# ------------------------------------------------------------------ decode
++
++
++@pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.int32])
++def test_decode_vllm_routed_experts_flattens_to_int32(dtype):
++    routed = _routes(4, dtype)
++    decoded = decode_vllm_routed_experts(
++        encode_routed_experts(routed),
++        prompt_tokens=3,
++        completion_tokens=2,
++        source="test",
++    )
++    assert decoded.dtype == np.int32
++    np.testing.assert_array_equal(decoded, routed.reshape(4, -1).astype(np.int32))
++
++
++def test_decode_vllm_routed_experts_rejects_wrong_row_count():
++    with pytest.raises(R3Error, match="row count"):
++        decode_vllm_routed_experts(
++            encode_routed_experts(_routes(4)),
++            prompt_tokens=3,
++            completion_tokens=3,
++            source="test",
++        )
++
++
++@pytest.mark.parametrize(
++    "raw",
++    [
++        "not base64 npy",
++        encode_routed_experts(np.zeros((4, 6), dtype=np.int32)),
++        encode_routed_experts(np.zeros((4, 3, 2), dtype=np.float32)),
++    ],
++)
++def test_decode_vllm_routed_experts_rejects_bad_payloads(raw):
++    with pytest.raises(R3Error):
++        decode_vllm_routed_experts(
++            raw, prompt_tokens=3, completion_tokens=2, source="test"
++        )
++
++
++# ------------------------------------------------------------------ response
++
++
++def test_parse_vllm_response_with_routes():
++    result = parse_vllm_generation_response(
++        _vllm_response([7, 8], routed=_routes(4), prompt_tokens=3)
++    )
++    assert result.output_tokens == [7, 8]
++    np.testing.assert_array_equal(result.routed_experts, _routes(4).reshape(4, -1))
++
++
++def test_parse_vllm_response_without_routes_is_unchanged():
++    result = parse_vllm_generation_response(_vllm_response([7, 8], prompt_tokens=3))
++    assert result.routed_experts is None
++    assert result.output_tokens == [7, 8]
++
++
++def test_parse_vllm_response_routes_need_usage():
++    with pytest.raises(R3Error, match="usage"):
++        parse_vllm_generation_response(_vllm_response([7], routed=_routes(3)))
++
++
++def test_parse_vllm_abort_before_any_token_keeps_routes():
++    result = parse_vllm_generation_response(
++        _vllm_response([], "abort", routed=_routes(2), prompt_tokens=3)
++    )
++    assert result.output_tokens == [] and result.stop_reason == "abort"
++    assert result.routed_experts.shape == (2, LAYERS * TOPK)
++
++
++# ------------------------------------------------------------------ remote engine
++
++
++def _make_engine() -> RemoteInfEngine:
++    engine = RemoteInfEngine(
++        InferenceEngineConfig(backend="vllm:d1", return_routed_experts=True),
++        VLLMBackend(),
++    )
++    engine.addresses = ["mock-server"]
++    engine._workflow_executor = SimpleNamespace(is_paused=lambda: False)
++    return engine
++
++
++@pytest.mark.asyncio
++async def test_agenerate_vllm_r3_abort_resubmit_keeps_one_route_per_token(monkeypatch):
++    calls: list[dict[str, Any]] = []
++    first = _routes(4)  # prompt 3 + 2 generated - 1
++    second = np.concatenate([first, _routes(1, start=500)])  # prompt 5 + 1 - 1
++
++    async def mock_get_session():
++        return object()
++
++    async def mock_request(**kwargs):
++        calls.append(dict(kwargs["payload"]))
++        if len(calls) == 1:
++            return _vllm_response([100, 101], "abort", routed=first, prompt_tokens=3)
++        return _vllm_response([200], "stop", routed=second, prompt_tokens=5)
++
++    monkeypatch.setattr(
++        remote_inf_engine.workflow_context, "get_aiohttp_session", mock_get_session
++    )
++    monkeypatch.setattr(remote_inf_engine, "arequest_with_retry", mock_request)
++
++    resp = await _make_engine().agenerate(
++        ModelRequest(
++            input_ids=[1, 2, 3],
++            gconfig=GenerationHyperparameters(max_new_tokens=5, max_tokens=16),
++        )
++    )
++
++    assert calls[1]["prompt"] == [1, 2, 3, 100, 101]
++    assert resp.output_tokens == [100, 101, 200]
++    np.testing.assert_array_equal(resp.routed_experts, second.reshape(5, -1))
++
++
++@pytest.mark.asyncio
++async def test_agenerate_vllm_r3_missing_routes_raises(monkeypatch):
++    async def mock_get_session():
++        return object()
++
++    async def mock_request(**kwargs):
++        return _vllm_response([100], "stop", prompt_tokens=3)
++
++    monkeypatch.setattr(
++        remote_inf_engine.workflow_context, "get_aiohttp_session", mock_get_session
++    )
++    monkeypatch.setattr(remote_inf_engine, "arequest_with_retry", mock_request)
++
++    with pytest.raises(RuntimeError, match="returned None"):
++        await _make_engine().agenerate(
++            ModelRequest(
++                input_ids=[1, 2, 3],
++                gconfig=GenerationHyperparameters(max_new_tokens=1, max_tokens=16),
++            )
++        )
++
++
++# ------------------------------------------------------------------ launch flag
++
++
++def test_vllm_config_renders_routed_experts_flag():
++    cfg = vLLMConfig(model="m")
++    assert "--enable-return-routed-experts" not in vLLMConfig.build_cmd(cfg, 1, 1)
++    cfg.enable_return_routed_experts = True
++    assert "--enable-return-routed-experts" in vLLMConfig.build_cmd(cfg, 1, 1)
++
++
++# ------------------------------------------------------------------ server patch
++
++
++class _Choice:  # stands in for vLLM 0.19.1's CompletionResponseChoice (no field)
++    model_fields: dict[str, Any] = {"index": None, "text": None}
++
++
++class _Serving:
++    def request_output_to_completion_response(self, final_res_batch, request):
++        choices = [
++            SimpleNamespace(index=i)
++            for i, _ in enumerate(o for r in final_res_batch for o in r.outputs)
++        ]
++        return SimpleNamespace(choices=choices)
++
++
++def _batch(*routes):
++    return [
++        SimpleNamespace(outputs=[SimpleNamespace(routed_experts=r) for r in routes])
++    ]
++
++
++def test_server_patch_attaches_routes_in_the_native_format():
++    serving = type("Serving", (_Serving,), {})
++    assert install_completion_routed_experts_patch(serving, _Choice) is True
++    assert (
++        install_completion_routed_experts_patch(serving, _Choice) is True
++    )  # idempotent
++    routed = _routes(4, np.uint8)
++    response = serving().request_output_to_completion_response(
++        _batch(routed, None), request=None
++    )
++    first, second = response.choices
++    np.testing.assert_array_equal(
++        decode_vllm_routed_experts(
++            first.routed_experts, prompt_tokens=3, completion_tokens=2, source="t"
++        ),
++        routed.reshape(4, -1),
++    )
++    assert not hasattr(second, "routed_experts")
++
++
++def test_server_patch_skips_vllm_with_the_native_field():
++    serving = type("Serving", (_Serving,), {})
++    native = type("Choice", (), {"model_fields": {"routed_experts": None}})
++    original = serving.request_output_to_completion_response
++    assert install_completion_routed_experts_patch(serving, native) is False
++    assert serving.request_output_to_completion_response is original
++
++
++# ------------------------------------------------------------------ trainer config
++
++
++def _trainer(rollout_backend: str, actor_backend: str, r3: bool = True):
++    from areal.trainer.rl_trainer import PPOTrainer
++
++    trainer = object.__new__(PPOTrainer)
++    trainer.config = SimpleNamespace(
++        rollout=SimpleNamespace(return_routed_experts=r3),
++        sglang=SimpleNamespace(enable_return_routed_experts=False),
++        vllm=SimpleNamespace(enable_return_routed_experts=False),
++        actor=SimpleNamespace(
++            megatron=SimpleNamespace(enable_router_replay=False), use_lora=False
++        ),
++        enable_offload=False,
++    )
++    trainer.rollout_alloc = SimpleNamespace(backend=rollout_backend)
++    trainer.actor_alloc = SimpleNamespace(backend=actor_backend)
++    return trainer
++
++
++@pytest.mark.parametrize("backend", ["vllm", "sglang"])
++def test_enable_r3_capture_sets_server_flag_and_replay(backend):
++    trainer = _trainer(backend, "megatron")
++    trainer._enable_r3_capture(backend)
++    assert getattr(trainer.config, backend).enable_return_routed_experts is True
++    assert trainer.config.actor.megatron.enable_router_replay is True
++
++
++def test_enable_r3_capture_off_changes_nothing():
++    trainer = _trainer("vllm", "megatron", r3=False)
++    trainer._enable_r3_capture("vllm")
++    assert trainer.config.vllm.enable_return_routed_experts is False
++    assert trainer.config.actor.megatron.enable_router_replay is False
+-- 
+2.51.1
