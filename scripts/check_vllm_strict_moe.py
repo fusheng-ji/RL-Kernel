@@ -56,6 +56,13 @@ TINY = {
 }
 
 
+def model_shape(model: Path) -> dict[str, Any]:
+    """The MoE shape of ``model`` (its ``config.json``), so the check also runs on real models."""
+
+    config = json.loads((model / "config.json").read_text())
+    return {key: config[key] for key in TINY if key in config}
+
+
 def make_model(path: Path) -> None:
     import torch
     from transformers import Qwen3MoeConfig, Qwen3MoeForCausalLM
@@ -75,6 +82,7 @@ def prompts(count: int, length: int) -> list[dict[str, Any]]:
     import torch
 
     gen = torch.Generator().manual_seed(7)
+    # ids below the tiny vocabulary: valid, and the same prompts, on every model
     return [
         {
             "prompt_token_ids": torch.randint(
@@ -117,7 +125,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "mode": args.mode,
         "provenance": dict(operator.provenance),
     }
-    report["bound_ok"] = operator.bound_layers == TINY["num_hidden_layers"]
+    shape = model_shape(args.model)
+    report["shape"] = {
+        k: shape[k] for k in ("num_hidden_layers", "num_experts", "num_experts_per_tok")
+    }
+    report["bound_ok"] = operator.bound_layers == shape["num_hidden_layers"]
 
     captures: list[tuple[str, Any, Any, Any]] = []
 
@@ -137,9 +149,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         report["hooked_blocks"] = llm.apply_model(install_hooks)
     params = SamplingParams(temperature=0.0, max_tokens=args.max_tokens)
     spec = RouterSpec(
-        num_experts=TINY["num_experts"],
-        top_k=TINY["num_experts_per_tok"],
-        normalize_topk=TINY["norm_topk_prob"],
+        num_experts=shape["num_experts"],
+        top_k=shape["num_experts_per_tok"],
+        normalize_topk=shape["norm_topk_prob"],
     )
     if args.routed_experts:
         report["routed_experts"] = check_routed_experts(llm, params, args, captures, spec)
@@ -192,7 +204,8 @@ def check_routed_experts(
 
     from rl_engine.backends.cuda.moe.strict_moe import strict_moe_forward
 
-    layers = TINY["num_hidden_layers"]
+    shape = model_shape(args.model)
+    layers = shape["num_hidden_layers"]
     rows: list[dict[str, Any]] = []
     for prompt in prompts(args.prompts, args.prompt_len):
         captures.clear()
