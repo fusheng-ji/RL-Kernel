@@ -683,8 +683,24 @@ class H3GridActor:
                         f"shared LoRA needs CUDA parameters, {self.names[i]} is on {p.device}"
                     )
                 groups.setdefault(p.dtype, []).append(i)
+            # (kind, block, target, part) of every parameter, from the LoRA dicts themselves:
+            # targets and parts carry dots (``ff.net.0.proj`` / ``B.gate``), so names do not parse
+            keys: dict[int, tuple[str, int, str, str]] = {}
+            for index, block in enumerate(self.model.transformer_blocks):
+                lora = block.__dict__.get(pm.LORA_ATTR)
+                for target, parts in (lora or {}).get("tensors", {}).items():
+                    for part, t in parts.items():
+                        keys[id(t)] = ("block", index, target, part)
+            for index, block in enumerate(h3_lora.refiner_blocks(self.model)):
+                lora = block.__dict__.get(h3_lora.REFINER_ATTR)
+                for target, parts in (lora or {}).get("tensors", {}).items():
+                    for part, t in parts.items():
+                        keys[id(t)] = ("refiner", index, target, part)
+            missing = [self.names[i] for i, p in enumerate(self._params) if id(p) not in keys]
+            if missing:
+                raise ValueError(f"LoRA parameters outside the blocks' LoRA dicts: {missing[:3]}")
             buffers: list[torch.Tensor] = []
-            layout: list[tuple[str, int, int, tuple[int, ...]]] = []
+            layout: list[tuple[tuple[str, int, str, str], int, int, tuple[int, ...]]] = []
             with torch.no_grad():
                 for dtype, indices in groups.items():
                     # every view starts 512-byte aligned, as each parameter's own allocation did, so
@@ -700,7 +716,7 @@ class H3GridActor:
                         view = flat[offset : offset + p.numel()].view(p.shape)
                         view.copy_(p.data)
                         p.data = view
-                        layout.append((self.names[i], len(buffers), offset, tuple(p.shape)))
+                        layout.append((keys[id(p)], len(buffers), offset, tuple(p.shape)))
                     buffers.append(flat)
             torch.cuda.synchronize()
             props = torch.cuda.get_device_properties(buffers[0].device)

@@ -333,17 +333,13 @@ class H3OmniWorkerExtension:
             blocks = len(list(handle.binding.model.transformer_blocks))
             shards: list[dict[str, dict[str, torch.Tensor]]] = [{} for _ in range(blocks)]
             refiner: dict[int, dict[str, dict[str, torch.Tensor]]] = {}
-            for name, b, offset, shape in share["layout"]:
+            for (kind, index, target, part), b, offset, shape in share["layout"]:
                 n = 1
-                for s in shape:
-                    n *= s
+                for d in shape:
+                    n *= d
                 t = buffers[b][offset : offset + n].view(shape)
-                parts = name.split(".")
-                if parts[0] == "refiner":
-                    target = ".".join(parts[2:-1])
-                    refiner.setdefault(int(parts[1]), {}).setdefault(target, {})[parts[-1]] = t
-                else:
-                    shards[int(parts[0])].setdefault(".".join(parts[1:-1]), {})[parts[-1]] = t
+                into = shards[index] if kind == "block" else refiner.setdefault(index, {})
+                into.setdefault(target, {})[part] = t
             ref = [refiner[i] for i in sorted(refiner)] if refiner else None
             if ref:
                 h3_lora.require_provider_refiner(strict_boundaries=handle.binding.strict_boundaries)
