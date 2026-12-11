@@ -1,0 +1,15 @@
+R0 notes (2026-12-11, times CET)
+- setup.sh env and setup.sh data ran on a login node (same OS and CPU architecture as the GPU nodes; the GPU nodes have no network),
+  <H3W> on shared storage seen by every node. env 02:06:12-02:09:49 (217 s, "h3 env ok"); data 02:09:49-02:10:07 (18 s, "data ok").
+- setup.sh system: skipped (no root). The host (Ubuntu 22.04, not 24.04) already has ca-certificates, curl, git, iproute2, procps,
+  build-essential, libibverbs1, ibverbs-providers, librdmacm1; it does not have ffmpeg and libsndfile1 (R0-system-host.txt). uv 0.10.8
+  was already on PATH (the recipe's system step pins 0.11.9).
+- Weights reused, not downloaded: <H3W>/models/MiniMax-H3, larger_clap_general and imagebind_huge.pth are links to the copies the G6
+  rounds use. MiniMax-H3: every Hub download record of that copy is revision 42ed227ee7df40d41602854ae760620d6eb651fe (the recipe's pin);
+  larger_clap_general: revision ada0c23a36c4e8582805bb38fec3905903f18b41 (the pin); data then found every shard (FL2VA/transformer 13,
+  FL2VA/text_encoder 14, transformer 14, none missing) and checked the ImageBind sha256 (OK).
+- FA3 kernel: data printed "no Hopper GPU visible: the FA3 kernel is not staged" (login node). As the README says, the FA3 Hub cache of
+  round 2's task F (kernels-community/flash-attn3, revision 7cb368cf8278b583132eb72cbf312d54586df2e2) was copied into <H3W>/hf-home/hub,
+  with the 9 shared blob files its links point to (the shared object for torch-stable-abi29-cu130 has the same sha256 as the source).
+- setup.sh check runs on a GPU node before R1 (R0-check.log comes with R1-R3).
+- verl-omni was cloned by setup.sh at d87ba139312c5cb509fcdd05cc91086f2b92433f (clean). R0-pip-freeze.txt: uv pip freeze of <H3W>/venv.
