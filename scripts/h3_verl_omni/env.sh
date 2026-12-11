@@ -27,7 +27,8 @@ export VERL_OMNI_REPO=${VERL_OMNI_REPO:-https://github.com/fusheng-ji/verl-omni.
 export VERL_OMNI_COMMIT=${VERL_OMNI_COMMIT:-d87ba139312c5cb509fcdd05cc91086f2b92433f}
 export VERL_OMNI_DIR=${VERL_OMNI_DIR:-$SRC_DIR/verl-omni}
 if [[ -n ${H3_IN_CONTAINER:-} && -x /opt/h3-venv/bin/python ]]; then
-  export H3_VENV=/opt/h3-venv VERL_OMNI_DIR=/opt/verl-omni
+  # H3_VERL_OMNI_DIR: a verl-omni checkout on bound storage instead of the image's (experiments)
+  export H3_VENV=/opt/h3-venv VERL_OMNI_DIR=${H3_VERL_OMNI_DIR:-/opt/verl-omni}
 fi
 
 # --- Python packages: h3-env.lock.txt (torch 2.14.0+cu130, vLLM 0.33.0, vLLM-Omni 6039984e,

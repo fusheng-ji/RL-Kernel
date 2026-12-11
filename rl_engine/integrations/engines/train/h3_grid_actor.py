@@ -661,6 +661,62 @@ class H3GridActor:
 
         return h3_lora.lora_digests(self.model)
 
+    def share_lora(self) -> dict[str, Any]:
+        """CUDA IPC handles of this rank's LoRA, for a rollout worker on the same GPU to read in
+        place (PocketRL-style shared weights: the rollout holds no copy, nothing moves per step).
+
+        On the first call every LoRA parameter moves into one flat buffer per dtype and becomes a
+        view of it (same ``nn.Parameter`` objects, same values, so the optimizer and the blocks'
+        LoRA dicts are untouched); later calls return the same handles. The rollout must run this
+        rank's TP shards (``rollout_tp == tp``, no pipeline).
+        """
+
+        from torch.multiprocessing.reductions import reduce_tensor
+
+        if self.stage is not None:
+            raise ValueError("shared LoRA needs an actor without a pipeline")
+        if getattr(self, "_shared", None) is None:
+            groups: dict[torch.dtype, list[int]] = {}
+            for i, p in enumerate(self._params):
+                if p.device.type != "cuda":
+                    raise ValueError(
+                        f"shared LoRA needs CUDA parameters, {self.names[i]} is on {p.device}"
+                    )
+                groups.setdefault(p.dtype, []).append(i)
+            buffers: list[torch.Tensor] = []
+            layout: list[tuple[str, int, int, tuple[int, ...]]] = []
+            with torch.no_grad():
+                for dtype, indices in groups.items():
+                    # every view starts 512-byte aligned, as each parameter's own allocation did, so
+                    # the kernels that read it see the alignment they saw before
+                    align = max(1, 512 // torch.empty(0, dtype=dtype).element_size())
+                    starts, total = [], 0
+                    for i in indices:
+                        starts.append(total)
+                        total += -(-self._params[i].numel() // align) * align
+                    flat = torch.empty(total, dtype=dtype, device=self._params[indices[0]].device)
+                    for i, offset in zip(indices, starts):
+                        p = self._params[i]
+                        view = flat[offset : offset + p.numel()].view(p.shape)
+                        view.copy_(p.data)
+                        p.data = view
+                        layout.append((self.names[i], len(buffers), offset, tuple(p.shape)))
+                    buffers.append(flat)
+            torch.cuda.synchronize()
+            props = torch.cuda.get_device_properties(buffers[0].device)
+            self._shared = {
+                "buffers": buffers,  # keeps the storage alive while a rollout maps it
+                "share": {
+                    "tp": self.grid.tp,
+                    "tp_rank": self.grid.tp_rank,
+                    "scale": self.scale,
+                    "device_uuid": str(props.uuid),
+                    "handles": [reduce_tensor(b)[1] for b in buffers],
+                    "layout": layout,
+                },
+            }
+        return self._shared["share"]
+
     def lora_state(self, cut: tuple[int, int] | None = None) -> dict[str, Any]:
         """This rank's LoRA on the CPU, in the rollout's file format (on a pipeline: its stage's
         blocks, starting at ``first_block``).

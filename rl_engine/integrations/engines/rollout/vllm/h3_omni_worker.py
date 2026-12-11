@@ -287,6 +287,94 @@ class H3OmniWorkerExtension:
         )
         return h3_lora.lora_digests(handle.binding.model)
 
+    def rlk_h3_share_lora(
+        self, shares: list[dict[str, Any]], *, scale: float, expected: list[dict[str, str]]
+    ) -> list[dict[str, str]]:
+        """Bind the LoRA of the actor rank on this GPU in place (``H3GridActor.share_lora``).
+
+        ``shares[r]`` / ``expected[r]`` are the CUDA IPC handles and digests of the actor's TP
+        rank ``r``. The blocks' LoRA tensors become views of the actor's parameters: the actor's
+        optimizer steps are what the next rollout reads, and no file or copy moves per step.
+        The actor must sit on the same physical GPU (device UUID). All ranks or none, as
+        ``rlk_h3_load_lora``; the installed digests must equal the actor's.
+        """
+
+        from torch.multiprocessing.reductions import rebuild_cuda_tensor
+
+        from rl_engine.validation.models import h3_lora
+        from rl_engine.validation.models import h3_parallel_model as pm
+
+        handle = self._rlk_handle()
+        grid = handle.binding.grid
+        restore = h3_lora.lora_snapshot(handle.binding.model)
+
+        def share() -> dict[str, str]:
+            share = shares[grid.tp_rank]
+            if (share["tp"], share["tp_rank"]) != (grid.tp, grid.tp_rank):
+                raise ValueError(
+                    f"actor share of tp={share['tp']} rank {share['tp_rank']} "
+                    f"for rollout tp={grid.tp} "
+                    f"rank {grid.tp_rank}"
+                )
+            if float(share["scale"]) != float(scale):
+                raise ValueError(f"the share's scale {share['scale']} differs from {scale}")
+            device = torch.cuda.current_device()
+            uuid = str(torch.cuda.get_device_properties(device).uuid)
+            if uuid != share["device_uuid"]:
+                raise ValueError(
+                    f"actor GPU {share['device_uuid']} is not this worker's GPU {uuid}"
+                )
+            buffers = []
+            for args in share["handles"]:
+                args = list(args)
+                args[6] = device  # the sender's index; the processes may see different device lists
+                args[10] = False  # requires_grad
+                buffers.append(rebuild_cuda_tensor(*args))
+            blocks = len(list(handle.binding.model.transformer_blocks))
+            shards: list[dict[str, dict[str, torch.Tensor]]] = [{} for _ in range(blocks)]
+            refiner: dict[int, dict[str, dict[str, torch.Tensor]]] = {}
+            for name, b, offset, shape in share["layout"]:
+                n = 1
+                for s in shape:
+                    n *= s
+                t = buffers[b][offset : offset + n].view(shape)
+                parts = name.split(".")
+                if parts[0] == "refiner":
+                    target = ".".join(parts[2:-1])
+                    refiner.setdefault(int(parts[1]), {}).setdefault(target, {})[parts[-1]] = t
+                else:
+                    shards[int(parts[0])].setdefault(".".join(parts[1:-1]), {})[parts[-1]] = t
+            ref = [refiner[i] for i in sorted(refiner)] if refiner else None
+            if ref:
+                h3_lora.require_provider_refiner(strict_boundaries=handle.binding.strict_boundaries)
+            got = h3_lora.install_lora_shards(
+                handle.binding.model,
+                shards,
+                grid.tp,
+                grid.tp_rank,
+                scale=scale,
+                expected=expected[grid.tp_rank],
+                device=buffers[0].device,
+                refiner=ref,
+            )
+            # the views must alias the actor's memory, not a copy
+            first = handle.binding.model.transformer_blocks[0].__dict__
+            held = {
+                t.untyped_storage().data_ptr()
+                for parts_ in first[pm.LORA_ATTR]["tensors"].values()
+                for t in parts_.values()
+            }
+            if not held <= {b.untyped_storage().data_ptr() for b in buffers}:
+                raise RuntimeError("the installed LoRA does not alias the actor's buffers")
+            self._rlk_h3_shared_lora = buffers
+            return got
+
+        results, failed = _gather(_run(share))
+        if failed:
+            restore()
+            raise RuntimeError(f"rlk_h3_share_lora refused on TP ranks {failed}; no rank changed")
+        return results
+
     def rlk_h3_load_lora(self, source: str, *, scale: float) -> list[dict[str, str]]:
         """Install the LoRA shards the actor's TP rank ``r`` saved for rollout rank ``r``.
 
