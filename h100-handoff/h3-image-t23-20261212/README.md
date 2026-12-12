@@ -36,7 +36,7 @@ Three clean checkouts, outside any RL-Kernel tree, on a file system the node see
 ```bash
 # verl: as T22
 git init -q <VERL> && git -C <VERL> fetch --depth 1 https://github.com/verl-project/verl.git 2b4ed6826a39205838d0ca004bdd942334dbe4b6 && git -C <VERL> checkout -q FETCH_HEAD
-# verl-omni: the R/R branch (fork), upstream 197444136 + the binding  {PIN: push pending, see "Pushes needed"}
+# verl-omni: the R/R branch rl-kernel/h3-image-rr (fork), upstream 197444136 + the binding
 git init -q <VOMNI> && git -C <VOMNI> fetch --depth 1 https://github.com/fusheng-ji/verl-omni.git 1a22fec2f2f6fbcc65aea8aebf7fa8f9f8d9847b && git -C <VOMNI> checkout -q FETCH_HEAD
 # RL-Kernel: the merge of #1030's head 251c3f79c and #886's head e03148e13, both public. This recreates
 # commit 829fbd0ca exactly (same tree, parents, author, date and message), so nothing has to be pushed for it.
@@ -203,12 +203,3 @@ What the table shows:
 - Its `old_log_prob` and LoRA sync are about 2x faster.
 - The whole step is about 7 % faster.
 - One seed each: the reward curves are reported, not compared for significance.
-
-## Pushes needed
-
-To be removed before this handoff is sent. Each push needs Wenbo's OK.
-
-1. verl-omni: push the branch `rl-kernel/h3-image-rr` (tip `1a22fec2f2f6fbcc65aea8aebf7fa8f9f8d9847b`) to `fusheng-ji/verl-omni`, then drop the `{PIN}` note in "Code".
-2. This handoff: push `handoff/h100-h3-image-20261123` (the commit adding this folder) to the fork.
-
-RL-Kernel needs no push: `829fbd0ca` is recreated from two public commits (see "Code").
