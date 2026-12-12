@@ -9,8 +9,8 @@ placeholders, then refuses any file that still holds a value from <run>/.private
 
 Real-weight results carry statistics and pass/fail only: in every ``row*.json`` any hex
 digest under ``real_block1`` or in a run whose ``fixture`` / ``name`` says ``real``
-becomes ``<real-weight-digest>``, and in the logs any hex digest on a line naming ``real`` is replaced
-the same way. Private dotted IPv4 addresses (10/8, 172.16/12, 192.168/16, also
+becomes ``<real-weight-digest>``, and in the logs any hex digest on a line naming ``real``
+is replaced the same way. Private dotted IPv4 addresses (10/8, 172.16/12, 192.168/16, also
 URL-encoded) become ``<ip>``.
 """
 

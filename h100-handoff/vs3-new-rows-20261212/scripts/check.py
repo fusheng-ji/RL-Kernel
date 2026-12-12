@@ -39,6 +39,7 @@ S1_GATES = (
     "row39",
 )
 WEIGHT_ONLY = ("row03", "row06_07")
+RUN_COVERAGE = ("row27", "row28")
 
 
 def verdict(doc: dict[str, Any]) -> bool | None:
@@ -48,7 +49,9 @@ def verdict(doc: dict[str, Any]) -> bool | None:
     return None
 
 
-def coverage(doc: dict[str, Any]) -> int | None:
+def coverage(doc: dict[str, Any], name: str = "") -> int | None:
+    if name in RUN_COVERAGE and isinstance(doc.get("runs"), list):
+        return len(doc["runs"])  # the real-weight arms add runs, not checks
     for key in ("n_checks", "gated"):
         if key in doc:
             return int(doc[key])
@@ -84,7 +87,8 @@ def main() -> int:
     args = ap.parse_args()
     mode_path = args.run / "mode.txt"
     mode = mode_path.read_text().strip() if mode_path.exists() else "weights"
-    ref = json.loads(args.reference.read_text()).get(mode, {}).get(args.stage, {})
+    refs = json.loads(args.reference.read_text())
+    ref = refs.get(mode, {}).get(args.stage) or refs.get(args.stage, {})
     ok = True
     lines: list[str] = [f"mode: {mode}"]
 
@@ -124,7 +128,7 @@ def main() -> int:
                 ok = False
                 continue
             doc = json.loads(path.read_text())
-            v, n = verdict(doc), coverage(doc)
+            v, n = verdict(doc), coverage(doc, name)
             want = ref.get(name, {}).get("coverage")
             note = "" if want is None or n == want else f"  coverage {n} vs B200 {want}: FINDING"
             lines.append(f"{name}: {'PASS' if v else 'FAIL'} ({n} checks){note}")
