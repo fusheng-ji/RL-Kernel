@@ -1,0 +1,11 @@
+RFC #1103 snapshot export on H100, second run with a system ptxas (handoff fcd0b31ee, README "Run" as written; user 2026-12-13): one H100 of a 2 x 4 H100 job (node-a), one step, CUDA_VISIBLE_DEVICES=0
+- RLK = a fresh checkout at fcd0b31ee (rl_engine tree 98fc68e322a39d648006310b55a905758f49d00a = main 16515290b), clean
+- PY = <PY>: python 3.12.13 torch 2.14.0+cu130 triton 3.8.0 (arms gpu_triton_bundled, gpu_torchref, gpu_triton_sysptxas)
+- PY2 = <PY2>: python 3.12.15 torch 2.13.0+cu130 triton 3.7.1 (arm gpu_triton_py2)
+- system ptxas = <PTXAS>: Build cuda_13.0.r13.0/compiler.36424714_0. This is OUR CUDA 13.0 toolkit's ptxas, not the node's:
+  the node has no /usr/local/cuda* and no ptxas on PATH (the first run, results/rfc1103/, skipped gpu_triton_sysptxas: system_ptxas=none).
+- deviation (launch remedy, user 2026-12-13): <CUDA13>/bin was put first on PATH for this run.sh only (PATH=<CUDA13>/bin:$PATH bash run.sh),
+  so run.sh's 'command -v ptxas' finds <PTXAS>; the B200 reference's system ptxas is 13.0 too. CUDA_HOME not set; no NCCL_* / TRITON_* variable
+  set; nothing installed or built. Same RLK worktree, PY, PY2 and GPU as the first run.
+- Triton caches: run.sh's node-local /tmp/rfc1103.* folders, removed after the run (ours)
+- step exit 0
