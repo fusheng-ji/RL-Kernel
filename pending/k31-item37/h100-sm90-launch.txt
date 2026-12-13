@@ -1,0 +1,14 @@
+Launch (K3.1 item 37 SM90, H100): one 2 x 4 H100 job; S0, S1 on node-a, S2 on both nodes, S3 (charts) on node-a without GPUs.
+- <RLK> = a fresh worktree at FETCH_HEAD~1 = 2511ac3eaf3fc2ad5534a5fdd38dc8e45981eadb (clean before and after every task).
+- Env <ENV>: torch 2.13.0+cu130, CUDA 13.0, Triton 3.7.1 (the env of the earlier K3.1 rounds), ninja on PATH; nothing installed.
+- CUDA_HOME = <CUDA13>, our CUDA 13.0 toolkit (nvcc 13.0.88; S0 builds _C with it). It is the same CUDA version as torch's (cu130), so
+  no second CUDA runtime is loaded. Per step and node (launch-env-*.txt, recorded at the start of the step):
+  S0 node-a: torch 2.13.0+cu130 cuda 13.0 triton 3.7.1; LD_LIBRARY_PATH entries 0, libcudart files on it 0
+  S1 node-a: torch 2.13.0+cu130 cuda 13.0 triton 3.7.1; LD_LIBRARY_PATH entries 0, libcudart files on it 0
+  S2 node-a: torch 2.13.0+cu130 cuda 13.0 triton 3.7.1; LD_LIBRARY_PATH entries 0, libcudart files on it 0
+  S2 node-b: torch 2.13.0+cu130 cuda 13.0 triton 3.7.1; LD_LIBRARY_PATH entries 0, libcudart files on it 0
+- Triton / Inductor caches: node-local, run-unique /tmp/k31s9-* per task and node (README), removed at the end of each step.
+- NCCL: none in S0 / S1; S2 NCCL_SOCKET_IFNAME / GLOO_SOCKET_IFNAME = the node's own interface (<IFACE>) + NCCL_RUNTIME_CONNECT=0
+  (S2/launch_env.txt); attempt 1 finished, no NCCL_P2P_PXN_LEVEL retry.
+- S2 logs are written as run-node-a.log / run-node-b.log directly (README: run-<md5>.log, renamed before pushing).
+- torchrun = python -m torch.distributed.run (the env has no torchrun script, as in the earlier rounds).

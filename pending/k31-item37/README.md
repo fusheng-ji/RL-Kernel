@@ -22,6 +22,11 @@ from that tree on a B200 node. Paths, host names and job ids are removed.
 | `h100-ffn3072-pytest/` | the test file on one H100 at `fc8baed2d`: 61 passed, none skipped; `env.txt` |
 | `h100-ffn3072-figs/` | round 2 H100 charts |
 | `h100-ffn3072-RESULTS.md` | round 2's own results table (stage times, controls) |
+| `h100-sm90-1node/` | H100 round 3, `--dsa sm90_strict --experts sm90mx` (#956 / #957 strict DSA, item 32 MXFP8 x MXFP4 experts), FFN 3072, code `2511ac3eaf3fc2ad5534a5fdd38dc8e45981eadb` (`commit-h100-sm90.txt`): 34 strict cells bitwise, 6 controls detected or rejected, peak 22.57 GiB per rank. `summary.json`, `run.log`, `gpus-before.txt`, `reference/*.json` |
+| `h100-sm90-2node/` | 2 x 4 H100, same flags, `--reference` the round 3 1-node run: 28 strict cells bitwise, 5 controls detected. `summary.json`, `run-node-a.log`, `run-node-b.log`, `launch_env.txt` (interface names masked), `attempts.txt`, `gpus-before.txt` |
+| `h100-sm90-pytest/` | the test file on one H100 at `2511ac3ea`: 69 passed, none skipped; `env.txt` (det_gemm and MoE SM90 builds present) |
+| `h100-sm90-figs/` | round 3 H100 charts |
+| `h100-sm90-RESULTS.md`, `h100-sm90-launch.txt` | round 3's own results table and launch environment |
 
 Each `b200-*node/` folder has:
 
@@ -29,4 +34,4 @@ Each `b200-*node/` folder has:
 * `run-table.txt`: the runner's per-cell table;
 * `gpus.txt`, `env.txt`.
 
-Totals: B200 143 strict cells, 955 replica runs; H100 176 strict cells (88 at FFN 1024, 88 at FFN 3072), 500 replica runs; 0 mismatched bits. The 4-node matrix was not run on H100 (no 4-node allocation). H100 bits are their own qualification and are not compared with B200.
+Totals: B200 143 strict cells, 955 replica runs; H100 238 strict cells (88 at FFN 1024, 88 at FFN 3072, 62 with the SM90 strict kernels), 656 replica runs; 0 mismatched bits. The 4-node matrix was not run on H100 (no 4-node allocation). H100 bits are their own qualification and are not compared with B200.
