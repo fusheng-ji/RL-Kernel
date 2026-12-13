@@ -1,0 +1,9 @@
+R5c start 2026-12-13T16:05:03Z on the pair both nodes: R1 gate in the image (CONTAINER=<image>.sqsh built by R5 on 12-13), RUN_TAG r5c, limit 40 min
+- deviation (launch, user 2026-12-13): H3_EXTRA_BINDS binds two more host directories into the container at their host paths:
+  <WORK>/../h3ckpt (models/MiniMax-H3/FL2VA and the other model links point there) and the reward models' directory
+  (verlomni/rewards; the work dir's reward links point there). The first try (RUN_TAG r5, 12-13 15:38-15:43 UTC) bound only the work
+  dir and the checkout, so the model link did not resolve in the container: HFValidationError on the model path before step 0.
+  R5b (RUN_TAG r5b, 12-13 15:54-15:59 UTC) bound those two; it stopped loading models/MiniMax-H3/transformer, because the 11
+  entries of h3ckpt/hf_full are links to a third file system (models/h3/hf_full on the <CLUSTER> <SITE_FS>). R5c binds that root too.
+  The image and every setting are unchanged.
+R5c end 2026-12-13T16:22:49Z exit=0

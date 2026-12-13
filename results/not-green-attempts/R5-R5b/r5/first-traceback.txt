@@ -1,0 +1,43 @@
+# first traceback of r5's train.log, lines 871-912
+Traceback (most recent call last):
+  File "/opt/verl-omni/verl_omni/trainer/main_diffusion_v1.py", line 222, in main
+    run_diffusion_v1(config)
+  File "/opt/verl-omni/verl_omni/trainer/main_diffusion_v1.py", line 110, in run_diffusion_v1
+    ray.get(runner.run.remote(config))
+  File "/opt/h3-venv/lib/python3.12/site-packages/ray/_private/auto_init_hook.py", line 22, in auto_init_wrapper
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/opt/h3-venv/lib/python3.12/site-packages/ray/_private/client_mode_hook.py", line 134, in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/h3-venv/lib/python3.12/site-packages/ray/_private/worker.py", line 3009, in get
+    values, debugger_breakpoint = worker.get_objects(
+                                  ^^^^^^^^^^^^^^^^^^^
+  File "/opt/h3-venv/lib/python3.12/site-packages/ray/_private/worker.py", line 1053, in get_objects
+    raise value.as_instanceof_cause()
+ray.exceptions.RayTaskError(HFValidationError): [36mray::DiffusionTaskRunnerV1.run()[39m (pid=559471, ip=<ip>, actor_id=37e5f51509fe9434e8961f2503000000, repr=<main_diffusion_v1.DiffusionTaskRunnerV1 object at 0x73cde9594740>)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/verl-omni/verl_omni/trainer/main_diffusion_v1.py", line 193, in run
+    finish_training_resources(self.trainer, config, tq.close, primary_error)
+  File "/opt/verl-omni/verl_omni/trainer/main_diffusion_v1.py", line 132, in finish_training_resources
+    raise errors[0]
+  File "/opt/verl-omni/verl_omni/trainer/main_diffusion_v1.py", line 187, in run
+    self.trainer.init()
+  File "/opt/verl-omni/verl_omni/trainer/diffusion/v1/trainer_base.py", line 264, in init
+    self._setup()
+  File "/opt/verl-omni/verl_omni/trainer/diffusion/v1/trainer_base.py", line 849, in _setup
+    self._init_tokenizer()
+  File "/opt/verl-omni/verl_omni/trainer/diffusion/v1/trainer_base.py", line 872, in _init_tokenizer
+    local_path = resolve_model_local_dir(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/verl-omni/verl_omni/utils/fs.py", line 28, in resolve_model_local_dir
+    local_path = snapshot_download(path)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/h3-venv/lib/python3.12/site-packages/huggingface_hub/utils/_validators.py", line 85, in _inner_fn
+    validate_repo_id(arg_value)
+  File "/opt/h3-venv/lib/python3.12/site-packages/huggingface_hub/utils/_validators.py", line 133, in validate_repo_id
+    raise HFValidationError(
+huggingface_hub.errors.HFValidationError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '<WORK>/h3recipe/w/models/MiniMax-H3/FL2VA'. Use `repo_type` argument if needed.
+
+Set the environment variable HYDRA_FULL_ERROR=1 for a complete stack trace.
