@@ -80,3 +80,22 @@ assumes, it lists both nodes. **This attempt says nothing about Ray's memory det
 on node-b, memory by `free -g`, an unreadable cgroup `memory.max` not a failure) passed: 64 CPUs, 4 GPUs, 705 / 706 GiB
 available; `launch.txt` and `precheck-probe.txt` have it. H3X ran again on the fixed handoff `620f5a906` (separate
 commit).
+
+## H3X on 620f5a906, first try: not green, a launch-environment failure (not a TE or H3X result)
+
+8m (node-a, node-b), 2026-12-13 16:38-17:13 CET, files in `not-green-attempts/H3X-620f5a906-cudahome/`. Ray came up on
+both nodes (`H3/ray.txt`: 2 nodes, 8 GPUs, each cpu 32, gpu 4, memory 288 GiB, object store 16 GiB; head and worker
+"Local node IP" differ). vLLM started and the actor model was built with Transformer Engine layers (no `TypeError`,
+mbridge `build_model` passed). The native arm then failed in `compute_logp` on actor/0 and actor/1: `RuntimeError:
+Multiple libcudart libraries found: libcudart.so.12 and libcudart.so.13` in TE's `fused_attn.py`
+(`actor-libcudart-excerpt.txt`; `fileroot` itself is not sent, README). `run.log` had no new line after "Retrying
+(attempt 1/3)" at 16:48:37 CET; on the user's word we cancelled the step at 17:13 CET (`stage.out`: srun exit 137);
+the strict arm did not start.
+
+Cause: our launch environment. Our scheduler's `common.sh` (shared with the G6 scripts) exports `CUDA_HOME=<a CUDA 13
+home>`, and the H3X step inherited it. `<CLUSTER_ENV>` keeps a set `CUDA_HOME` (`${CUDA_HOME:-<its CUDA 12.9>}`) and puts
+`$CUDA_HOME/lib` first on `LD_LIBRARY_PATH`, so the CUDA 13 runtime was loaded next to the venv's CUDA 12.9 one (torch
+2.10.0+cu129). Transformer Engine is installed (2.11.0, cu12); apex is not (the Megatron "Transformer Engine and Apex
+are not installed" warning is about apex). **Not a TE result and not an H3X result**; `h3x-checks.txt` has the checks.
+H3X ran again on 620f5a906 with `CUDA_HOME` unset in the step (separate commit). The launch also set
+`SLURM_JOB_NODELIST` to the job's two nodes (see the 81770b68a attempt); `launch.txt` has both deviations.

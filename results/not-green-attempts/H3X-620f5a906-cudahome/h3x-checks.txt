@@ -1,0 +1,32 @@
+H3X (620f5a906) read-only checks, 2026-12-13T16:06:49Z (user 2026-12-13 ~17:05 CET); H3X not stopped, no new step on its nodes
+
+1. TE check
+- grep -n TypeError: run.log 0, H3/env.err 0, actor.log 0. No 'NoneType object is not callable'; mbridge build_model passed: the actor
+  model was built with TE layers (TEDotProductAttention, TERowParallelLinear, TELayerNormColumnParallelLinear in the error's model dump).
+- grep -n -i 'transformer engine': run.log 5, env.err 1, actor.log 4; all the Megatron clip_grads.py warning (apex missing, see below). First:
+    run.log:10-(AReaL) 20261213-16:41:10.670 PlatformInit INFO: Initializing CUDA platform (NVIDIA).
+    run.log:11:<HOME>/<VENV>/lib/python3.12/site-packages/megatron/core/optimizer/clip_grads.py:32: UserWarning: Transformer Engine and Apex are not installed. Falling back to local implementations of multi_tensor_applier, multi_tensor_l2norm, and multi_tensor_scale
+    run.log:12-  warnings.warn(
+- AReaL bundle venv (login node, read only): find_spec('transformer_engine') -> found (site-packages/transformer_engine);
+  find_spec('apex') -> None. pip is not in the venv; dist-info: transformer_engine 2.11.0, transformer_engine_cu12 2.11.0,
+  transformer_engine_torch 2.11.0; no apex. torch 2.10.0+cu129 (CUDA 12.9); libcudart in the venv: nvidia/cuda_runtime libcudart.so.12 only.
+- So TE is installed. The H3X native arm fails elsewhere: compute_logp, first error in actor.log:
+    actor.log:401-  File "<HOME>/<VENV>/lib/python3.12/site-packages/transformer_engine/pytorch/cpp_extensions/fused_attn.py", line 297, in fused_attn_fwd
+    actor.log:402-    output_tensors = tex.fused_attn_fwd(
+    actor.log:403-                     ^^^^^^^^^^^^^^^^^^^
+    actor.log:404:RuntimeError: Multiple libcudart libraries found: libcudart.so.12 and libcudart.so.13
+  run.log 16:48:37: 'Failed to call method compute_logp on worker actor/0 and actor/1 ... Error occurred in packed context parallel
+  forward pass', RayScheduler 'Retrying (attempt 1/3)'; run.log has had no new line since 16:48:37 CET.
+- Where libcudart.so.13 comes from: our launch environment. Our scripts/common.sh (sourced by every runner) exports CUDA_HOME=<a CUDA 13
+  home> and puts its bin on PATH; the H3X srun inherited that (CUDA_HOME in the srun client's environment). <CLUSTER_ENV> sets
+  CUDA_HOME only if empty (${CUDA_HOME:-<cuda129>}) and prepends $CUDA_HOME/lib and lib64 to LD_LIBRARY_PATH, so the step got the CUDA 13
+  runtime next to the venv's CUDA 12.9 one, and TE's fused attention found both. Not a handoff or TE result. H12 ran with the same
+  environment (green). Nothing changed, nothing rerun.
+
+2. SLURM_JOB_NODELIST deviation
+- (a) names: the step's list expands to 2 hosts (h3x3 log 'SLURM_JOB_NODELIST hosts 2'); scontrol show node: NodeName = NodeHostName =
+  NodeAddr, short names, for both nodes, so other_node() drops node-a's own name exactly. hostname -s on node-a itself was not run (no new
+  step on the H3X nodes); the Ray check below shows the worker is on the other node.
+- (b) stage.sh ran inside the job's allocation: srun --jobid=<JOB> step on node-a (SLURM_JOB_ID set by srun in the step).
+- H3/ray-head.log 'Local node IP' and H3/ray-worker.log 'Local node IP' differ (different hosts); H3/ray.txt: 'ray up: 2 nodes, 8 GPUs',
+  two Ray nodes, each cpu 32 gpu 4 memory 288 GiB object_store 16 GiB.
