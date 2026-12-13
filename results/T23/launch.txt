@@ -1,0 +1,11 @@
+H3-Image T23 launch on H100 (handoff 6f5d8db31, README "Run" as written; user 2026-12-12)
+- one node of a 2 x 4 H100 job, the node held by this task only (exclusive; the job's other node ran T22 at the same time, as the order asks); one step with the node's 4 GPUs (CUDA_VISIBLE_DEVICES 0,1,2,3), all node CPUs, --mem=0, step limit 360 min
+- VO = T13-b's vLLM-Omni 6039984e venv, IMGV = T13-b's serving view, CUDA13 = T21's CUDA 13.0 toolkit; VERL / VOMNI = shallow clones by the README's commands (2b4ed6826 / 1a22fec), RLK = the README's merge (829fbd0ca, rebuilt exactly); _C / _H3_C built on this node by t23.sh
+- T22's folder next to T23's in the same handoff checkout (6f5d8db31)
+- env: no NCCL_* variable set, PYTORCH_CUDA_ALLOC_CONF not set, T23_TMP not set (/tmp, short), STEPS / TRAIN_TIMEOUT / EXTRA at t23.sh's defaults; /dev/shm/rlk-h3i-lora-sync removed after the run (ours)
+- free -g before the start (in a step on the node):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          40         254           0         461         706
+    Swap:              7           0           7
+- step exit 0
+- note added when collecting: the launch script left the other node's task and CUDA_VISIBLE_DEVICES empty in the second line; filled from the job's placement and the step's own output (CUDA_VISIBLE_DEVICES=0,1,2,3)
