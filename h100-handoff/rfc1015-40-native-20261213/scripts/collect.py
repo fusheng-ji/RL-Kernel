@@ -8,7 +8,7 @@ per-run report there: they derive from the weights). Replaces the checkout, run,
 native dir (weights, upstream code, env), Python env and home paths (as given and resolved)
 with placeholders, masks host lines, GPU UUIDs, PCI ids and private IPs, then refuses any
 file that still holds a value from <run>/.private (host, user, job id, node, home, native
-dir, token) or a JSON key named ``digest`` / ``file_sha256``.
+dir) or an ``hf_...`` token (the token itself is read from ``HF_TOKEN`` at collect time) or a JSON key named ``digest`` / ``file_sha256``.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from typing import Any
 
 KEEP = (".json", ".log", ".txt")
 FORBIDDEN_KEYS = {"digest", "file_sha256"}
+TOKEN = re.compile(r"hf_[A-Za-z0-9]{20,}")
 
 
 def keys(node: Any):
@@ -46,6 +47,8 @@ def main() -> int:
         for tok in line.split()
         if len(tok) >= 4
     ]
+    if os.environ.get("HF_TOKEN"):
+        private.append(os.environ["HF_TOKEN"])
     named = [
         (os.environ.get("RLK", ""), "<RLK>"),
         (str(args.run), "<RUN>"),
@@ -89,6 +92,8 @@ def main() -> int:
         text = pci.sub("<PCI>", text)
         text = ip.sub("<ip>", text)
         hits = [tok for tok in private if tok in text]
+        if TOKEN.search(text):
+            hits.append("hf_token_pattern")
         if hits:
             residue.append(f"{rel}: {len(hits)} private value(s)")
             continue

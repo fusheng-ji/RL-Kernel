@@ -1,11 +1,12 @@
 #!/bin/bash
 # RFC #1015 row 40 (Vidu S3 native engine baseline) H100 handoff: run from the RL-Kernel checkout <RLK>.
 #
-#   RLK=<RLK> OUT=<OUT> TAG=<tag> NATIVE_DIR=<DIR> [HF_TOKEN=<token>] bash <RLK>/h100-handoff/rfc1015-40-native-20261213/scripts/stage.sh w0|e0|n0|n1|n2|n3
+#   RLK=<RLK> OUT=<OUT> TAG=<tag> NATIVE_DIR=<DIR> [HF_TOKEN=<token>] bash <RLK>/h100-handoff/rfc1015-40-native-20261213/scripts/stage.sh p0|w0|e0|n0|n1|n2|n3
 #
 # <DIR> (NATIVE_DIR) holds, outside the checkout and outside OUT:  <DIR>/model-root  (weights),
 #                    <DIR>/upstream (released code at the pinned commit),  <DIR>/env  (CPython 3.14 venv).
 #
+# p0: no GPU. pre-flight: network, token, disk, driver, tools. Fails fast (exit codes in scripts/preflight.py).
 # w0: no GPU. fetch + verify the Mini set (set mini; plus the Avatar-Pro set when WITH_PRO=avatar).
 # e0: no GPU. clone shengshu-ai/Vidu-S3 at the pin, build the CPython 3.14 / torch 2.11.0+cu130 env.
 # n0: 4 GPUs. released CLI --check-only (both tasks) + Avatar-Mini smoke, 4 s, x2 (recorder end to end).
@@ -15,14 +16,14 @@
 # GPUS= picks GPUs by nvidia-smi index (default 0,1,2,3); only those must be idle.
 # Exit codes: 0 stage ran (verdict in <run>/verdict.txt), 2 usage, 4 run dir exists, 96 GPUs busy/missing.
 set -u
-STAGE=${1:?w0, e0, n0, n1, n2 or n3}
+STAGE=${1:?p0, w0, e0, n0, n1, n2 or n3}
 : "${RLK:?}" "${OUT:?}" "${TAG:?}" "${NATIVE_DIR:?}"
 THIS=$RLK/h100-handoff/rfc1015-40-native-20261213
 export RLK
 UP=$NATIVE_DIR/upstream; ENVD=$NATIVE_DIR/env; MR=$NATIVE_DIR/model-root
 PY=$ENVD/bin/python
 PIN=8bbc0e7fa769264212d85b4ab2eb1d3572b6bf85
-case $STAGE in w0|e0) NGPU=0 ;; n0|n1|n2|n3) NGPU=4 ;; *) echo "unknown stage $STAGE"; exit 2 ;; esac
+case $STAGE in p0|w0|e0) NGPU=0 ;; n0|n1|n2|n3) NGPU=4 ;; *) echo "unknown stage $STAGE"; exit 2 ;; esac
 for p in "$NATIVE_DIR"; do
   case $(realpath -m "$p")/ in "$(realpath "$RLK")"/*|"$(realpath -m "$OUT")"/*)
     echo "NATIVE_DIR must be outside the checkout and outside OUT"; exit 2 ;; esac
@@ -33,8 +34,8 @@ mkdir -p "$RUN"
 exec > >(tee "$RUN/stage.log") 2>&1
 # private values, used only by collect.py to refuse residue; never collected
 { hostname; hostname -s; echo "${SLURM_JOB_USER:-}" "${USER:-}" "${LOGNAME:-}"; echo "${SLURM_JOB_ID:-}"; \
-  echo "${SLURMD_NODENAME:-}" "${SLURM_NODELIST:-}"; echo "$HOME"; echo "$NATIVE_DIR"; \
-  [ -n "${HF_TOKEN:-}" ] && echo "$HF_TOKEN"; } > "$RUN/.private"
+  echo "${SLURMD_NODENAME:-}" "${SLURM_NODELIST:-}"; echo "$HOME"; echo "$NATIVE_DIR"; } > "$RUN/.private"
+# (HF_TOKEN is never written to a file: collect.py reads it from the environment at collect time)
 cd "$RLK"
 git -c safe.directory="$RLK" status --porcelain --untracked-files=no > "$RUN/tree_before.txt"
 git -c safe.directory="$RLK" rev-parse HEAD > "$RUN/head.txt"
@@ -66,6 +67,12 @@ native() {  # native <name> <repeat> <offline CLI args...>
 }
 
 case $STAGE in
+p0)
+  PRO=(); [ "${WITH_PRO:-}" = avatar ] && PRO=(--pro)
+  python3 "$THIS/scripts/preflight.py" "${PRO[@]}" "$NATIVE_DIR" > "$RUN/preflight.log" 2>&1
+  echo "preflight rc=$?" | tee "$RUN/rc.txt"
+  cat "$RUN/preflight.log"
+  ;;
 w0)
   SETS=(--set mini)
   case ${WITH_PRO:-} in avatar) SETS+=(--set pro-avatar) ;; "") ;; *) echo "WITH_PRO must be avatar or unset"; exit 2 ;; esac

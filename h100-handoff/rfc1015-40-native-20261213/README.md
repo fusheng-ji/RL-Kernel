@@ -17,24 +17,65 @@ source is never copied or edited.
 
 **Scripts:** use only `h100-handoff/rfc1015-40-native-20261213/scripts/{stage.sh, fetch.py, check.py, collect.py}`.
 
-## Needs (read before booking)
+## Prerequisites the operator can check up front
+
+Run `stage.sh p0` (no GPU, about a minute) first: it checks every item below and exits with a
+distinct code, so no time is burnt on a download that cannot work.
+
+1. **Hugging Face token (gated text encoder).** Yes, one repository needs it:
+   **`google/t5gemma-9b-9b-prefixlm-it`** (40.7 GB). The Hugging Face account behind the token must
+   have **accepted the Gemma licence on that repository's page**. Everything else is public and
+   needs no token (`GensPI/Vidu-S3`, `Wan-AI/Wan2.2-TI2V-5B`, `facebook/wav2vec2-base-960h`, the
+   code on GitHub, PyPI, the PyTorch wheel host). The token comes **from the operator's own
+   environment only**: `read -rs HF_TOKEN; export HF_TOKEN` in the shell that runs `stage.sh`. The
+   scripts never write it to a file, never print it, send it only in an `Authorization` header to
+   huggingface.co for that one repo, and `collect.py` refuses any result file that holds it (it reads
+   `HF_TOKEN` from the environment, and also refuses anything shaped like `hf_...`). Do not paste it
+   into a message or a command line. `p0` exit **11** = token not set, **12** = token set but
+   huggingface.co answers 401 (bad token) or 403 (licence not accepted). A token is not needed when all
+   files are already present and verified (see 2).
+2. **Weights: download on the node, or pre-staged?** Neither is required: `<NATIVE_DIR>/model-root` can
+   be **any directory the compute node can read** (a pre-staged copy on shared storage, copied or
+   downloaded elsewhere), laid out as in `reference/files.json` (`dest` field). `w0` verifies every file
+   by **size and SHA-256** against that pinned list, downloads only what is missing or mismatched, and
+   needs neither network nor token when everything is present. To verify a pre-staged copy without
+   downloading: `python3 $RLK/h100-handoff/rfc1015-40-native-20261213/scripts/fetch.py --verify-only
+   <NATIVE_DIR>/model-root` (exit 0 = all 67 Mini files match; 5 = mismatch or missing). Earlier Vidu
+   rounds deleted their weights afterwards and those were different files (BF16 shards), so assume
+   nothing is staged. **Mini alone is enough** for the gate (n0, n1, n2); the Avatar-Pro set (+89 GB,
+   `WITH_PRO=avatar`) only serves the optional n3.
+3. **Outbound network from the H100 compute nodes** is not known to me. `p0` checks, with an HTTP HEAD
+   each (proxy variables honoured), `huggingface.co`, `github.com` (code and the two attention wheels),
+   `pypi.org` and `download-r2.pytorch.org`; exit **10** names the host that is unreachable. Needed by
+   `w0` (huggingface.co) and `e0` (github, pypi, pytorch wheel host) only; **n0-n3 run offline**
+   (`HF_HUB_OFFLINE=1`). `w0` and `e0` need no GPU, so run them on any host with network and a shared
+   view of `<NATIVE_DIR>`; only n0-n3 need the 4-GPU node. If a host is blocked, stop and report which.
+4. **Disk and driver.** `p0` exit **13** = not enough free space for what is still missing (+15 GB for the
+   env); **14** = NVIDIA driver older than 580 (the CUDA 13 runtime; checked only where `nvidia-smi`
+   exists, so run `p0` once on the GPU node too); **15** = no `git`, or neither `uv` nor `pip`.
 
 | Need | Detail |
 |---|---|
-| Hardware | **4 H100 on one node** for n0-n3 (the released CLI hard-requires exactly 4 ranks, 4-way context parallel). w0 / e0 need no GPU. |
-| Network | w0: huggingface.co. e0: github.com (code clone + the two pinned attention wheels), pypi.org, download-r2.pytorch.org. If one is blocked, stop and report which. |
-| Disk | `<NATIVE_DIR>`: **114 GB** for Mini (+ **89 GB** for the Avatar-Pro set). Outside the checkout and outside `OUT`; `stage.sh` refuses otherwise. |
-| Driver | CUDA 13.0 runtime (torch 2.11.0+cu130): driver >= 580. |
-| Hugging Face token | `google/t5gemma-9b-9b-prefixlm-it` (the text encoder, 40.7 GB) is **gated**: export `HF_TOKEN` of an account that accepted its licence before w0. Without it w0 exits 7. The token is sent only to huggingface.co for that repo and is never printed or collected. |
-| Python | `uv` (installed with `pip install --user uv` if absent) provides CPython 3.14; the system Python only runs `fetch.py` / `check.py`. |
+| GPUs | **4 H100 on one node** for n0-n3 (the released CLI hard-requires exactly 4 ranks, 4-way context parallel). |
+| Disk | `<NATIVE_DIR>`: 114 GB Mini (+ 89 GB Avatar-Pro), outside the checkout and outside `OUT` (`stage.sh` refuses otherwise). |
+| Python | `uv` provides CPython 3.14 (installed with `pip install --user uv` if absent); the system `python3` only runs `fetch.py`, `preflight.py`, `check.py`, `collect.py`. |
 
 The weights, the upstream code and the env are licensed or third-party: never commit, copy into
-results, or share them. Delete `<NATIVE_DIR>/model-root` after n2 is collected and say so in the reply.
+results, or share them. Delete `<NATIVE_DIR>/model-root` after the last stage is collected if it was
+downloaded for this run, and say so in the reply (a pre-staged copy is left alone).
+
+## Staged plan
+
+**Stage A (proves the environment, about 3 min of GPU on B200):** `p0`, `w0`, `e0`, then **`n0`**
+(Mini-only, Avatar 4 s, run twice, plus the CLI's own `--check-only`). **Stop if n0 does not PASS** and
+send back its verdict and logs. **Stage B, only after n0 PASS:** `n1` (Avatar-Mini 30 s), `n2`
+(Editing-Mini full video), then optionally `n3` (Avatar-Pro 4 s).
 
 ## Stages
 
 | Stage | What | Hardware | B200 reference | Cap |
 |---|---|---|---|---|
+| **p0** | pre-flight: network, token, disk, driver, tools | any node (GPU node for the driver) | 1 min | 10 min |
 | **w0** | download + verify the Mini set (114 GB, 67 files) into `<NATIVE_DIR>/model-root`; `WITH_PRO=avatar` adds the Avatar-Pro W4A8 set (+89 GB) | any node with network | verify only (files already present) | 3 h |
 | **e0** | clone `shengshu-ai/Vidu-S3` at `8bbc0e7fa769`, build the CPython 3.14 / torch 2.11.0+cu130 env, check the pins | any node with network | 44 s with a warm uv cache (expect ~10 min cold) | 45 min |
 | **n0** | released CLI `--check-only` (Avatar, Editing) + Avatar-Mini smoke, 4 s (9 backbone chunks), run twice | 4 H100, one node | 192 s | 30 min |
@@ -54,12 +95,17 @@ settings. Run n0 first: it proves the recorder end to end in minutes. Triton cac
 ```bash
 export RLK=<RLK> OUT=<OUT> NATIVE_DIR=<NATIVE_DIR> TAG=r1
 S=$RLK/h100-handoff/rfc1015-40-native-20261213/scripts/stage.sh
-HF_TOKEN=<token> WITH_PRO=avatar bash $S w0     # WITH_PRO optional: avatar only
+read -rs HF_TOKEN; export HF_TOKEN   # your own shell only; never in a file, a log or a message
+export WITH_PRO=avatar               # optional: also p0/w0 for the Avatar-Pro set (n3); leave unset for Mini only
+# stage A
+bash $S p0
+bash $S w0
 bash $S e0
-bash $S n0
+bash $S n0                           # stop here unless STAGE n0 PASS
+# stage B
 bash $S n1
 bash $S n2
-WITH_PRO=avatar bash $S n3                       # optional, only if w0 fetched the Pro set
+bash $S n3                           # optional, only if w0 fetched the Pro set
 ```
 
 `VS3_LOCAL_TMP=<node-local dir>` sets where n0-n3 put temp files and Triton / Inductor caches

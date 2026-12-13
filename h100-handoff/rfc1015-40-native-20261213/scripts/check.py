@@ -1,6 +1,6 @@
 """Verdict for one stage of the RFC #1015 row 40 (Vidu S3 native baseline) H100 handoff.
 
-    python check.py w0|e0|n0|n1|n2|n3 <run dir> --reference <b200-reference.json>
+    python check.py p0|w0|e0|n0|n1|n2|n3 <run dir> --reference <b200-reference.json>
 
 Prints one line per gate and a final ``STAGE <s> PASS|FAIL``. A gate is a hard fact about the
 run (it completed, outputs are finite, the call counts equal the B200 reference, the released
@@ -104,14 +104,16 @@ def check_native(stage: str, run: Path, ref: dict[str, Any], rep: Report) -> Non
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("w0", "e0", *SCENARIOS))
+    ap.add_argument("stage", choices=("p0", "w0", "e0", *SCENARIOS))
     ap.add_argument("run", type=Path)
     ap.add_argument("--reference", type=Path, required=True)
     args = ap.parse_args()
     ref = json.loads(args.reference.read_text())
     rcs = rc_lines(args.run)
     rep = Report()
-    if args.stage == "w0":
+    if args.stage == "p0":
+        rep.gate("preflight", rcs.get("preflight") == 0, f"rc={rcs.get('preflight')} (10 network, 11 token, 12 gated access, 13 disk, 14 driver, 15 tool)")
+    elif args.stage == "w0":
         rep.gate("fetch", rcs.get("fetch") == 0, f"rc={rcs.get('fetch')} (5 hash, 6 download, 7 gated repo / token)")
     elif args.stage == "e0":
         rep.gate("env", rcs.get("env") == 0, f"rc={rcs.get('env')}")
