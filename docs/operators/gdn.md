@@ -290,6 +290,23 @@ peak extra memory for conv, gates, L2 norm and the recurrence at 1 x 8192,
 These are Triton operators. A CUDA kernel for rows 18-20 is not part of this
 change; the same test file qualifies it once it is behind the same entry points.
 
+### Backward and state lifecycle at Qwen3.8-27B size (RFC #954 rows 21 and 23)
+
+`tests/ops/linear_attn/test_gdn_qwen38_27b_backward_state.py` runs the same
+geometry through autograd and through the state banks:
+
+* gradients of the recurrence match an FP64 autograd oracle at 48 V heads, are
+  bitwise independent of the checkpoint interval, of repetition, of packing and
+  slot, and of splitting a sequence over calls with state handoff (BF16 inputs
+  too); the L1 length (8192 tokens) runs and `[bwd-l1]` reports its cost;
+* conv and recurrent state bytes after the prompt are equal for a one-pass
+  prefill and an incremental rollout at every boundary tested; injecting the
+  rollout state into a response-only pass reproduces the response outputs and
+  gradients of the full pass; a reused slot, padding sequences, unused slots,
+  and a bank reset after a weight update behave as the contract says, and a
+  stale state is detectably different. These are operator-isolation tests: the
+  full-model acceptance never injects rollout state.
+
 ## Validation
 
 ```bash
