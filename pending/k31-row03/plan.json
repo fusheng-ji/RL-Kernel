@@ -1,0 +1,82 @@
+{
+  "schema": "kimi-k31.native-plan.v2",
+  "arm": "native",
+  "run_id": "native-<redacted>",
+  "model": "moonshotai/Kimi-K3.1-Pro",
+  "model_revision": "80aff651e9b2d2f5b9f70f92a0a7a77054418e16",
+  "pin": "image",
+  "miles_revision": "921999cc037adad1eb8f7d10216e7aa8ae52e95b",
+  "megatron_revision": "eb547f33e183479530cfb5428b7c665a110c785f",
+  "sglang_revision": "35708f76dfb720f831f7028ddb68250b6caa8f12",
+  "image": "radixark/miles:kimi-k31",
+  "image_digest_declared": "sha256:7b640c2b5ff9744db63c97e3415120edb28fe32a397bda46478dc6228e5b3962",
+  "topology": {
+    "gpu": "H200",
+    "gpu_actual": "B200",
+    "nodes": 4,
+    "gpus_per_node": 8,
+    "actor": {
+      "tp": 4,
+      "pp": 4,
+      "cp": 2,
+      "ep": 8
+    },
+    "rollout": {
+      "tp": 32,
+      "ep": 32,
+      "attention_dp": 4
+    }
+  },
+  "workload": {
+    "algorithm": "score_centering",
+    "steps": 2,
+    "seed": 42,
+    "prompts": 32,
+    "samples_per_prompt": 16,
+    "response_limit": 3072,
+    "lora_rank": 32,
+    "lora_alpha": 64,
+    "precision": "W4A16",
+    "reuse_rollout_logprobs": true
+  },
+  "observation_only": {
+    "--save-interval": "1",
+    "--save-debug-rollout-data": "<RUN>/rollout_data/{rollout_id}.pt"
+  },
+  "site_env": "NCCL_SOCKET_IFNAME=bond0 GLOO_SOCKET_IFNAME=bond0",
+  "argv": [
+    "/opt/sglang/bin/python3",
+    "-m",
+    "scripts.run_kimi_k31_w4a16_lora_32xh200",
+    "train",
+    "--hf-checkpoint",
+    "<path>",
+    "--data-dir",
+    "<path>",
+    "--save-dir",
+    "<path>",
+    "--run-id",
+    "native-<redacted>",
+    "--num-rollout",
+    "2",
+    "--num-gpus-per-node",
+    "8",
+    "--megatron-path",
+    "/root/Megatron-LM",
+    "--sglang-path",
+    "/sgl-workspace/sglang/python",
+    "--extra-env-vars",
+    "NCCL_SOCKET_IFNAME=bond0 GLOO_SOCKET_IFNAME=bond0",
+    "--save-interval",
+    "1",
+    "--save-debug-rollout-data",
+    "<RUN>/rollout_data/{rollout_id}.pt",
+    "--extra-args=--seed 42"
+  ],
+  "cwd": "/root/miles",
+  "env": {
+    "MILES_SCRIPT_EXTERNAL_RAY": "1"
+  },
+  "dataset_sha256": "cc9c39c2aa19177abe9464741e121cf4cac90fd25484ef3cdf86535101e3a5b6",
+  "checkpoint_check": "reused_full_report"
+}
