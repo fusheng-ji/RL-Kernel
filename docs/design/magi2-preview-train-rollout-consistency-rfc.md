@@ -37,68 +37,11 @@ Run SandAI's official code in a separate reference environment to generate fixtu
 
 The official reference supplies sealed inputs and comparison tensors. Native rollout and training replay make independent passes through the same 100-step loop, advancing the video and audio state separately. Injecting a saved step state helps locate the first divergence.
 
-<details>
-<summary>Mermaid source for Figure 1</summary>
-
-```mermaid
-flowchart TB
-    OFF["SandAI official reference<br/>Separate environment"] -. Export fixtures .-> FIX["Sealed text conditioning<br/>and initial video and audio noise"]
-    PRE["Phase B<br/>Native text and image conditioning"] -.-> FIX
-    ROLL["Native rollout"] --> PACK
-    TRAIN["Independent training replay"] --> PACK
-    FIX --> PACK
-    PACK["Native denoise_step<br/>Packed CFG input"] --> DIT["Preview DiT × 40<br/>WS1 operators and WS2 CP/EP"]
-    DIT --> VC["Video cond / uncond<br/>CFG 5.0 → Video UniPC"]
-    DIT --> AC["Audio cond / uncond<br/>CFG 7.0 → Audio UniPC"]
-    VC --> NEXT["Next video and audio latents<br/>and scheduler history"]
-    AC --> NEXT
-    NEXT -->|Next step| PACK
-    NEXT -->|Step 100| LAT["540p latent gate"]
-    NEXT -. Per-step predictions, history, latents .-> TRACE["Train/rollout comparison<br/>and first-divergence trace"]
-    LAT -. Phase B .-> MEDIA["540p decode / 1080p refiner"]
-    classDef reference fill:#f1f5f9,stroke:#64748b,color:#0f172a
-    classDef native fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
-    classDef evidence fill:#dcfce7,stroke:#15803d,color:#14532d
-    classDef later fill:#fef3c7,stroke:#a16207,color:#713f12
-    class OFF,FIX reference
-    class ROLL,TRAIN,PACK,DIT,VC,AC,NEXT native
-    class LAT,TRACE evidence
-    class PRE,MEDIA later
-```
-
-</details>
-
 ### Figure 2. WS1/WS2 boundaries in one Preview block
 
 ![One MAGI-2 Preview block showing mHC, attention sinks, dense and MoE paths, and CP/EP exchanges](../assets/rfc/magi2-preview/block-ws1-ws2.svg)
 
 CP and EP each have a pair of exchanges. The implementation preserves logical token, segment, and global head IDs. Outputs return to their original layout before the next residual or sampler update. The layer index selects the dense or MoE path.
-
-<details>
-<summary>Mermaid source for Figure 2</summary>
-
-```mermaid
-flowchart TB
-    X["Packed rows<br/>Modality, position, segment"] --> H1["WS1 06 · mHC pre and modality norm"]
-    H1 --> Q["WS1 07 · QKV, Q/K norm, RoPE"]
-    Q --> C1["WS2 11 · CP token-to-head exchange"]
-    C1 --> S["WS1 07 · Varlen attention, LSE, sinks"]
-    S --> C2["WS2 11 · CP head-to-token restore"]
-    C2 --> G["WS1 07 · Gating and output projection"]
-    G --> H2["WS1 06 · mHC attention residual<br/>and MLP input transform"]
-    H2 -->|Layers 0, 1, 38, 39| D["WS1 06 · Dense SwiGLU7"]
-    H2 -->|Layers 2–37| E1["WS2 12 · EP expert-head exchange"]
-    E1 --> M["WS1 08–09 · Per-head routing,<br/>expert compute, slot accumulation"]
-    M --> E2["WS2 12 · EP restore original layout"]
-    D --> Y["WS1 06 · mHC post / next layer"]
-    E2 --> Y
-    classDef ws1 fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
-    classDef ws2 fill:#f3e8ff,stroke:#7e22ce,color:#581c87
-    class H1,Q,S,G,H2,D,M,Y ws1
-    class C1,C2,E1,E2 ws2
-```
-
-</details>
 
 ## 3. Reuse audit and numerical contract
 
@@ -147,40 +90,6 @@ P0 items block the initial CUDA release. P1 items are qualified separately. Leav
 ![Dependency roadmap from foundations and WS1 through WS2, trajectory parity, and training acceptance](../assets/rfc/magi2-preview/roadmap.svg)
 
 Start with **01–03**. Once the first real step is captured, **05, 06, and 08–09** can run in parallel with the **04→07** attention path. Use the reduced model and individual real-weight layers for WS1 diagnosis. Schedule the real-checkpoint step and full 100-step run after both CP and EP exchanges have passed their own checks.
-
-<details>
-<summary>Mermaid source for Figure 3</summary>
-
-```mermaid
-flowchart TB
-    F["Foundations 01–03<br/>Weights, official fixtures, strict trace"]
-    F --> L["04 + 07<br/>Layout and sink attention"]
-    F --> M["06 + 08–09<br/>mHC, dense ops, per-head MoE"]
-    F --> S["05<br/>Independent video/audio CFG and UniPC"]
-    L --> W["10 · WS1 gate<br/>Native DiT and real-weight layers"]
-    M --> W
-    W --> C["11 · Ulysses CP"]
-    W --> E["12 · Expert-head EP"]
-    C --> G["13 · WS2 gate<br/>One full-checkpoint step on H100"]
-    E --> G
-    G --> R["14 · Trajectory gate<br/>100 video and audio steps"]
-    S --> R
-    R --> T["15 · Training gate<br/>LoRA update and reload"]
-    R --> A["16 · Ablations and provenance"]
-    T --> P["Phase A release gate"]
-    A --> P
-    R -. Parallel P1 work .-> B["17 · Native conditioning,<br/>I2VA, and decode"]
-    B --> H["18 · 1080p refiner"]
-    P --> J["19 · End-to-end and performance report"]
-    classDef p0 fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
-    classDef gate fill:#dcfce7,stroke:#15803d,color:#14532d
-    classDef p1 fill:#fef3c7,stroke:#a16207,color:#713f12
-    class F,L,M,S,C,E,A p0
-    class W,G,R,T,P gate
-    class B,H,J p1
-```
-
-</details>
 
 ## 6. Baselines, ablations, and acceptance gates
 
