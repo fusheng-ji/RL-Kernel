@@ -85,8 +85,17 @@ The workflow, data, steps, batch, R3 settings, gates and caps are the same.
 - **PP2 setup:** `NCCL_RUNTIME_CONNECT=0` is set because NCCL's lazy connect has hung PP p2p setup before.
 - **Actor memory:** DP2 x PP2 is estimated at about 60 GB per GPU on 80 GB. An out-of-memory error shows in
   `run.log`.
-- **Ray resources:** if a node gives Ray fewer than 16 CPUs or 256 GB, the placement group waits and the arm ends at
-  its cap. `ray-head.log` shows the resources.
+- **Ray resources:** `stage.sh` starts both Ray nodes with fixed resources: 32 CPUs, 4 GPUs, a `memory` resource
+  of 288 GiB and a 16 GiB object store (`T25_RAY_CPUS`, `T25_RAY_MEMORY_GIB`, `T25_RAY_OBJECT_STORE_GIB`). Ray's
+  default `memory` is available RAM minus an object store of min(30 %, 186 GiB), so a node with 256 GiB free would
+  report about 179 GiB, less than the 4 x 64 GiB one role asks for. AReaL's placement then fails after 300 s
+  (`WorkerCreationError: Ray placement group timeout` in `run.log`); it does not wait for the cap. These numbers
+  only steer placement and are not limits. Real RAM use per node is far lower: four Megatron ranks or four vLLM
+  servers, each holding one copy of the ~16 GB BF16 checkpoint at load. `H3/ray.txt` lists what each Ray node
+  reports.
+- **Node memory detection:** with fixed values, an unreadable or missing cgroup `memory.max` no longer changes
+  what Ray schedules. Ray still reads total memory at start. If `memory.max` exists but cannot be read, `ray
+  start` fails, `H3/ray.txt` says "worker step exited" (or the head fails), and the arm ends within seconds.
 
 ## Commits
 

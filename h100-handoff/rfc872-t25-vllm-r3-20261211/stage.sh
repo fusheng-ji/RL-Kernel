@@ -53,6 +53,13 @@ RAY_TMP=/tmp/rt25-$(id -u)
 RAY_CLI="python -m ray.scripts.scripts"
 # Ray's daemons must not carry the Slurm step's variables: every process Ray spawns inherits them, and
 # AReaL's RPC server takes SLURM_PROCID over --worker-index, so all workers would register as index 0.
+# Ray's logical "memory" resource is not left to its default (available RAM minus an object store of
+# min(30 %, 186 GiB)): with 256 GiB free that gives about 179 GiB, less than the 4 x 64 GiB one role's
+# bundle asks for, and AReaL's placement then fails after 300 s. It is a scheduling label only; RAM
+# actually used is far lower (see README). The object store gets a fixed size too.
+RAY_MEM=$(( ${T25_RAY_MEMORY_GIB:-288} * 1024 * 1024 * 1024 ))
+RAY_OSM=$(( ${T25_RAY_OBJECT_STORE_GIB:-16} * 1024 * 1024 * 1024 ))
+RAY_RES="--num-cpus=${T25_RAY_CPUS:-32} --num-gpus=4 --memory=$RAY_MEM --object-store-memory=$RAY_OSM"
 ray_cli() { env $(env | cut -d= -f1 | grep '^SLURM_' | sed 's/^/-u /') $RAY_CLI "$@"; }
 
 identity() {
@@ -161,7 +168,7 @@ ray_up() {
   nodeb=$(other_node)
   ip=$(python -c 'import socket; print(socket.gethostbyname(socket.gethostname()))')
   mkdir -p "$RAY_TMP"
-  ray_cli start --head --port="$RAY_PORT" --num-gpus=4 --temp-dir="$RAY_TMP" --disable-usage-stats \
+  ray_cli start --head --port="$RAY_PORT" $RAY_RES --temp-dir="$RAY_TMP" --disable-usage-stats \
     > "$OUT"/H3/ray-head.log 2>&1
   srun --overlap -N 1 -n 1 -w "$nodeb" bash "$0" "$RLK" "$AREAL" "$OUT" "$MODEL" "$GSM8K" _rayworker \
     "$CLUSTER_ENV" "$ip:$RAY_PORT" > "$OUT"/H3/ray-worker.log 2>&1 &
@@ -171,7 +178,13 @@ ray_up() {
   local t0=$(date +%s)
   while [ $(( $(date +%s) - t0 )) -lt 300 ]; do
     timeout 30 python -c 'import ray, sys; ray.init(address="auto", logging_level="ERROR"); sys.exit(0 if ray.cluster_resources().get("GPU", 0) >= 8 else 1)' \
-      > /dev/null 2>&1 && { echo "ray up: 2 nodes, 8 GPUs ($(( $(date +%s) - t0 )) s)" >> "$OUT"/H3/ray.txt; return 0; }
+      > /dev/null 2>&1 && {
+        echo "ray up: 2 nodes, 8 GPUs ($(( $(date +%s) - t0 )) s)" >> "$OUT"/H3/ray.txt
+        timeout 30 python -c 'import ray; ray.init(address="auto", logging_level="ERROR")
+for n in ray.nodes():
+    r = n["Resources"]; print("ray node cpu %s gpu %s memory %.0f GiB object_store %.0f GiB" % (r.get("CPU"), r.get("GPU"), r.get("memory", 0) / 2**30, r.get("object_store_memory", 0) / 2**30))' \
+          >> "$OUT"/H3/ray.txt 2>&1
+        return 0; }
     kill -0 "$RAY_WORKER_STEP" 2> /dev/null || { echo "ray up: worker step exited (ray-worker.log)" >> "$OUT"/H3/ray.txt; return 1; }
     sleep 5
   done
@@ -210,7 +223,7 @@ case $STAGE in
   _rayworker)
     # internal (H3X): Ray worker on the other node, same environment as the head
     mkdir -p "$RAY_TMP"
-    exec env $(env | cut -d= -f1 | grep '^SLURM_' | sed 's/^/-u /') $RAY_CLI start --address="$8" --num-gpus=4 --temp-dir="$RAY_TMP" --disable-usage-stats --block ;;
+    exec env $(env | cut -d= -f1 | grep '^SLURM_' | sed 's/^/-u /') $RAY_CLI start --address="$8" $RAY_RES --temp-dir="$RAY_TMP" --disable-usage-stats --block ;;
   _nodeclean) node_clean ;;
   ALL)
     (export CUDA_VISIBLE_DEVICES=0; stage_h1) & p1=$!
