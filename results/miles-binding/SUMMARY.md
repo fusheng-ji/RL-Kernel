@@ -59,3 +59,24 @@ Files: `M0-v3m/`, `M1-v3m/` = the run directories except `triton/` and `tmp/`, p
 `M2-v3m/` as `M2-v3` (whole run directory except `triton/`, `*/out/`, `dump/tokenizer`, `dump/train_data`, `dump/events`;
 the job's `exp-<id>.out` as `job.out`). Binary files (570 `.pt`: `M1-v3m/real_miles_v{1,2,3}.pt` and 567 in `M2-v3m/`)
 copied byte for byte: sha256 equal to the originals, each loads with `torch.load`.
+
+## E3-armb1211: #879 arm B, strict end-to-end, 100 Miles GRPO steps on 2 x 4 H100 (green)
+
+Handoff `df6261186` (README "E. Strict end-to-end: E3"), TAG `armb1211`, fresh clones (`<RLK>` at `df6261186`, trees `rl_engine`
+`89ee3457`, `tests` `bef248e3`; native at `f931a2b3e`), `ARITH=v3`, `NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0`, arm A reference
+`h6_run100-r0` read only. A full rerun from step 0 (not a resume of `armb1209`), one 2 x 4 H100 job (node-a, node-b),
+2026-12-13 01:34-13:09 CET.
+
+- `h6 rc=0`; `all_gates True`:
+  - `train_ok True`: `train rc=0`, trainer steps 0-99 all logged, no non-finite step;
+  - `env_ok True`: `STRICT=1`, `TRAIN_MODE=strict`, `ARITH=v3` = `arith.txt`, `rlk_status []`, trees as above;
+  - `readback_ok True`: 51,200 forwards from ranks 0-7 (6,400 each, 3,200 of them grad forwards), every forward
+    `logical_visits` 48, `fallback_free`, no fallbacks;
+  - `contract_ok True`: one arith (`v3`) and one backend set (`gemm tc`, `attention triton`, `moe triton`, `logprob lm_head_tc`).
+- Informational (`e3_gates.json` `info`): mean step time 402.2 s (steps 1-99), sum 41,058 s; train/rollout log-prob gap
+  0.01435 (first 10 steps) / 0.01417 (last 10; rollout is native SGLang, so not 0 by design); peak GPU memory 95,296 MiB
+  (node-a), 95,240 MiB (node-b); live checksums 12 of 12 on each node. ETA checks after steps 3 and 20: `eta_step3.txt`,
+  `eta_step20.txt`.
+
+Files: the README's E3 list from `$RUN_DIR` (`readback/*.jsonl` gzipped), the job log as `job.out`. Not sent: `run/dump`,
+`run/hf`, `run/ckpt`, `run/out`, `ray_logs*/`, `triton/`, `tmp/`.
