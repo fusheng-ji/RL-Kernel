@@ -65,3 +65,18 @@ differ in 0 rows at every row count (16, 17, 64, 100, 256, 1000, 1023, 1024, 102
 |---|---|---|---|---|---|
 | eager | true | true (4 requests, `strict_equal_per_layer` true on all 28 layers of each) | training recompute bitwise on 28 of 28 layers, max_abs 0 (`recompute_ok` true) | true | true |
 | compiled | true | true (4 requests, ids and shapes ok) | - (not part of the compiled report) | true | true |
+
+## H3X on 81770b68a: not green, a launch failure (not a Ray placement result)
+
+8m (node-a, node-b), 2026-12-13 16:26-16:29 CET, files in `not-green-attempts/H3X-81770b68a/`. Both arms ended with
+`exit=ray` after 47 s: `H3/ray.txt` "ray up: worker step exited (ray-worker.log)", `H3/ray-worker.log`
+"srun: error: Hostlist is empty!". Neither vLLM nor training started.
+
+Cause: our launch. `stage.sh` finds the Ray worker node with `other_node()`, from `SLURM_JOB_NODELIST`. We started
+`stage.sh` in a step from the login node (`srun --jobid ... -w node-a -N1`), and in such a step `SLURM_JOB_NODELIST`
+holds node-a only, so the worker's `srun -w` got an empty host list. Inside the held two-node allocation the README
+assumes, it lists both nodes. **This attempt says nothing about Ray's memory detection or placement** (the question of
+#872's owner): the worker never started. The pre-check before it (relaxed as asked: >= 16 CPUs and 4 GPUs in a step
+on node-b, memory by `free -g`, an unreadable cgroup `memory.max` not a failure) passed: 64 CPUs, 4 GPUs, 705 / 706 GiB
+available; `launch.txt` and `precheck-probe.txt` have it. H3X ran again on the fixed handoff `620f5a906` (separate
+commit).

@@ -1,0 +1,14 @@
+H3X start 2026-12-13T15:26:31Z on 8m (<CLUSTER>) both nodes, limit 120 min (probe: Ray worker step on node-b cpus 64 gpus 4, cgroup memory.max unknown)
+- deviation (user 2026-12-13): the pre-check before H3X was relaxed. Before: a probe step started on node-b the way stage.sh starts the
+  Ray worker had to see >= 16 CPUs, 4 GPUs and a cgroup memory.max of >= 256 GB or no limit; on 12-13 07:55 UTC it read memory.max as
+  'unknown' (the file could not be read in that step) and H3X was not started. Now: >= 16 CPUs and 4 GPUs in that step, and memory by
+  each node's free -g (available >= 256 GiB); an unreadable memory.max is not a failure. Why: an unreadable file is not missing memory.
+- free -g node-a (from the node-a step):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          42         277           0         436         705
+    Swap:              7           0           7
+- free -g node-b (from the node-b probe step):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          40         351           0         363         706
+    Swap:              7           0           7
+H3X end 2026-12-13T15:29:36Z srun exit=0
