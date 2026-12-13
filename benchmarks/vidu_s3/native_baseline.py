@@ -50,6 +50,7 @@ UPSTREAM_CODE_REVISION = "8bbc0e7fa769264212d85b4ab2eb1d3572b6bf85"
 UPSTREAM_WEIGHTS_REVISION = "7c4b7ba85b3d9fad8e88eb46010ab4bd595ecaf6"
 HERE = Path(__file__).resolve()
 REPO = HERE.parents[2]
+WARMUP_CALLS = 2
 WORLD = 4  # the released offline CLI hard-requires exactly four ranks
 
 
@@ -172,12 +173,14 @@ def summarize_run(run: Path) -> dict[str, Any]:
             "per_call_seconds": step,
             "all": latency_summary(step),
             "after_first": latency_summary(step[1:]),
+            # chunks 0-1 carry prefill, kernel JIT and cuDNN / cuBLAS warm-up; the steady rate is from chunk 2
+            "steady": latency_summary(step[WARMUP_CALLS:]),
             "per_rank_total_seconds": [sum(s) for s in rank_series],
         }
     out["latency"] = lat
     chunk_seconds = 0.5
-    if "backbone" in lat and lat["backbone"]["after_first"].get("count"):
-        p50 = lat["backbone"]["after_first"]["p50"]
+    if "backbone" in lat and lat["backbone"]["steady"].get("count"):
+        p50 = lat["backbone"]["steady"]["p50"]
         out["realtime"] = {
             "chunk_seconds_of_video": chunk_seconds,
             "backbone_p50_seconds": p50,
