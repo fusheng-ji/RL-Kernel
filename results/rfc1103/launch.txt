@@ -1,0 +1,8 @@
+RFC #1103 snapshot export on H100 (handoff fcd0b31ee, README "Run" as written; user 2026-12-13): one H100 of a 2 x 4 H100 job (node-a), one step, CUDA_VISIBLE_DEVICES=0
+- RLK = a fresh checkout at fcd0b31ee (rl_engine tree 98fc68e322a39d648006310b55a905758f49d00a = main 16515290b), clean
+- PY = <PY>: python 3.12.13 torch 2.14.0+cu130 triton 3.8.0 (arms gpu_triton_bundled, gpu_torchref, gpu_triton_sysptxas)
+- PY2 = <PY2>: python 3.12.15 torch 2.13.0+cu130 triton 3.7.1 (arm gpu_triton_py2)
+- system ptxas: none. run.sh found no CUDA toolkit ptxas on the node (no /usr/local/cuda*, none on PATH: env.txt system_ptxas=none), so it skipped gpu_triton_sysptxas; compare.txt's first block is the resulting FileNotFoundError for gpu_triton_sysptxas.json (run.sh compares it unconditionally)
+- deviation (launch): our scheduler's CUDA_HOME (a CUDA 13 home) and its bin on PATH were dropped before the step, so run.sh looks only at the node's own toolkits; no NCCL_* / TRITON_* variable set; nothing installed or built
+- Triton caches: run.sh's node-local /tmp/rfc1103.* folders, removed after the run (ours)
+- step exit 0
