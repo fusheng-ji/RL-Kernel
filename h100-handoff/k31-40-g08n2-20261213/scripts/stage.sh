@@ -9,6 +9,8 @@
 #   WORK     holds runs/, on a file system both nodes see (README: about 1.8 TB free)
 #   TAG      run tag; a rerun always gets a new TAG
 #   MEMFRAC  SGLang --mem-fraction-static (default 0.96; README: only the listed fallback)
+#   KV_TOKENS  SGLang --max-total-tokens, the KV pool cap (default 32768)
+#   LOGPROB_CHUNK  SGLANG_LOGPROB_CHUNK_SIZE, rows per logprob chunk (default 256)
 #   SGLANG_EXTRA  extra SGLang flags (empty; README)
 #   IFNAME   network interface both nodes reach each other on (default: the default route's)
 #   IDLE_MAX_MIB  idle check per GPU (default 1024; change it only for the B200 dry run)
@@ -42,7 +44,12 @@ exec > >(tee "$OUT/stage-node$NODE.log") 2>&1
 date -u
 TREE=$(git -C "$W" rev-parse HEAD)
 MEMFRAC=${MEMFRAC:-0.96}
-echo "node=$NODE tag=$TAG tree=$TREE memfrac=$MEMFRAC sglang_extra='${SGLANG_EXTRA:-}'"
+KV_TOKENS=${KV_TOKENS:-32768}
+# 13 layers leave about 2.7 GiB per H100 after the weights, the pool and the decode graphs:
+# rows per logprob chunk 256 instead of SGLang's 2048 (each vocab-wide FP32 logits buffer of
+# a 1024-token prefill chunk is 640 MiB), on every server of the run and on both nodes
+export SGLANG_LOGPROB_CHUNK_SIZE=${LOGPROB_CHUNK:-256}
+echo "node=$NODE tag=$TAG tree=$TREE memfrac=$MEMFRAC kv_tokens=$KV_TOKENS logprob_chunk=$SGLANG_LOGPROB_CHUNK_SIZE sglang_extra='${SGLANG_EXTRA:-}'"
 dirty=$(git -C "$W" status --porcelain --untracked-files=no)
 if [ -n "$dirty" ]; then echo "$dirty" | head; fail "worktree not clean" 2; fi
 
@@ -133,7 +140,7 @@ fi
 cd "$W"
 RL_KERNEL_SOURCE_COMMIT=$TREE RUN=$OUT TP=8 LAYERS=13 NNODES=2 NODE_RANK=$NODE DIST_ADDR=$DIST_ADDR \
   SYNC=$SYNC RECOMPUTE_EACH=1 K31_PORT=${K31_PORT:-31400} MAX_JOBS=${MAX_JOBS:-32} \
-  IDLE_MAX_MIB=${IDLE_MAX_MIB:-1024} SGLANG_EXTRA="--mem-fraction-static $MEMFRAC ${SGLANG_EXTRA:-}" \
+  IDLE_MAX_MIB=${IDLE_MAX_MIB:-1024} SGLANG_EXTRA="--mem-fraction-static $MEMFRAC --max-total-tokens $KV_TOKENS ${SGLANG_EXTRA:-}" \
   bash scripts/kimi_k31_sglang_strict_run.sh
 rc=$?
 echo "node $NODE run rc=$rc"
