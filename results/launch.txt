@@ -1,0 +1,10 @@
+Launch (RFC #642 Task 25 on H100): one GPU of a 4 x H100 node, one Slurm step (--gres=gpu:1, 8 CPUs, 64 GB, 30 min), run_task25.sh as in
+the README ("Checkout and run"); RFC #954 ran on another GPU of the same node at the same time (README: any free single-GPU slot works).
+- <W> = bad377ceff8683b3a4d2cde3cd514306d7612072 (detached worktree, clean before and after: T0/status-*.txt), <H> = the handoff tip 44aee87da.
+- <E> = <ENV>: torch 2.13.0+cu130, CUDA 13.0, Triton 3.7.1, Python 3.12.15 (the earlier GDN rounds' environment); vLLM 0.30.0 is
+  installed in it, so test_vllm_packed_decode_kernel_agrees_bitwise ran and passed (273 passed, none skipped).
+- CUDA_HOME not set (pure Triton; the environment has no CUDA toolkit of its own). LD_LIBRARY_PATH empty: no libcudart file on it.
+  CUDA_VISIBLE_DEVICES=0 (the step's one GPU); the GPU had 0 MiB in use before the start.
+- WEIGHTS = <WEIGHTS>: Qwen/Qwen3.6-35B-A3B at 345d467b117d1fd5eda9b879a5988de9ae5f47a7, the copy of the earlier GDN round
+  (config.json, model.safetensors.index.json, shards 00001 and 00002); both shards' sha256 equal the README's values. Full run (layers 0 and 1).
+- No NCCL_* / TRITON_* variable set; Triton cache: run_task25.sh's own node-local /tmp folder (removed by the script). Nothing installed.
