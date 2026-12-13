@@ -9,7 +9,8 @@ new) gets Hopper evidence next to its Blackwell evidence.
 
 **Code:** `<RLK>` = RL-Kernel at this README's commit. It is the merge of the open PR heads
 (#1043-#1055, test-vidu-s3) with the rows 03/06/07, 27/28 and 39 branches (local, not yet PRs).
-Rows 48-50 (ablations) are not in this round.
+This commit also merges the rows 48-50 ablation branch (new stage `a1`); if `s0` / `s1` / `s2` of an
+earlier commit of this README have not started, use this commit for them too (nothing else changed).
 
 **Scripts:** use only `h100-handoff/vs3-new-rows-20261212/scripts/{stage.sh, fetch.py, check.py, collect.py}`.
 
@@ -47,6 +48,7 @@ reference. Say which mode you ran.
 | **w0** | download + verify the 29 files into `<WEIGHTS>` (HTTPS to huggingface.co, no GPU) | any node with network | 90 min |
 | **s0** | build `_C` for sm_90, env check, pytest (`tests/models/vidu_s3`, MoE route plan) | 1 H100 | 30 min |
 | **s1** | every single-GPU gate: rows 03, 06/07, 09-20, 26, 27, 28, 39 | 1 H100 | 60 min |
+| **a1** | ablation rows 48, 49, 50: each script twice in separate processes (row 48 reads real block 1 when `VS3_WEIGHTS` is set; run it before the weights are deleted, after `s0` on the same checkout) | 1 H100 | 30 min |
 | **s2** | WS2 matrix (rows 34-36), TP/EP 1/2/4, layers 0 and 1, strict vs golden | 4 H100 on one node | 30 min |
 
 `s0 s1 s2` do not touch the network (`HF_HUB_OFFLINE=1`). If a stage hits its cap, stop it, keep the
@@ -60,6 +62,7 @@ RLK=<RLK> OUT=<OUT> TAG=r1 VS3_WEIGHTS=<WEIGHTS> bash <RLK>/h100-handoff/vs3-new
 RLK=<RLK> OUT=<OUT> TAG=r1 VS3_WEIGHTS=<WEIGHTS> bash <RLK>/h100-handoff/vs3-new-rows-20261212/scripts/stage.sh s0
 RLK=<RLK> OUT=<OUT> TAG=r1 VS3_WEIGHTS=<WEIGHTS> bash <RLK>/h100-handoff/vs3-new-rows-20261212/scripts/stage.sh s1
 RLK=<RLK> OUT=<OUT> TAG=r1 bash <RLK>/h100-handoff/vs3-new-rows-20261212/scripts/stage.sh s2
+RLK=<RLK> OUT=<OUT> TAG=r1 VS3_WEIGHTS=<WEIGHTS> bash <RLK>/h100-handoff/vs3-new-rows-20261212/scripts/stage.sh a1
 ```
 
 (s2 needs no weights; leave `VS3_WEIGHTS` unset for it.) `VS3_LOCAL_TMP=<node-local dir>` sets where
@@ -102,3 +105,7 @@ this branch's commit, and send back: that commit SHA, which mode (weights / no w
 - Do not edit the checkout; `stage.sh` warns if tracked files changed during a run.
 - Do not push to this branch.
 - Nothing from `<WEIGHTS>` goes into results, commits or messages.
+
+## Rows 48-50 (stage a1)
+
+The ablation rows are measurements, not gates. `check.py a1` passes when each report says `reproducible` and the two separate-process runs give the same digest. H100 digests are never compared with B200; the numbers in `row48/49/50_*.json` are the evidence. `collect.py` masks the row 48 digests when real weights were used.

@@ -47,6 +47,11 @@ def strip_real(node: Any) -> Any:
         out = {k: strip_real(v) for k, v in node.items()}
         if "real_block1" in out:
             out["real_block1"] = mask(out["real_block1"])
+        res = out.get("results")
+        if isinstance(res, dict) and "real_block1" in res:  # row 48: its digest covers real weights
+            for key in ("digest", "digests"):
+                if key in out:
+                    out[key] = mask(out[key])
         label = str(out.get("fixture", "")) + str(out.get("name", ""))
         return mask(out) if REAL in label else out
     if isinstance(node, list):
@@ -95,7 +100,7 @@ def main() -> int:
             text = json.dumps(strip_real(json.loads(text)), indent=2, sort_keys=True) + "\n"
         elif src.suffix == ".log":
             text = "".join(
-                HEX.sub(MASK, line) if REAL in line else line
+                HEX.sub(MASK, line) if REAL in line or src.name.startswith("row48") else line
                 for line in text.splitlines(keepends=True)
             )
         for old, new in subs:

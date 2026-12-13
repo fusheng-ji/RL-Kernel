@@ -2,11 +2,12 @@
 # RFC #1015 (Vidu S3) H100 handoff, new rows + combined stack: run from the RL-Kernel checkout <RLK>.
 #
 #   RLK=<RLK> OUT=<OUT> TAG=<tag> VS3_WEIGHTS=<WEIGHTS> bash <RLK>/h100-handoff/vs3-new-rows-20261212/scripts/stage.sh w0
-#   RLK=<RLK> OUT=<OUT> TAG=<tag> [VS3_WEIGHTS=<WEIGHTS>] bash <RLK>/h100-handoff/vs3-new-rows-20261212/scripts/stage.sh s0|s1|s2
+#   RLK=<RLK> OUT=<OUT> TAG=<tag> [VS3_WEIGHTS=<WEIGHTS>] bash <RLK>/h100-handoff/vs3-new-rows-20261212/scripts/stage.sh s0|s1|s2|a1
 #
 # w0: no GPU. fetch + verify 29 Vidu S3 files (76.6 GB) into <WEIGHTS>.
 # s0: 1 GPU.  build _C for the visible GPU, env check, pytest (tests/models/vidu_s3 + MoE route plan).
 # s1: 1 GPU.  every single-GPU row gate: 03, 06/07, 09-20, 26, 27, 28, 39.
+# a1: 1 GPU.  ablation rows 48, 49, 50: each script twice in separate processes (row 48 real block 1 needs weights).
 # s2: 4 GPUs. WS2 matrix (rows 34-36) on one node, TP/EP 1/2/4, layers 0 and 1, strict vs golden.
 #
 # VS3_WEIGHTS set: s0 / s1 also run the real-weight arms (rows 03, 06/07, 14, 18-20, 27, 28 and the
@@ -15,11 +16,11 @@
 # GPUS= picks GPUs by nvidia-smi index (default 0 for s0/s1, 0,1,2,3 for s2); only those must be idle.
 # Exit codes: 0 stage ran (verdict in <run>/verdict.txt), 2 usage, 4 run dir exists, 96 GPUs busy/missing.
 set -u
-STAGE=${1:?w0, s0, s1 or s2}
+STAGE=${1:?w0, s0, s1, s2 or a1}
 : "${RLK:?}" "${OUT:?}" "${TAG:?}"
 THIS=$RLK/h100-handoff/vs3-new-rows-20261212
 export RLK
-case $STAGE in w0) NGPU=0 ;; s0|s1) NGPU=1 ;; s2) NGPU=4 ;; *) echo "unknown stage $STAGE"; exit 2 ;; esac
+case $STAGE in w0) NGPU=0 ;; s0|s1|a1) NGPU=1 ;; s2) NGPU=4 ;; *) echo "unknown stage $STAGE"; exit 2 ;; esac
 W=${VS3_WEIGHTS:-}
 [ "$STAGE" = w0 ] && [ -z "$W" ] && { echo "w0 needs VS3_WEIGHTS"; exit 2; }
 if [ -n "$W" ]; then
@@ -41,7 +42,7 @@ git -c safe.directory="$RLK" rev-parse HEAD > "$RUN/head.txt"
 date -u +%FT%TZ > "$RUN/start.txt"
 
 if [ "$NGPU" != 0 ]; then
-  case $STAGE in s0|s1) GPUS=${GPUS:-0} ;; *) GPUS=${GPUS:-0,1,2,3} ;; esac
+  case $STAGE in s0|s1|a1) GPUS=${GPUS:-0} ;; *) GPUS=${GPUS:-0,1,2,3} ;; esac
   export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=$GPUS
   HAVE=$(nvidia-smi -i "$GPUS" --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l)
   [ "$HAVE" = "$NGPU" ] && [ "$(tr ',' '\n' <<< "$GPUS" | sort -u | wc -l)" = "$NGPU" ] || {
@@ -128,6 +129,16 @@ s1)
   gate row27 reference_conditioning_gate --out "$RUN/row27.json" "${WTS[@]}"
   gate row28 editing_attention_gate --out "$RUN/row28.json" "${WTS[@]}"
   gate row39 cuda_graph_gate --out "$RUN/row39.json"
+  ;;
+a1)
+  [ -n "$W" ] && verify_weights
+  env_report > "$RUN/env.txt"
+  CKPT=(); [ -n "$W" ] && CKPT=(--checkpoint "$W")
+  for p in a b; do
+    gate row48_$p abl_moe_routing_replay --out "$RUN/row48_$p.json" "${CKPT[@]}"
+    gate row49_$p abl_kv_window --out "$RUN/row49_$p.json"
+    gate row50_$p abl_chunk_and_steps --out "$RUN/row50_$p.json"
+  done
   ;;
 s2)
   env_report > "$RUN/env.txt"

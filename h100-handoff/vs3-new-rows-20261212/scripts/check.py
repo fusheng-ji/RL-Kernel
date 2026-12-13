@@ -1,6 +1,6 @@
 """Verdict for one stage of the RFC #1015 (Vidu S3) new-rows H100 handoff.
 
-    python check.py w0|s0|s1|s2 <run dir> --reference <b200-reference.json>
+    python check.py w0|s0|s1|s2|a1 <run dir> --reference <b200-reference.json>
 
 The reference holds two sets of counts, ``weights`` and ``no_weights``; the run's
 ``mode.txt`` (written by stage.sh) picks one.
@@ -81,7 +81,7 @@ def ws2_cells(doc: dict[str, Any]) -> tuple[int, int, list[str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("w0", "s0", "s1", "s2"))
+    ap.add_argument("stage", choices=("w0", "s0", "s1", "s2", "a1"))
     ap.add_argument("run", type=Path)
     ap.add_argument("--reference", type=Path, required=True)
     args = ap.parse_args()
@@ -133,6 +133,29 @@ def main() -> int:
             note = "" if want is None or n == want else f"  coverage {n} vs B200 {want}: FINDING"
             lines.append(f"{name}: {'PASS' if v else 'FAIL'} ({n} checks){note}")
             ok = ok and bool(v)
+    elif args.stage == "a1":
+        # ablation rows are measurements, not gates: the verdict is that each report is
+        # reproducible in-process and gives the same digest in two separate processes
+        for row in ("row48", "row49", "row50"):
+            docs = []
+            for p in ("a", "b"):
+                path = args.run / f"{row}_{p}.json"
+                docs.append(json.loads(path.read_text()) if path.exists() else None)
+            if None in docs:
+                lines.append(f"{row}: FAIL (missing JSON; see {row}_a.log / {row}_b.log)")
+                ok = False
+                continue
+            same = docs[0]["digest"] == docs[1]["digest"]
+            repro = bool(docs[0]["reproducible"]) and bool(docs[1]["reproducible"])
+            n = len(docs[0]["digests"])
+            want = ref.get(row, {}).get("repeats")
+            note = "" if want is None or n == want else f"  repeats {n} vs B200 {want}: FINDING"
+            lines.append(
+                f"{row}: {'PASS' if same and repro else 'FAIL'} (in-process reproducible {repro},"
+                f" two-process digest equal {same}, {n} in-process repeats){note}"
+            )
+            ok = ok and same and repro
+        lines.append("digests are not compared with B200; the numbers are in the reports")
     else:
         path = args.run / "ws2.json"
         if not path.exists():
