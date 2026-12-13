@@ -89,7 +89,71 @@ P0 items block the initial CUDA release. P1 items are qualified separately. Leav
 
 ![Dependency roadmap from foundations and WS1 through WS2, trajectory parity, and training acceptance](../assets/rfc/magi2-preview/roadmap.svg)
 
-Start with **01–03**. Once the first real step is captured, **05, 06, and 08–09** can run in parallel with the **04→07** attention path. Use the reduced model and individual real-weight layers for WS1 diagnosis. Schedule the real-checkpoint step and full 100-step run after both CP and EP exchanges have passed their own checks.
+Figure 3 shows milestone dependencies. The PR table below defines the individual merge prerequisites, including work that can start before its parent milestone closes.
+
+### PR-level delivery plan
+
+The 19 work items remain the milestones shown in Figure 3. The 34 PRs below are the review and merge units. Each PR ships one implementation boundary with its own checks and can land as soon as its listed predecessors merge. A parent item's dependencies still apply to its final sign-off. The finer dependencies below allow a standalone part of that item to start earlier.
+
+**Merge rules.** A synthetic fixture or an isolated reference harness can qualify a primitive before the full runtime exists. Keep it behind an explicit test or validation entry point until its integration PR. Unit tests require no large weights. Checkpoint and H100 evidence belongs in a reproducible manifest and compact report, with large tensors kept outside Git. Operator accuracy uses the declared comparator profile. Byte equality applies to the specified native strict controls. Each PR records its input fixture, invocation, comparison result, and any unqualified paths.
+
+#### First batch: four PRs can open in parallel
+
+These four PRs have no dependencies on each other and need no H100 reservation. Keep their changes in separate checkpoint-metadata, reference-capture, evidence, and sampler modules and test files. All four can merge with CPU checks alone. The real-weight run starts in **02B** after the reference-capture and schema PRs land.
+
+| PR | Standalone change | Acceptance before merge |
+| --- | --- | --- |
+| **01A** | Pin and validate checkpoint identity. Add the source and weight revision manifest and a metadata-only validator. | A valid local index and config fixture passes without loading tensor data. Wrong revisions, missing shards or weight keys, and incompatible layer/expert metadata are rejected with actionable errors. Record any published component hashes and distinguish them from hashes verified locally. |
+| **02A** | Add an opt-in capture harness for an external SandAI checkout. Own capture hooks and raw artifact output; schema conversion belongs to 02B. | A mock Preview runtime emits text, initial noise, one block boundary, and one scheduler step. Capture preserves the original return value and reports a requested-but-missing tap. The harness imports without SandAI installed. |
+| **03A** | Add the versioned evidence schema and strict comparison primitives. Use synthetic traces with no model or capture imports. | Round-trip a passing trace. Independent negative fixtures detect a changed tensor hash, wrong model/profile identity, missing or duplicate steps, and non-finite summary values. Report the first mismatching step and tensor key. |
+| **05A** | Implement the standalone Flow UniPC state machine for one modality. Keep it independent of the DiT, CFG, and trace schema. | CPU tests from fixed inputs check the released shift and schedule, first-step warm-up, full-history update, terminal update, and reset. Exact conformance for both modalities using captured official predictions belongs to 05B. |
+
+#### Foundation and WS1
+
+| PR | Depends on | Standalone change | Acceptance before merge |
+| --- | --- | --- | --- |
+| **02B** | 01A, 02A, 03A | Export the official 540p T2VA fixture set from the pinned runtime and convert it into the evidence schema. | Record seed 42, checkpoint and actual runtime identity. Capture text, both noise tensors, packed metadata and positions, one real dense layer, one real MoE layer, and representative step inputs and outputs. Record two runs each for stock and deterministic settings on H100 and report observed drift. |
+| **03B** | 01A, 03A | Add the strict backend profile and runtime readback contract with injected test providers. | A registered provider reports requested and actual IDs, dtype, topology, and fallback state. Unknown shapes or topologies and unapproved fallbacks fail before comparison. The CP/EP and full-model PRs supply actual runtime evidence. |
+| **04A** | 02B, 03A | Implement the packed-layout contract and inverse mapping. | Exact round-trip for two unequal CFG segments. Moving a sample preserves its canonical output, and inconsistent offsets, tags, or padding are rejected. Match one captured official layout. |
+| **04B** | 04A | Build modality position tables and RoPE phase inputs. | Match the captured video, audio, and text coordinates and declared casts. A row permutation follows the position map, and an intentionally wrong coordinate is detected at the RoPE input. |
+| **05B** | 05A, 02B, 03A | Bind video/audio CFG and two independent UniPC states to a sampler step. | Feed captured cond/uncond predictions and match the pinned arithmetic for both velocities, histories, and updated latents at start, steady, and terminal steps. Perturb one modality's history and verify that the other update is byte-identical. |
+| **06A** | 02B, 03B | Add modality normalization and projections plus the dense SwiGLU7 path. | Compare forward, input gradients, and supported parameter gradients with the FP32 reference. Repeat with an unrelated batch row and qualify the captured real dense layer under the declared profile. |
+| **06B** | 02B, 03B | Add four-stream mHC pre/post transforms and the Sinkhorn reduction in isolation. | Check pre, post, and residual tensors against an independent reference, with forward and backward coverage. A recompute and an unrelated packed row preserve the strict result for the original row. |
+| **07A** | 04B, 03B | Add attention input and output transforms, including QKV, Q/K norm, RoPE, gating, and projection. | Match the reference at transformed Q/K/V and projection output, with backward checks. Restoring packed rows preserves the canonical result. |
+| **07B** | 04A, 03B | Implement varlen attention with LSE and learnable sinks on precomputed Q/K/V. | Compare output, LSE, and Q/K/V/sink gradients with a padded FP32 oracle. Exercise unequal segment lengths, empty segment boundaries, and isolation between segments. |
+| **08A** | 02B, 03B | Add the per-head sigmoid router and stable route-plan output. | Verify expert IDs and slot order under the declared tie rule, and verify that changing correction bias can change selection without changing the formula for a selected expert's unbiased weight. Cover non-ties, ties, near-ties, and selected-weight gradients. |
+| **09A** | 02B, 03B | Add routed expert GEMM and SwiGLU7 forward/backward for a supplied route plan. | On reduced data, compare expert outputs and supported gradients with an independent FP32 loop. Cover empty experts and a sliced real-weight expert group. Reordering unrelated expert work preserves each expert's result. |
+| **09B** | 08A, 09A | Add deterministic slot accumulation and connect the complete routed MoE layer. | Isolate exact slot accumulation with fixed routes, then repeat a real MoE layer with dynamic routing and compare IDs, weights, output, and supported backward. Changing the accumulation order is detectable. |
+| **10A** | 01A | Add direct safetensors loading and logical weight mapping. | Load small sharded official-layout fixtures without conversion. Verify canonical tensor hashes and report missing, duplicate, or incompatible weights. Validate the real index without requiring full device residency. |
+| **10B** | 04B, 06A, 06B, 07A, 07B, 09B, 10A | Assemble the native Preview DiT and qualify its WS1 execution path. | Pass the reduced mixed dense/MoE chain end to end on one device, including backward. Check at least one captured real dense layer and one captured real MoE layer with intermediate comparisons. |
+
+#### WS2, trajectory, and training
+
+| PR | Depends on | Standalone change | Acceptance before merge |
+| --- | --- | --- | --- |
+| **11A** | 04A | Define the Ulysses rank, token, head, and padding plan without launching collectives. | An index-only round-trip restores global token/head IDs for ragged examples at CP2, CP4, and CP8. Reject an invalid split or layout before communication. |
+| **11B** | 11A, 07B, 10B | Bind Ulysses forward and inverse exchanges to attention. | On small CUDA fixtures at CP2/CP4, restore valid rows in canonical order and compare output and tested gradients byte-for-byte with the one-device strict result. Record actual exchange and rank order. |
+| **12A** | 01A | Define the expert-head ownership and dummy-slot plan without launching collectives. | Verify a round-trip for the released 12-head partition at EP2/EP4/EP8, including four dummy slots at EP8. Real heads are assigned exactly once and dummy slots have no checkpoint owner. |
+| **12B** | 12A, 09B, 10B | Bind expert-head forward and reverse exchanges to MoE. | On small CUDA fixtures at EP2/EP4, compare effective routed output and tested gradients byte-for-byte with the one-device strict result. Verify that no padded-head or padded-row contributions survive restoration. |
+| **13A** | 11B, 12B | Qualify the combined CP/EP path and one real 40-layer denoising step. | Pass reduced-model one-device vs. paired CP2/EP2 and CP4/EP4 comparisons, including tested gradients. On one 8×H100 node with CP8/EP8, the full checkpoint produces both CFG branches with finite outputs, actual strict backend readback, and an official same-input step comparison. |
+| **14A** | 05B, 10B | Wire the native `denoise_step` into rollout and gradient-capable replay, each with its own state. | A reduced CUDA fixture advances both paths independently over multiple steps with exact predictions, histories, and latents. A saved-step replay isolates injected drift, and a sequential second request starts with empty history. |
+| **14B** | 13A, 14A | Run the released 100-step T2VA gate on the full checkpoint. | From the same sealed inputs, obtain 100 model evaluations and 100 updates per scheduler in each run. Both branch predictions, guided velocities, histories, and both updated latents match byte-for-byte at all 100 steps; persist the full trace. |
+| **15A** | 13A, 14A | Add LoRA to attention output projections and qualify real-checkpoint backward and recomputation. | Base weights stay frozen. A fixed supervised step produces finite LoRA gradients with expected nonzero entries. Checkpoint recomputation passes the declared gradient profile and strict forward comparison against the same step without recomputation. |
+| **15B** | 14B, 15A | Integrate one optimizer step, versioned adapter export, and rollout reload. | At least one adapter tensor changes. The artifact reloads with the expected version and hash on all owning ranks. A stale version is rejected, and post-update training and rollout match on a fixed real-checkpoint step. |
+| **16A** | 03B, 14B, 15B | Close the ablation and provenance matrix, including stale-adapter handling. | Run A01–A07 and retain passing and failing artifacts. Each probe reports the expected first boundary and actual kernels. The invariance control has zero drift and the version-mismatch probe rejects before tensor comparison. |
+
+#### Phase B and final profiling
+
+| PR | Depends on | Standalone change | Acceptance before merge |
+| --- | --- | --- | --- |
+| **17A** | 02B, 14B | Add native Qwen3.5 text conditioning for positive and negative branches. | Match token IDs, lengths, and presentation exactly on the pinned fixture. Compare both embeddings against the declared profile. Run T2VA with native and injected conditions and report any first divergence. |
+| **17B** | 17A, 04B | Add 540p I2VA image conditioning and route it into both CFG branches. | Verify resize/pad, latent and special-token shapes, modality positions, conditioning time, and unchanged reference rows using a real I2VA fixture. Compare injected and native image conditioning separately. |
+| **17C** | 02B, 14B | Connect video decode, audio decode, and mux from sealed 540p latents. | Verify decoded frame count and rate, waveform sample count and rate, and A/V duration. Record per-stream comparison and container metadata separately. Does not require 17A or 17B. |
+| **18A** | 14B | Implement the refiner input boundary and independent scheduler as a fixture-driven module. | With a sealed Preview video latent and saved refiner noise, verify interpolation, re-noise, window-index construction, and all five scheduler updates with fixed predictions. Verify that Preview audio is preserved. |
+| **18B** | 17A, 17B, 17C, 18A | Integrate the native 1080p refiner and Turbo VAE, then connect it to Preview. | Record real-weight refiner parity from sealed inputs before the full T2VA `100+5` run. Verify five refiner updates, latent and decode artifacts, and the unchanged audio handoff. |
+| **19A** | 15B, 16A | Publish the Phase A performance and reproducibility report. | Compare official and native runs on matched input, hardware, and topology. Report first-request and steady-state stage timing, peak device memory, backend identities, and paired drift. Keep decode and refiner timings separate if measured. |
+
+**Critical path.** After the first batch, start real fixture capture (02B), the strict backend profile (03B), direct loading (10A), and expert ownership planning (12A) as soon as their own prerequisites land. WS1 closes at 10B. CP and EP then converge at 13A, while 14A can already wire the reduced sampler and replay. The full trajectory closes at 14B, adapter reload at 15B, and Phase A sign-off at 16A. The Phase B fixture branches can start after 14B without waiting for the Phase A update and ablation results.
 
 ## 6. Baselines, ablations, and acceptance gates
 
