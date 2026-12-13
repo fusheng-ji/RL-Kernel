@@ -217,10 +217,14 @@ def _sync_put(sync: str, name: str, data: bytes) -> None:
     os.replace(tmp, os.path.join(sync, name))
 
 
-def _sync_wait(sync: str, name: str, timeout: float, what: str) -> str:
+def _sync_wait(sync: str, name: str, timeout: float, what: str, fail: Any = None) -> str:
+    """Wait for a file; ``fail()`` returns a reason to stop early (a dead producer)."""
     path = os.path.join(sync, name)
     t0 = time.time()
     while not os.path.exists(path):
+        reason = fail() if fail else None
+        if reason:
+            raise SystemExit(f"no {what}: {reason}")
         if time.time() - t0 > timeout:
             raise SystemExit(f"timeout waiting for {what} ({name})")
         time.sleep(1)
@@ -311,14 +315,22 @@ class Server:
         per = self.tp // self.nnodes
         _sync_put(self.sync, f"{key}.req.json", json.dumps(what).encode())
         self._child = spawn_serve_bucket(self.sync, key, 0, per)
+        child = self._child
+
+        def failed(node: int) -> str | None:
+            if node == 0 and child.poll() not in (None, 0):
+                return f"serve-bucket exited rc={child.returncode} on node 0"
+            died = os.path.join(self.sync, f"{key}.node{node}.failed")
+            return open(died).read() if node and os.path.exists(died) else None
+
         out = []
         for node in range(self.nnodes):
             for gpu in range(per):
                 name = f"{key}.node{node}.gpu{gpu}.blob"
-                path = _sync_wait(self.sync, name, 900, f"node {node} GPU {gpu}'s bucket")
+                path = _sync_wait(
+                    self.sync, name, 900, f"node {node} GPU {gpu}'s bucket", lambda: failed(node)
+                )
                 out.append(open(path).read())
-            if self._child.poll() not in (None, 0):
-                raise SystemExit("serve-bucket failed on node 0")
         return out
 
     def release_blobs(self) -> None:
@@ -328,6 +340,9 @@ class Server:
             self._child = None
 
     def close(self) -> None:
+        if self._child is not None and self._child.poll() is None:
+            self._child.kill()  # an update that failed half way: drop its buckets
+            self._child.wait()
         self.proc.terminate()
         try:
             self.proc.wait(120)
@@ -670,7 +685,13 @@ def cmd_follow(a: argparse.Namespace) -> None:
         key, stop = f"{spec.port}", os.path.join(a.sync, f"{spec.port}.stop")
         served: dict[str, subprocess.Popen] = {}
         died = False
+        reported: set[str] = set()
         while not os.path.exists(stop):
+            for upd, child in served.items():
+                if upd not in reported and child.poll() not in (None, 0):
+                    reported.add(upd)
+                    msg = f"serve-bucket exited rc={child.returncode} on node {r}"
+                    _sync_put(a.sync, f"{upd}.node{r}.failed", msg.encode())
             if proc.poll() is not None and not died:
                 died = True
                 print(f"node {r}: server exited rc={proc.returncode} before the stop", flush=True)
@@ -680,8 +701,10 @@ def cmd_follow(a: argparse.Namespace) -> None:
                 if upd not in served:
                     served[upd] = spawn_serve_bucket(a.sync, upd, r, spec.tp // spec.nnodes)
             time.sleep(1)
-        for child in served.values():
-            child.wait(600)
+        for child in served.values():  # node 0 is done with every bucket once it stops
+            if child.poll() is None:
+                child.kill()
+            child.wait()
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGTERM)
             try:
