@@ -1,0 +1,67 @@
+# H100 results: #872 T25 vLLM R3 (handoff `81770b68a`), H12
+
+Run as the README's "Run on 4-GPU nodes": `stage.sh <RLK> <AREAL> <OUT> <MODEL> <GSM8K> H12 <CLUSTER_ENV>` in one step on node-a of a
+2 x 4 H100 allocation (the whole node, 4 GPUs; H1 on GPU 0, H2 on GPU 1), 2026-12-13 07:56-08:08 CET. Fresh checkouts, clean
+before and after (`rlk status after []`, `areal status after []`); nothing installed, no other variables set.
+
+**H3X is not in this commit.** It was not started at 07:55 CET (our own pre-check could not read the Ray worker step's cgroup
+memory.max), and at 16:28 CET it ended after 47 s with `H3-native exit=ray` / `H3-strict exit=ray` (`ray up: worker step
+exited`; the worker's `srun -w` got an empty host list). Reported separately; not rerun.
+
+## env.txt (H1; H2 the same lines, its last line `rlk status after []`)
+
+```
+rlk HEAD 81770b68ad610241afb71bd46d53d9de10aa9fc0
+rlk HEAD:rl_engine 79fda6a00e4521c1f17d49dc9c4be1993b0c9f95
+rlk HEAD:tests 6c168c25b4c4889a1129d4c9b4da948c5e2e3ff0
+rlk HEAD:scripts 7701d7b07fad9eb7d713a5cd078ff453151f11c0
+rlk HEAD:h100-handoff f28ec54b74e572f5dab430dc70c6d2193a145d56
+rlk status []
+areal HEAD^{tree} acafaf590800f52b80de7eae0cf3624b81976c76
+areal HEAD^ 3b833a7790dd4d4efcbe105a227b78a156a5d25e
+areal status []
+torch 2.10.0+cu129 12.9 NVIDIA H100 1
+vllm 0.19.1
+megatron 0.19.0
+imports areal_from_clone True rl_engine_from_rlk True
+model qwen3_moe 1024 28 232 8 384
+dry_run 0 h3_args []
+rlk status after []
+areal status after []
+```
+
+## exits.txt
+
+```
+TA exit=0
+TB exit=0
+L exit=0
+SN exit=0
+SS exit=0
+eager exit=0
+compiled exit=0
+```
+
+## Tests (H1)
+
+- **TA** (`tests-rlk.txt`): 104 passed, 1 skipped. `-rs`: `SKIPPED [1] tests/integrations/engines/train/megatron/test_megatron_strict_moe.py:428: could not import 'miles.utils.replay_base': No module named 'miles'`.
+- **TB** (`tests-areal.txt`): 97 passed, no skips.
+
+## L (`H1/layer-invariance.json`)
+
+`pass` true. `max_diff_rows` 0 for each weight set (`random`, `layer0`, `layer27`); router_logits, topk_ids, gate_weights and hidden
+differ in 0 rows at every row count (16, 17, 64, 100, 256, 1000, 1023, 1024, 1025, 2048, 4096, 8192). Provenance: backend `rlkernel.moe_strict.v1`, router_projection `rlkernel.router_projection.cublaslt_fixed_chunk_fp32.v1`, route `contracts.moe_hybrid.reference_route`, expert_gemm `rlkernel.moe_grouped_gemm.torch_grouped_mm.v1`, activation `swiglu.fp32`, combine `contracts.moe_hybrid.reference_combine`, router_contract `sm90_cublaslt_fixed_chunk`.
+
+## SN / SS (`H1/server-native/smoke.json`, `H1/server-strict/smoke.json`)
+
+| | pass | S1 r3 off | S2 routes | S3 repeat | S4 agenerate | S5 pause / resubmit | marks |
+|---|---|---|---|---|---|---|---|
+| SN (strict false) | true | ok, 8 tokens | ok, 3 requests (27 / 28 / 29 rows x 224) | ok | ok, 29 x 224 | ok, 419 x 224, paused, abort + length, 400 generated | - |
+| SS (strict true) | true | ok, 8 tokens | ok, the same | ok | ok, 29 x 224 | ok, the same | ok: 2 servers, bound 28 / capture 28 each |
+
+## H2 (`H2/eager-r3.json`, `H2/compiled-r3.json`)
+
+| mode | pass | routed_ok | per-layer bitwise | bound_ok | generated_ok |
+|---|---|---|---|---|---|
+| eager | true | true (4 requests, `strict_equal_per_layer` true on all 28 layers of each) | training recompute bitwise on 28 of 28 layers, max_abs 0 (`recompute_ok` true) | true | true |
+| compiled | true | true (4 requests, ids and shapes ok) | - (not part of the compiled report) | true | true |
