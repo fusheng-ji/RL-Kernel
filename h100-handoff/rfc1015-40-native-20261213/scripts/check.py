@@ -68,10 +68,18 @@ def check_native(stage: str, run: Path, ref: dict[str, Any], rep: Report) -> Non
         for r in reps:
             doc = json.loads(r.read_text())
             tag = f"{name}/{r.parent.name}"
-            rep.gate(f"{tag}.upstream_status", doc["upstream"]["status"] == "passed", doc["upstream"]["status"])
+            rep.gate(
+                f"{tag}.upstream_status",
+                doc["upstream"]["status"] == "passed",
+                doc["upstream"]["status"],
+            )
             rep.gate(f"{tag}.finite", bool(doc["finite"]))
             env = doc["env"]
-            rep.gate(f"{tag}.attention_path", env["attention_path"] != "unsupported", env["attention_path"])
+            rep.gate(
+                f"{tag}.attention_path",
+                env["attention_path"] != "unsupported",
+                env["attention_path"],
+            )
             counts = {role: doc["latency"][role]["all"]["count"] for role in doc["latency"]}
             if expect:
                 want = expect["calls"]
@@ -83,22 +91,28 @@ def check_native(stage: str, run: Path, ref: dict[str, Any], rep: Report) -> Non
                 a = lat["backbone"]["steady"]
                 ref_p50 = expect.get("backbone_steady_p50_s")
                 rep.note(
-                    f"{tag}: backbone steady chunk p50 (chunks 2+) {fmt(a['p50'])} p90 {fmt(a['p90'])} max {fmt(a['max'])}"
-                    f" first {fmt(lat['backbone']['per_call_seconds'][0])}; keeps up with 0.5 s/chunk:"
+                    f"{tag}: backbone steady chunk p50 (chunks 2+) {fmt(a['p50'])} p90 {fmt(a['p90'])} max {fmt(a['max'])}"  # noqa: E501
+                    f" first {fmt(lat['backbone']['per_call_seconds'][0])}; keeps up with 0.5 s/chunk:"  # noqa: E501
                     f" {doc['realtime']['backbone_keeps_up']}"
                     + (f"; B200 p50 {fmt(ref_p50)}" if ref_p50 else "")
                 )
             for role in ("refiner", "decode"):
                 if role in lat:
                     s = lat[role]["all"]
-                    rep.note(f"{tag}: {role} window p50 {fmt(s['p50'])} max {fmt(s['max'])} ({s['count']} calls)")
+                    rep.note(
+                        f"{tag}: {role} window p50 {fmt(s['p50'])} max {fmt(s['max'])} ({s['count']} calls)"  # noqa: E501
+                    )
         cmp_f = base / "repeat_compare.json"
         if cmp_f.exists():
             cmp = json.loads(cmp_f.read_text())
             drift = next((p["first_drift"] for p in cmp["per_rank"] if p["first_drift"]), None)
             rep.note(
                 f"{name}: repeat run bitwise equal = {cmp['bitwise_equal']}"
-                + (f" (first drift {drift['name']} chunk {drift['chunk']}, {drift['reason']})" if drift else "")
+                + (
+                    f" (first drift {drift['name']} chunk {drift['chunk']}, {drift['reason']})"
+                    if drift
+                    else ""
+                )
             )
 
 
@@ -112,9 +126,17 @@ def main() -> int:
     rcs = rc_lines(args.run)
     rep = Report()
     if args.stage == "p0":
-        rep.gate("preflight", rcs.get("preflight") == 0, f"rc={rcs.get('preflight')} (10 network, 11 token, 12 gated access, 13 disk, 14 driver, 15 tool)")
+        rep.gate(
+            "preflight",
+            rcs.get("preflight") == 0,
+            f"rc={rcs.get('preflight')} (10 network, 11 token, 12 gated access, 13 disk, 14 driver, 15 tool)",  # noqa: E501
+        )
     elif args.stage == "w0":
-        rep.gate("fetch", rcs.get("fetch") == 0, f"rc={rcs.get('fetch')} (5 hash, 6 download, 7 gated repo / token)")
+        rep.gate(
+            "fetch",
+            rcs.get("fetch") == 0,
+            f"rc={rcs.get('fetch')} (5 hash, 6 download, 7 gated repo / token)",
+        )
     elif args.stage == "e0":
         rep.gate("env", rcs.get("env") == 0, f"rc={rcs.get('env')}")
         txt = (args.run / "env.txt").read_text() if (args.run / "env.txt").exists() else ""
@@ -122,7 +144,13 @@ def main() -> int:
         for k, v in PINS.items():
             rep.gate(f"pin.{k}", have.get(k) == v, f"{have.get(k)} (pin {v})")
         rep.gate("pin.python", bool(re.search(r"^python 3\.14\.", txt, re.M)))
-        rep.gate("pin.upstream", any("upstream 8bbc0e7fa769" in line for line in (args.run / "rc.txt").read_text().splitlines()))
+        rep.gate(
+            "pin.upstream",
+            any(
+                "upstream 8bbc0e7fa769" in line
+                for line in (args.run / "rc.txt").read_text().splitlines()
+            ),
+        )
     else:
         check_native(args.stage, args.run, ref, rep)
     print(f"STAGE {args.stage} {'PASS' if rep.ok else 'FAIL'}")

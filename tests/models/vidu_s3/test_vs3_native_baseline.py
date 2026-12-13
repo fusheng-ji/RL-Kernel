@@ -13,7 +13,9 @@ import torch
 
 from rl_engine.validation.models.vidu_s3_trajectory import Ledger
 
-_PATH = pathlib.Path(__file__).resolve().parents[3] / "benchmarks" / "vidu_s3" / "native_baseline.py"
+_PATH = (
+    pathlib.Path(__file__).resolve().parents[3] / "benchmarks" / "vidu_s3" / "native_baseline.py"
+)
 _spec = importlib.util.spec_from_file_location("vs3_native_baseline", _PATH)
 nb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(nb)
@@ -76,24 +78,71 @@ def test_summarize_run_has_no_digest_or_path(tmp_path):
     run = tmp_path / "rep0"
     (run / "private").mkdir(parents=True)
     for r in range(nb.WORLD):
-        calls = [{"role": "backbone", "index": i, "seconds": 0.4 + 0.01 * r + 0.1 * (i == 0)} for i in range(5)]
+        calls = [
+            {"role": "backbone", "index": i, "seconds": 0.4 + 0.01 * r + 0.1 * (i == 0)}
+            for i in range(5)
+        ]
         calls += [{"role": "refiner", "index": i, "seconds": 0.2} for i in range(4)]
-        (run / f"chunk_log-rank{r}.json").write_text(json.dumps({
-            "rank": r, "calls": calls, "all_finite": True,
-            "outputs": {"backbone_latent": {"dtype": "torch.bfloat16", "shape": [1, 48, 2, 8, 8]}},
-            "env": {"torch": "2.11.0+cu130", "gpu": "X", "capability": [9, 0],
-                    "attention_path": nb.attention_path((9, 0))}}))
-    (run / "private" / "run_meta.json").write_text(json.dumps({"config": {"task": "avatar", "variant": "mini"}}))
-    (run / "private" / "upstream_report.json").write_text(json.dumps({
-        "status": "passed", "seconds_after_process_group_init": 12.0,
-        "ranks": [{"stages": [{"name": "backbone", "seconds": 3.0, "peak_allocated_bytes": 1,
-                               "peak_reserved_bytes": 2, "extra": "dropped"}],
-                   "libraries": {"triton": "3.x"}}],
-        "checkpoints": {"backbone": {"kind": "mini", "task": "avatar", "gemm_backend": "int8",
-                                     "quantization": "symmetric-groupwise-w8a8", "source_header_sha256": "ab",
-                                     "tensors": 852, "shards": ["a", "b"], "source": "private-name.safetensors"}},
-        "media": {"probe": {"streams": [{"codec_type": "video"}], "format": {"duration": "4.0"}},
-                  "generated_frame_mean_abs_delta": 0.1, "file_sha256": "deadbeef"}}))
+        (run / f"chunk_log-rank{r}.json").write_text(
+            json.dumps(
+                {
+                    "rank": r,
+                    "calls": calls,
+                    "all_finite": True,
+                    "outputs": {
+                        "backbone_latent": {"dtype": "torch.bfloat16", "shape": [1, 48, 2, 8, 8]}
+                    },
+                    "env": {
+                        "torch": "2.11.0+cu130",
+                        "gpu": "X",
+                        "capability": [9, 0],
+                        "attention_path": nb.attention_path((9, 0)),
+                    },
+                }
+            )
+        )
+    (run / "private" / "run_meta.json").write_text(
+        json.dumps({"config": {"task": "avatar", "variant": "mini"}})
+    )
+    (run / "private" / "upstream_report.json").write_text(
+        json.dumps(
+            {
+                "status": "passed",
+                "seconds_after_process_group_init": 12.0,
+                "ranks": [
+                    {
+                        "stages": [
+                            {
+                                "name": "backbone",
+                                "seconds": 3.0,
+                                "peak_allocated_bytes": 1,
+                                "peak_reserved_bytes": 2,
+                                "extra": "dropped",
+                            }
+                        ],
+                        "libraries": {"triton": "3.x"},
+                    }
+                ],
+                "checkpoints": {
+                    "backbone": {
+                        "kind": "mini",
+                        "task": "avatar",
+                        "gemm_backend": "int8",
+                        "quantization": "symmetric-groupwise-w8a8",
+                        "source_header_sha256": "ab",
+                        "tensors": 852,
+                        "shards": ["a", "b"],
+                        "source": "private-name.safetensors",
+                    }
+                },
+                "media": {
+                    "probe": {"streams": [{"codec_type": "video"}], "format": {"duration": "4.0"}},
+                    "generated_frame_mean_abs_delta": 0.1,
+                    "file_sha256": "deadbeef",
+                },
+            }
+        )
+    )
     rep = nb.summarize_run(run)
     text = json.dumps(rep)
     assert "deadbeef" not in text and "private-name" not in text and "extra" not in text

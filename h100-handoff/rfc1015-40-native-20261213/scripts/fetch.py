@@ -91,7 +91,9 @@ def main() -> int:
                 download(e, path, token)
             except urllib.error.HTTPError as exc:
                 if exc.code in (401, 403) and e["repo"] in GATED:
-                    print(f"gated repo {e['repo']}: HTTP {exc.code}; the token's account has no access")
+                    print(
+                        f"gated repo {e['repo']}: HTTP {exc.code}; the token's account has no access"  # noqa: E501
+                    )
                     return 7
                 print(f"download failed: {e['dest']}: HTTP {exc.code}")
                 return 6

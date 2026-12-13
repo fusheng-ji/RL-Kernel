@@ -8,7 +8,8 @@ per-run report there: they derive from the weights). Replaces the checkout, run,
 native dir (weights, upstream code, env), Python env and home paths (as given and resolved)
 with placeholders, masks host lines, GPU UUIDs, PCI ids and private IPs, then refuses any
 file that still holds a value from <run>/.private (host, user, job id, node, home, native
-dir) or an ``hf_...`` token (the token itself is read from ``HF_TOKEN`` at collect time) or a JSON key named ``digest`` / ``file_sha256``.
+dir) or an ``hf_...`` token (the token itself is read from ``HF_TOKEN`` at collect time) or
+a JSON key named ``digest`` / ``file_sha256``.
 """
 
 from __future__ import annotations
@@ -73,7 +74,12 @@ def main() -> int:
     residue: list[str] = []
     for src in sorted(args.run.rglob("*")):
         rel = src.relative_to(args.run)
-        if not src.is_file() or src.suffix not in KEEP or src.name == ".private" or "private" in rel.parts:
+        if (
+            not src.is_file()
+            or src.suffix not in KEEP
+            or src.name == ".private"
+            or "private" in rel.parts
+        ):
             continue
         text = src.read_text(errors="replace")
         if src.suffix == ".json":

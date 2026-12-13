@@ -34,10 +34,10 @@ from pathlib import Path
 REF = Path(__file__).resolve().parent.parent / "reference" / "files.json"
 GATED = "google/t5gemma-9b-9b-prefixlm-it"
 HOSTS = {
-    "huggingface.co": "https://huggingface.co/GensPI/Vidu-S3/resolve/7c4b7ba85b3d9fad8e88eb46010ab4bd595ecaf6/model_index.json",
-    "github.com": "https://github.com/shengshu-ai/Vidu-S3/releases/download/attention-wheels-cu130-cp314-v2/sageattention-2.2.0-cp314-cp314-linux_x86_64.whl",
+    "huggingface.co": "https://huggingface.co/GensPI/Vidu-S3/resolve/7c4b7ba85b3d9fad8e88eb46010ab4bd595ecaf6/model_index.json",  # noqa: E501
+    "github.com": "https://github.com/shengshu-ai/Vidu-S3/releases/download/attention-wheels-cu130-cp314-v2/sageattention-2.2.0-cp314-cp314-linux_x86_64.whl",  # noqa: E501
     "pypi.org": "https://pypi.org/simple/uv/",
-    "download-r2.pytorch.org": "https://download-r2.pytorch.org/whl/cu130/torch-2.11.0%2Bcu130-cp314-cp314-manylinux_2_28_x86_64.whl",
+    "download-r2.pytorch.org": "https://download-r2.pytorch.org/whl/cu130/torch-2.11.0%2Bcu130-cp314-cp314-manylinux_2_28_x86_64.whl",  # noqa: E501
 }
 results: list[tuple[str, bool, str, int]] = []
 
@@ -63,7 +63,11 @@ def head(url: str, token: str | None = None) -> int:
 def present_bytes(root: Path) -> tuple[int, int]:
     """(bytes still to download, bytes of the Mini set already present by size)."""
     entries = [e for e in json.loads(REF.read_text()) if e["set"] == "mini"]
-    have = sum(e["size"] for e in entries if (root / e["dest"]).is_file() and (root / e["dest"]).stat().st_size == e["size"])
+    have = sum(
+        e["size"]
+        for e in entries
+        if (root / e["dest"]).is_file() and (root / e["dest"]).stat().st_size == e["size"]
+    )
     return sum(e["size"] for e in entries) - have, have
 
 
@@ -84,7 +88,12 @@ def main() -> int:
 
     for host, url in HOSTS.items():
         status = head(url)
-        check(f"network.{host}", 200 <= status < 400, f"HTTP {status}" if status > 0 else "unreachable", 10)
+        check(
+            f"network.{host}",
+            200 <= status < 400,
+            f"HTTP {status}" if status > 0 else "unreachable",
+            10,
+        )
 
     todo, have = present_bytes(root)
     if pro:
@@ -92,29 +101,60 @@ def main() -> int:
         todo += sum(e["size"] for e in pro_entries if not (root / e["dest"]).is_file())
     complete = todo == 0
     if token is None:
-        check("hf_token", complete, "HF_TOKEN not set" + (" (not needed: all files present)" if complete else ""), 11)
+        check(
+            "hf_token",
+            complete,
+            "HF_TOKEN not set" + (" (not needed: all files present)" if complete else ""),
+            11,
+        )
     else:
         status = head(f"https://huggingface.co/{GATED}/resolve/main/config.json", token)
-        detail = {200: "gated repo readable", 401: "token rejected (HTTP 401)", 403: "licence not accepted for this account (HTTP 403)"}.get(status, f"HTTP {status}")
+        detail = {
+            200: "gated repo readable",
+            401: "token rejected (HTTP 401)",
+            403: "licence not accepted for this account (HTTP 403)",
+        }.get(status, f"HTTP {status}")
         check("hf_token_gated_repo", status == 200, detail, 12 if status in (401, 403) else 10)
 
     probe = native if native.exists() else native.parent
     probe.mkdir(parents=True, exist_ok=True) if not probe.exists() else None
     free = shutil.disk_usage(probe).free
     need = todo + 15 * 10**9
-    check("disk", free >= need, f"free {free / 1e9:.0f} GB, need {need / 1e9:.0f} GB ({todo / 1e9:.0f} GB to download)", 13)
+    check(
+        "disk",
+        free >= need,
+        f"free {free / 1e9:.0f} GB, need {need / 1e9:.0f} GB ({todo / 1e9:.0f} GB to download)",
+        13,
+    )
 
     smi = shutil.which("nvidia-smi")
     if smi:
-        out = subprocess.run([smi, "--query-gpu=driver_version", "--format=csv,noheader"], capture_output=True, text=True)
+        out = subprocess.run(
+            [smi, "--query-gpu=driver_version", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+        )
         ver = out.stdout.split("\n")[0].strip() if out.returncode == 0 else ""
         major = int(ver.split(".")[0]) if ver[:1].isdigit() else 0
-        check("driver", major >= driver_min, f"driver {ver or 'unknown'} (need >= {driver_min})", 14)
+        check(
+            "driver", major >= driver_min, f"driver {ver or 'unknown'} (need >= {driver_min})", 14
+        )
     else:
-        print("PREFLIGHT driver NOTE no nvidia-smi on this host (run p0 again on the GPU node to check the driver)")
+        print(
+            "PREFLIGHT driver NOTE no nvidia-smi on this host (run p0 again on the GPU node to check the driver)"  # noqa: E501
+        )
 
     check("tool.git", shutil.which("git") is not None, "", 15)
-    check("tool.uv_or_pip", bool(shutil.which("uv")) or subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True).returncode == 0, "", 15)
+    check(
+        "tool.uv_or_pip",
+        bool(shutil.which("uv"))
+        or subprocess.run(
+            [sys.executable, "-m", "pip", "--version"], capture_output=True
+        ).returncode
+        == 0,
+        "",
+        15,
+    )
 
     bad = [code for _, ok, _, code in results if not ok]
     first = min(bad) if bad else 0

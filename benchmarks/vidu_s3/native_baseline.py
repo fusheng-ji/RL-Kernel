@@ -22,7 +22,8 @@ checkout and the model root are read-only inputs given on the command line.
 
 Subcommands::
 
-    native_baseline.py run     --upstream U --model-root M --out RUN [--repeat N] -- <offline CLI args>
+    native_baseline.py run     --upstream U --model-root M --out RUN [--repeat N]
+                               -- <offline CLI args>
     native_baseline.py compare RUN_A RUN_B --out compare.json
     native_baseline.py worker  -- <validate_transformers args>        (internal, under torchrun)
 
@@ -34,7 +35,6 @@ worker, ``torch``. ``compare`` and the summary code are pure Python.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import importlib.util
 import json
 import math
@@ -89,7 +89,9 @@ def per_chunk_max_over_ranks(rank_series: list[list[float]]) -> list[float]:
         return []
     n = len(rank_series[0])
     if any(len(s) != n for s in rank_series):
-        raise ValueError("ranks recorded a different number of calls: " + str([len(s) for s in rank_series]))
+        raise ValueError(
+            "ranks recorded a different number of calls: " + str([len(s) for s in rank_series])
+        )
     return [max(s[i] for s in rank_series) for i in range(n)]
 
 
@@ -99,7 +101,7 @@ def entry_key(e: dict[str, Any]) -> tuple:
 
 
 def compare_ledgers(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> dict[str, Any]:
-    """Entry-by-entry comparison of two ledgers (lists of ``Entry`` dicts), reference order = ``a``."""
+    """Entry-by-entry comparison of two ledgers (lists of ``Entry`` dicts); order = ``a``."""
     index_b: dict[tuple, dict[str, Any]] = {}
     for e in b:
         key = entry_key(e)
@@ -130,8 +132,14 @@ def compare_ledgers(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> dict[st
             counts[1] += 1
             continue
         if first_drift is None:
-            first_drift = {"chunk": key[0], "step": key[1], "layer": key[2], "stream": key[3],
-                           "name": key[4], "reason": reason}
+            first_drift = {
+                "chunk": key[0],
+                "step": key[1],
+                "layer": key[2],
+                "stream": key[3],
+                "name": key[4],
+                "reason": reason,
+            }
     extra = [k for k in index_b if k not in seen]
     return {
         "compared": compared,
@@ -144,7 +152,7 @@ def compare_ledgers(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> dict[st
 
 
 def attention_path(capability: tuple[int, int]) -> str:
-    """Which attention kernel the released code takes (``engine/transformer/modules/attention.py``)."""
+    """Which attention kernel the released code takes (engine/transformer/modules/attention.py)."""
     if capability == (9, 0):
         return "sageattn_qk_int8_pv_fp8_cuda_sm90"
     if capability in ((8, 9), (12, 0), (12, 1)):
@@ -173,7 +181,8 @@ def summarize_run(run: Path) -> dict[str, Any]:
             "per_call_seconds": step,
             "all": latency_summary(step),
             "after_first": latency_summary(step[1:]),
-            # chunks 0-1 carry prefill, kernel JIT and cuDNN / cuBLAS warm-up; the steady rate is from chunk 2
+            # chunks 0-1 carry prefill, kernel JIT and cuDNN / cuBLAS warm-up;
+            # the steady rate is from chunk 2
             "steady": latency_summary(step[WARMUP_CALLS:]),
             "per_rank_total_seconds": [sum(s) for s in rank_series],
         }
@@ -186,7 +195,10 @@ def summarize_run(run: Path) -> dict[str, Any]:
             "backbone_p50_seconds": p50,
             "backbone_p50_over_chunk": p50 / chunk_seconds,
             "backbone_keeps_up": p50 <= chunk_seconds,
-            "note": "backbone only, four-way context parallel in the offline harness; refiner and decode are not overlapped here",
+            "note": (
+                "backbone only, four-way context parallel in the offline harness; "
+                "refiner and decode are not overlapped here"
+            ),
         }
     out["outputs"] = ranks[0]["outputs"]
     out["finite"] = all(r["all_finite"] for r in ranks)
@@ -194,14 +206,24 @@ def summarize_run(run: Path) -> dict[str, Any]:
     out["upstream"] = {
         "status": up["status"],
         "seconds_after_process_group_init": up["seconds_after_process_group_init"],
-        "stages": [{k: s[k] for k in ("name", "seconds", "peak_allocated_bytes", "peak_reserved_bytes")}
-                   for s in up["ranks"][0]["stages"]],
+        "stages": [
+            {k: s[k] for k in ("name", "seconds", "peak_allocated_bytes", "peak_reserved_bytes")}
+            for s in up["ranks"][0]["stages"]
+        ],
         "libraries": up["ranks"][0]["libraries"],
-        "checkpoints": [{"role": role, "kind": c.get("kind"), "task": c.get("task"),
-                         "gemm_backend": c.get("gemm_backend"), "quantization": c.get("quantization"),
-                         "source_header_sha256": c.get("source_header_sha256"),
-                         "tensors": c.get("tensors"), "shards": len(c.get("shards", []))}
-                        for role, c in up["checkpoints"].items()],
+        "checkpoints": [
+            {
+                "role": role,
+                "kind": c.get("kind"),
+                "task": c.get("task"),
+                "gemm_backend": c.get("gemm_backend"),
+                "quantization": c.get("quantization"),
+                "source_header_sha256": c.get("source_header_sha256"),
+                "tensors": c.get("tensors"),
+                "shards": len(c.get("shards", [])),
+            }
+            for role, c in up["checkpoints"].items()
+        ],
         "media": {
             "streams": up["media"]["probe"]["streams"],
             "format": {k: v for k, v in up["media"]["probe"]["format"].items() if k != "filename"},
@@ -324,16 +346,35 @@ def worker(vt_args: list[str]) -> None:
             except md.PackageNotFoundError:
                 return "missing"
 
-        (Path(os.environ["VS3_RUN"]) / f"chunk_log-rank{rank}.json").write_text(json.dumps({
-            "rank": rank,
-            "calls": calls,
-            "all_finite": finite["ok"],
-            "outputs": outputs,
-            "env": {"torch": torch.__version__, "cuda": torch.version.cuda,
-                    "gpu": torch.cuda.get_device_name(), "capability": list(cap),
-                    "attention_path": attention_path(cap),
-                    **{n: ver(n) for n in ("triton", "sageattention", "flash-attn", "transformers", "safetensors")}},
-        }, indent=1) + "\n")
+        (Path(os.environ["VS3_RUN"]) / f"chunk_log-rank{rank}.json").write_text(
+            json.dumps(
+                {
+                    "rank": rank,
+                    "calls": calls,
+                    "all_finite": finite["ok"],
+                    "outputs": outputs,
+                    "env": {
+                        "torch": torch.__version__,
+                        "cuda": torch.version.cuda,
+                        "gpu": torch.cuda.get_device_name(),
+                        "capability": list(cap),
+                        "attention_path": attention_path(cap),
+                        **{
+                            n: ver(n)
+                            for n in (
+                                "triton",
+                                "sageattention",
+                                "flash-attn",
+                                "transformers",
+                                "safetensors",
+                            )
+                        },
+                    },
+                },
+                indent=1,
+            )
+            + "\n"
+        )
         (private / f"ledger-rank{rank}.json").write_text(json.dumps(ledger.to_json()) + "\n")
         if dist.is_initialized():
             pass  # upstream main() destroys the group itself
@@ -347,7 +388,7 @@ class _Captured(Exception):
 
 
 def released_command(upstream: Path, cli_args: list[str]) -> list[str]:
-    """Run the released ``offline_inference.main`` up to its ``os.execv`` and return that command."""
+    """Run the released ``offline_inference.main`` up to its ``os.execv``; return that command."""
     sys.path.insert(0, str(upstream))
     os.chdir(upstream)
     from engine.apps import offline_inference as oi
@@ -374,7 +415,9 @@ def released_command(upstream: Path, cli_args: list[str]) -> list[str]:
 
 
 def upstream_revision(upstream: Path) -> str:
-    return subprocess.check_output(["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True).strip()
+    return subprocess.check_output(
+        ["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True
+    ).strip()
 
 
 def run(args: argparse.Namespace, cli_args: list[str]) -> int:
@@ -398,17 +441,37 @@ def run(args: argparse.Namespace, cli_args: list[str]) -> int:
     for rep in range(args.repeat):
         sub = run_dir / f"rep{rep}"
         (sub / "private").mkdir(parents=True)
-        cli = [*cli_args, "--model-root", str(model_root), "--output", str(sub / "private" / "out.mp4")]
+        cli = [
+            *cli_args,
+            "--model-root",
+            str(model_root),
+            "--output",
+            str(sub / "private" / "out.mp4"),
+        ]
         # Re-run the released CLI parser for every repeat so its argument handling is the real one.
         cmd = _spawn_command(upstream, cli)
-        env = dict(os.environ, VS3_UPSTREAM=str(upstream), VS3_PRIVATE=str(sub / "private"),
-                   VS3_RUN=str(sub), VS3_LABEL=f"native-rep{rep}", PYTHONPATH=str(upstream))
-        meta = {"config": {"task": task, "variant": _flag(cli_args, "--variant", "pro"),
-                           "duration": _flag(cli_args, "--duration", None), "seed": 42,
-                           "repeat_index": rep, "repeat": args.repeat,
-                           "upstream_code_revision": rev, "weights_revision": UPSTREAM_WEIGHTS_REVISION,
-                           "released_cli_args": [a for a in cli_args if not a.startswith("/")],
-                           "inputs": "official bundled example" if _uses_example(cli_args) else "custom"}}
+        env = dict(
+            os.environ,
+            VS3_UPSTREAM=str(upstream),
+            VS3_PRIVATE=str(sub / "private"),
+            VS3_RUN=str(sub),
+            VS3_LABEL=f"native-rep{rep}",
+            PYTHONPATH=str(upstream),
+        )
+        meta = {
+            "config": {
+                "task": task,
+                "variant": _flag(cli_args, "--variant", "pro"),
+                "duration": _flag(cli_args, "--duration", None),
+                "seed": 42,
+                "repeat_index": rep,
+                "repeat": args.repeat,
+                "upstream_code_revision": rev,
+                "weights_revision": UPSTREAM_WEIGHTS_REVISION,
+                "released_cli_args": [a for a in cli_args if not a.startswith("/")],
+                "inputs": "official bundled example" if _uses_example(cli_args) else "custom",
+            }
+        }
         (sub / "private" / "run_meta.json").write_text(json.dumps(meta, indent=1) + "\n")
         t0 = time.time()
         print(f"[native_baseline] rep {rep}: {' '.join(cmd[:8])} ...", flush=True)
@@ -433,20 +496,32 @@ def _flag(args: list[str], name: str, default):
 
 
 def _uses_example(cli_args: list[str]) -> bool:
-    custom = ("--image", "--audio", "--video", "--prompt", "--prompt-file", "--reference-image", "--reference-timeline")
+    custom = (
+        "--image",
+        "--audio",
+        "--video",
+        "--prompt",
+        "--prompt-file",
+        "--reference-image",
+        "--reference-timeline",
+    )
     return not any(a in cli_args for a in custom)
 
 
 def _spawn_command(upstream: Path, cli: list[str]) -> list[str]:
     """Released CLI command with the validate_transformers module swapped for this recorder."""
-    helper = subprocess.run([sys.executable, str(HERE), "_command", "--upstream", str(upstream), "--", *cli],
-                            capture_output=True, text=True, cwd=str(upstream))
+    helper = subprocess.run(
+        [sys.executable, str(HERE), "_command", "--upstream", str(upstream), "--", *cli],
+        capture_output=True,
+        text=True,
+        cwd=str(upstream),
+    )
     if helper.returncode != 0:
         sys.stderr.write(helper.stdout + helper.stderr)
         raise SystemExit(helper.returncode)
     cmd = json.loads(helper.stdout.strip().splitlines()[-1])
     i = cmd.index("engine.apps.validate_transformers")
-    return [*cmd[:i - 1], str(HERE), "worker", "--", *cmd[i + 1:]]
+    return [*cmd[: i - 1], str(HERE), "worker", "--", *cmd[i + 1 :]]
 
 
 def compare_runs(a: Path, b: Path) -> dict[str, Any]:
@@ -463,7 +538,9 @@ def compare_runs(a: Path, b: Path) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run")
     p.add_argument("--upstream", required=True)
@@ -481,7 +558,7 @@ def main() -> int:
     rest: list[str] = []
     if "--" in argv:
         i = argv.index("--")
-        argv, rest = argv[:i], argv[i + 1:]
+        argv, rest = argv[:i], argv[i + 1 :]
     args = parser.parse_args(argv)
     if args.cmd == "worker":
         worker(rest)
