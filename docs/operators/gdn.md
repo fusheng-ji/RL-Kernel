@@ -189,6 +189,31 @@ by the benchmark's `--plot` option.
 
 [rfc]: https://github.com/RL-Align/RL-Kernel/issues/642
 
+## Qwen3.8-27B size (RFC #954 rows 18-20)
+
+`tests/ops/linear_attn/test_gdn_qwen38_27b.py` runs the operators above at the
+Qwen3.8-27B GDN geometry: 16 QK heads, 48 V heads, head dims 128 / 128, conv
+width 4, 10240 conv channels. It adds the length and split cases the model needs:
+
+* conv and recurrence output and state are bitwise equal to one pass when a
+  1100-token sequence (prompt 1024 + response 76) is split at tile edges, at the
+  prompt / response edge, or decoded one token at a time, and when 8192 tokens
+  (L1) are processed as 1024-token chunks;
+* batch composition, slot and position in a packed batch do not change bits;
+* gates and the Q/K L2 norm are row- and batch-invariant at 48 heads; BF16
+  `A_log` / `dt_bias` equal their exact FP32 widening;
+* `[softplus-form]` reports which softplus the gate kernel computes. It is
+  `log(1 + exp(x))` (the vLLM packed-decode form), whereas the CPU reference and
+  the contract use `log1p(exp(x))`; at x = -20 in FP32 the two give 0 and
+  -2.06e-9. Pinning one form is an open row 19 decision; the test only reports it.
+
+`benchmarks/operators/linear_attn/gdn_qwen38_l1.py` records strict latency and
+peak extra memory for conv, gates, L2 norm and the recurrence at 1 x 8192,
+1 x 1024 and 64 x 1 tokens. It has no native (vLLM / SGLang / fla) arm.
+
+These are Triton operators. A CUDA kernel for rows 18-20 is not part of this
+change; the same test file qualifies it once it is behind the same entry points.
+
 ## Validation
 
 ```bash
