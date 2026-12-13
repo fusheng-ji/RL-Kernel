@@ -1,29 +1,28 @@
 #!/bin/bash
 # RFC #1015 row 40 (Vidu S3 native engine baseline) H100 handoff: run from the RL-Kernel checkout <RLK>.
 #
-#   RLK=<RLK> OUT=<OUT> TAG=<tag> NATIVE_DIR=<DIR> [HF_TOKEN=<token>] bash <RLK>/h100-handoff/rfc1015-40-native-20261213/scripts/stage.sh w0|e0|n0|n1|n2|n3|n4
+#   RLK=<RLK> OUT=<OUT> TAG=<tag> NATIVE_DIR=<DIR> [HF_TOKEN=<token>] bash <RLK>/h100-handoff/rfc1015-40-native-20261213/scripts/stage.sh w0|e0|n0|n1|n2|n3
 #
 # <DIR> (NATIVE_DIR) holds, outside the checkout and outside OUT:  <DIR>/model-root  (weights),
 #                    <DIR>/upstream (released code at the pinned commit),  <DIR>/env  (CPython 3.14 venv).
 #
-# w0: no GPU. fetch + verify the Mini set (set mini; plus the Pro sets when WITH_PRO=avatar|editing|both).
+# w0: no GPU. fetch + verify the Mini set (set mini; plus the Avatar-Pro set when WITH_PRO=avatar).
 # e0: no GPU. clone shengshu-ai/Vidu-S3 at the pin, build the CPython 3.14 / torch 2.11.0+cu130 env.
 # n0: 4 GPUs. released CLI --check-only (both tasks) + Avatar-Mini smoke, 4 s, x2 (recorder end to end).
 # n1: 4 GPUs. Avatar-Mini official example, 30 s (61 backbone chunks), x2.
 # n2: 4 GPUs. Editing-Mini official example, full source video, x2.
-# n3: 4 GPUs. OPTIONAL Avatar-Pro (W4A8), 4 s, x2.   Needs WITH_PRO=avatar|both at w0.
-# n4: 4 GPUs. OPTIONAL Editing-Pro (W4A8), x1.        Needs WITH_PRO=editing|both at w0.
+# n3: 4 GPUs. OPTIONAL Avatar-Pro (W4A8), 4 s, x2.   Needs WITH_PRO=avatar at w0.
 # GPUS= picks GPUs by nvidia-smi index (default 0,1,2,3); only those must be idle.
 # Exit codes: 0 stage ran (verdict in <run>/verdict.txt), 2 usage, 4 run dir exists, 96 GPUs busy/missing.
 set -u
-STAGE=${1:?w0, e0, n0, n1, n2, n3 or n4}
+STAGE=${1:?w0, e0, n0, n1, n2 or n3}
 : "${RLK:?}" "${OUT:?}" "${TAG:?}" "${NATIVE_DIR:?}"
 THIS=$RLK/h100-handoff/rfc1015-40-native-20261213
 export RLK
 UP=$NATIVE_DIR/upstream; ENVD=$NATIVE_DIR/env; MR=$NATIVE_DIR/model-root
 PY=$ENVD/bin/python
 PIN=8bbc0e7fa769264212d85b4ab2eb1d3572b6bf85
-case $STAGE in w0|e0) NGPU=0 ;; n0|n1|n2|n3|n4) NGPU=4 ;; *) echo "unknown stage $STAGE"; exit 2 ;; esac
+case $STAGE in w0|e0) NGPU=0 ;; n0|n1|n2|n3) NGPU=4 ;; *) echo "unknown stage $STAGE"; exit 2 ;; esac
 for p in "$NATIVE_DIR"; do
   case $(realpath -m "$p")/ in "$(realpath "$RLK")"/*|"$(realpath -m "$OUT")"/*)
     echo "NATIVE_DIR must be outside the checkout and outside OUT"; exit 2 ;; esac
@@ -69,8 +68,7 @@ native() {  # native <name> <repeat> <offline CLI args...>
 case $STAGE in
 w0)
   SETS=(--set mini)
-  case ${WITH_PRO:-} in avatar) SETS+=(--set pro-avatar) ;; editing) SETS+=(--set pro-editing) ;;
-    both) SETS+=(--set pro-avatar --set pro-editing) ;; esac
+  case ${WITH_PRO:-} in avatar) SETS+=(--set pro-avatar) ;; "") ;; *) echo "WITH_PRO must be avatar or unset"; exit 2 ;; esac
   python3 "$THIS/scripts/fetch.py" "${SETS[@]}" "$MR" > "$RUN/fetch.log" 2>&1
   echo "fetch rc=$?" | tee "$RUN/rc.txt"
   ;;
@@ -90,6 +88,8 @@ print("python", sys.version.split()[0])
 print("torch", torch.__version__, "cuda", torch.version.cuda)
 for n in ("sageattention", "flash-attn", "transformers", "triton"):
     print(n, md.version(n))
+import sageattention, flash_attn  # noqa: F401  (the wheels import; the SM90 kernels need a GPU)
+print("attention wheels import ok")
 PY
   ;;
 n0)
@@ -103,7 +103,6 @@ n0)
 n1) native avatar-mini-30s 2 avatar --variant mini ;;
 n2) native editing-mini 2 editing --variant mini ;;
 n3) native avatar-pro-4s 2 avatar --variant pro --duration 4 ;;
-n4) native editing-pro 1 editing --variant pro ;;
 esac
 
 nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null | sort | uniq -c > "$RUN/gpus.txt"

@@ -1,6 +1,6 @@
 """Verdict for one stage of the RFC #1015 row 40 (Vidu S3 native baseline) H100 handoff.
 
-    python check.py w0|e0|n0|n1|n2|n3|n4 <run dir> --reference <b200-reference.json>
+    python check.py w0|e0|n0|n1|n2|n3 <run dir> --reference <b200-reference.json>
 
 Prints one line per gate and a final ``STAGE <s> PASS|FAIL``. A gate is a hard fact about the
 run (it completed, outputs are finite, the call counts equal the B200 reference, the released
@@ -23,7 +23,6 @@ SCENARIOS = {
     "n1": ("avatar-mini-30s",),
     "n2": ("editing-mini",),
     "n3": ("avatar-pro-4s",),
-    "n4": ("editing-pro",),
 }
 
 

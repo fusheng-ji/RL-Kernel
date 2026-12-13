@@ -54,6 +54,7 @@ def main() -> int:
         (sys.prefix, "<ENV>"),
         (sys.base_prefix, "<ENV>"),
         (os.path.expanduser("~"), "<HOME>"),
+        *((p, "<EXTRA>") for p in os.environ.get("COLLECT_EXTRA", "").split(":") if p),
     ]
     subs = sorted(
         {(p, tag) for raw, tag in named if raw for p in (raw, os.path.realpath(raw))},
