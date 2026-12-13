@@ -31,13 +31,9 @@ Run SandAI's official code in a separate reference environment to generate fixtu
 
 [SandAI implementation and configurations](https://github.com/SandAI-org/MAGI-2-preview) · [Pinned weight snapshot](https://huggingface.co/sand-ai/MAGI-2-preview/tree/2dea51b64db47ee5b4402d36fd90829a0c58913b)
 
-### Figure 1. Model data flow and the train/rollout boundary
-
 ![MAGI-2 model data flow, video and audio sampling, and train/rollout comparison](../assets/rfc/magi2-preview/architecture.svg)
 
 The official reference supplies sealed inputs and comparison tensors. Native rollout and training replay make independent passes through the same 100-step loop, advancing the video and audio state separately. Injecting a saved step state helps locate the first divergence.
-
-### Figure 2. WS1/WS2 boundaries in one Preview block
 
 ![One MAGI-2 Preview block showing mHC, attention sinks, dense and MoE paths, and CP/EP exchanges](../assets/rfc/magi2-preview/block-ws1-ws2.svg)
 
@@ -85,15 +81,11 @@ P0 items block the initial CUDA release. P1 items are qualified separately. Leav
 
 ## 5. Recommended sequence
 
-### Figure 3. Work-item dependencies and acceptance gates
-
 ![Dependency roadmap from foundations and WS1 through WS2, trajectory parity, and training acceptance](../assets/rfc/magi2-preview/roadmap.svg)
-
-Figure 3 shows milestone dependencies. The PR table below defines the individual merge prerequisites, including work that can start before its parent milestone closes.
 
 ### PR-level delivery plan
 
-The 19 work items remain the milestones shown in Figure 3. The 34 PRs below are the review and merge units. Each PR ships one implementation boundary with its own checks and can land as soon as its listed predecessors merge. A parent item's dependencies still apply to its final sign-off. The finer dependencies below allow a standalone part of that item to start earlier.
+The roadmap above shows the 19 parent milestones. The 34 PRs below are the review and merge units. Each PR ships one implementation boundary with its own checks and can land as soon as its listed predecessors merge. A parent item's dependencies still apply to its final sign-off. The finer dependencies below allow a standalone part of that item to start earlier.
 
 **Merge rules.** A synthetic fixture or an isolated reference harness can qualify a primitive before the full runtime exists. Keep it behind an explicit test or validation entry point until its integration PR. Unit tests require no large weights. Checkpoint and H100 evidence belongs in a reproducible manifest and compact report, with large tensors kept outside Git. Operator accuracy uses the declared comparator profile. Byte equality applies to the specified native strict controls. Each PR records its input fixture, invocation, comparison result, and any unqualified paths.
 
