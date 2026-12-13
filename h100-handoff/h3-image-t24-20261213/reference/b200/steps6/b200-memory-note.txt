@@ -1,0 +1,11 @@
+B200 dry run of this folder's t24.sh with STEPS=6 (2026-12-13): the triton arm, then the quack arm, on the same node,
+at the pinned commits (verl 2b4ed6826, verl-omni 1a22fec, RL-Kernel 829fbd0ca, all unmodified before and after).
+Each of GPUs 0-3 was held to 93.00 GiB free by a ballast process, and the rollout's share was set to
+gpu_memory_utilization=0.2613 (= 0.5 x 95830 / 183359 MiB, the recipe's 0.5 of an H100 card), as T23's dry run.
+RL-Kernel's extensions were already built in that checkout for B200, so neither arm built (no build.log); ext.txt
+shows the import check. env.txt shows the backend each arm resolved (base_gemm_is_arm True: triton, then quack 0.6.5).
+The GPU peaks in summary.json (165,772 MiB) include the ballast (87,400 MiB per GPU), so the run itself peaked at
+about 78,372 MiB per GPU in both arms. Wall time: 1,257 s (triton arm) and 1,113 s (quack arm), checks and start-up
+included.
+On B200, quack / triton per-phase medians (steps 2-6): step 0.937, gen 0.90, old_log_prob 0.931, update_actor 0.935,
+update_weights 1.03 (compare.json). B200 already ran quack in T23's reference (auto = quack on SM100).
