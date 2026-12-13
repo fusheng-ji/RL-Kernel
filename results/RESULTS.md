@@ -99,3 +99,23 @@ home>`, and the H3X step inherited it. `<CLUSTER_ENV>` keeps a set `CUDA_HOME` (
 are not installed" warning is about apex). **Not a TE result and not an H3X result**; `h3x-checks.txt` has the checks.
 H3X ran again on 620f5a906 with `CUDA_HOME` unset in the step (separate commit). The launch also set
 `SLURM_JOB_NODELIST` to the job's two nodes (see the 81770b68a attempt); `launch.txt` has both deviations.
+
+## H3X on 620f5a906, CUDA_HOME unset: green (both arms)
+
+8m (node-a, node-b), 2026-12-13 17:16-17:41 CET, `H3/` (README Results, without `*/fileroot` and `*/name_resolve`) and
+`H3-launch/` (this run's `launch.txt`, pre-check probe, libcudart check, stage output).
+
+- `H3/exits.txt`: `H3-native exit=0 seconds=681`, `H3-native check=0`, `H3-strict exit=0 seconds=696`, `H3-strict check=0`.
+- `verdict.json` `pass: true` in both arms: `steps` (4 of 4 committed), `routes` (every step `replay_fraction_active` 1,
+  `skip_fraction_active` 0, no invalid samples), `logp_stats`, `probe`; native also `native`; strict also
+  `megatron_strict` and `vllm_strict`.
+- Recorded, not gated: `agreement` 0.726 (native), 0.834 (strict). `rollout_train_logp_abs_diff` avg per step 1-4: native
+  0.00868, 0.01041, 0.00664, 0.00641 (max 0.698, 0.858, 0.507, 0.571); strict 0.00728, 0.00886, 0.00691, 0.00633
+  (max 0.500, 0.625, 0.462, 0.384). `final_reward/avg` 0 at every step in both arms (as logged).
+- Ray: 2 nodes, 8 GPUs; each node cpu 32, gpu 4, memory 288 GiB, object store 16 GiB (`H3/ray.txt`; the fixed resources
+  of 620f5a906). Head and worker "Local node IP" differ.
+- Launch deviations (`H3-launch/launch.txt`): (1) the step sets `SLURM_JOB_NODELIST` to the job's two nodes (both
+  names equal the nodes' short host names); (2) `CUDA_HOME` unset and the CUDA 13 bin removed from `PATH` before the
+  srun and in the step, so `cluster_env.sh` uses its own CUDA 12.9: the srun process had no `CUDA_HOME`, and a short step
+  before the run (`cluster_env.sh` sourced) found only `libcudart.so.12` on `LD_LIBRARY_PATH`; (3) the relaxed memory
+  pre-check (`free -g` available 705 / 706 GiB; Ray worker probe step 64 CPUs, 4 GPUs).
