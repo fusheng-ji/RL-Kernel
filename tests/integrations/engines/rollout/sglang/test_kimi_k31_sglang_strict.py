@@ -705,3 +705,60 @@ def test_probe_topk_consistency_flags_what_a_score_centering_client_would_misrea
     del none["gen_topk_greedy"]
     res = probe.topk_consistency(none)
     assert not res["ok"] and res["sampled_candidates"] == 0
+
+
+def test_probe_multinode_server_command_and_rank_buckets(tmp_path):
+    """Several nodes: every node starts the same server with its node rank, and each TP rank
+    gets the bucket serialized on its own node (a CUDA IPC handle opens only there)."""
+    import argparse
+
+    probe = _probe_module()
+    a = argparse.Namespace(
+        model="m", mode="native", tp=8, port=31400, eager=False, readback=None, capture=None,
+        capture_limit=1, extra=["--mem-fraction-static", "0.9"], nnodes=2,
+        dist_init_addr="node0:32400", log="server-x.log",
+    )  # fmt: skip
+    cmd0, _ = probe.server_cmd_env(a)
+    cmd1, _ = probe.server_cmd_env(a, node_rank=1)
+    i = cmd0.index("--nnodes")
+    assert cmd0[i : i + 6] == [
+        "--nnodes",
+        "2",
+        "--node-rank",
+        "0",
+        "--dist-init-addr",
+        "node0:32400",
+    ]
+    assert cmd1 == [x if x != "0" or k != i + 3 else "1" for k, x in enumerate(cmd0)]
+    assert cmd0[-2:] == ["--mem-fraction-static", "0.9"]  # extra flags stay last
+    one = argparse.Namespace(**{**vars(a), "nnodes": 1})
+    assert "--nnodes" not in probe.server_cmd_env(one)[0]
+
+    class Child:
+        def poll(self):
+            return None
+
+        def wait(self, timeout=None):
+            return 0
+
+    spawned = []
+    probe_spawn = probe.spawn_serve_bucket
+    probe.spawn_serve_bucket = (
+        lambda sync, key, node, gpus: spawned.append((key, node, gpus)) or Child()
+    )
+    try:
+        server = probe.Server.__new__(probe.Server)
+        server.tp, server.nnodes, server.sync, server.port = 8, 2, str(tmp_path), 31400
+        server._updates, server._child, server.per_gpu = 0, None, True
+        for node in range(2):
+            for gpu in range(4):
+                (tmp_path / f"31400.upd1.node{node}.gpu{gpu}.blob").write_text(f"B{node}{gpu}")
+        blobs = server.rank_blobs(["update"])
+    finally:
+        probe.spawn_serve_bucket = probe_spawn
+    # rank r: GPU r % 4 of node r // 4, each bucket made on that rank's own GPU
+    assert blobs == [f"B{r // 4}{r % 4}" for r in range(8)]
+    assert spawned == [("31400.upd1", 0, 4)]
+    assert (tmp_path / "31400.upd1.req.json").read_text() == '["update"]'
+    server.release_blobs()
+    assert (tmp_path / "31400.upd1.done").exists()

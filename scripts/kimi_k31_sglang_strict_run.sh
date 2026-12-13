@@ -18,6 +18,14 @@
 # default the recompute deletes them as it checks them, keeping a few per seam and group;
 # a 4-layer TP2 run writes ~190 GB per capture server, 13 layers at TP8 ~1.6 TB);
 # SGLANG_EXTRA appends SGLang flags to every server.
+#
+# Several nodes (one engine of TP ranks over NNODES nodes, e.g. TP=8 on 2 x 4 GPUs): run
+# this script once per node with NNODES, NODE_RANK and DIST_ADDR (node 0's address, which
+# every node reaches); RUN and the checkout on a file system all nodes share. Node 0 runs
+# everything above; every other node only starts its part of each server (`follow`) and
+# serializes the weight-update buckets on its own GPUs (a CUDA IPC handle opens only on
+# its own node). RECOMPUTE_EACH=1 recomputes each capture server's files right after it,
+# so only one server's captures are on disk at a time.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 : "${RUN:?set RUN to an output directory}"
@@ -26,9 +34,22 @@ LAYERS=${LAYERS:-4}
 TPUT=${TPUT:-16}
 PORT=${K31_PORT:-31400}
 PY=${PYTHON:-python3}
+NNODES=${NNODES:-1}
+NODE_RANK=${NODE_RANK:-0}
+SYNC=${SYNC:-$RUN/.sync}
 mkdir -p "$RUN"
 cd "$REPO"
 export PYTHONPATH=$REPO${PYTHONPATH:+:$PYTHONPATH}
+MULTI=()
+if [ "$NNODES" -gt 1 ]; then
+  : "${DIST_ADDR:?set DIST_ADDR to the address of node 0}"
+  mkdir -p "$SYNC"
+  if [ "$NODE_RANK" != 0 ]; then
+    exec "$PY" scripts/kimi_k31_sglang_strict_check.py follow --sync "$SYNC" --node-rank "$NODE_RANK" \
+      --idle-max-mib "${IDLE_MAX_MIB:-1024}"
+  fi
+  trap 'touch "$SYNC/all.done"' EXIT
+fi
 
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
   command -v ninja >/dev/null || "$PY" -m pip install -q ninja
@@ -70,24 +91,15 @@ probe() {  # name mode [probe flags...]
   # shellcheck disable=SC2086
   "$PY" scripts/kimi_k31_sglang_strict_check.py probe --model "$MODEL" --mode "$mode" \
     --tp "$TP" --layers "$LAYERS" --port "$PORT" --out "$RUN/probe-$name.json" --log "$RUN/server-$name.log" "$@" \
+    ${MULTI[@]+"${MULTI[@]}"} \
     ${SGLANG_EXTRA:+-- $SGLANG_EXTRA} \
     || echo "probe $name failed rc=$?"
   PORT=$((PORT + 1))
+  [ "$NNODES" -gt 1 ] && MULTI=(--nnodes "$NNODES" --dist-init-addr "$DIST_ADDR:$((PORT + 1000))" --sync "$SYNC")
+  return 0
 }
-probe native native --tput "$TPUT" --update
-probe native-repeat native --update   # run-to-run noise floor of native SGLang
-probe passthrough passthrough --tput "$TPUT" --update
-probe strict-graph strict --tput "$TPUT" --update --readback "$RUN/readback-strict-graph"
-# capture servers record every seam call: no throughput run there (its I/O would
-# dominate the timing and the 128-step batch alone is ~150 GB of KDA states)
-probe strict-eager strict --eager --update \
-  --readback "$RUN/readback-strict-eager" --capture "$RUN/captures-strict"
-probe noop_control-eager noop_control --eager --update \
-  --readback "$RUN/readback-noop_control-eager" --capture "$RUN/captures-noop_control"
-probe strict-eager-tput strict --eager --tput "$TPUT"
-probe native-eager native --eager --tput "$TPUT"
-
-for m in strict noop_control; do
+recompute() {  # mode
+  local m=$1
   if [ -d "$RUN/captures-$m" ]; then
     # each capture is deleted once checked (KEEP_CAPTURES=1 keeps them all); two matching
     # and two mismatching files per seam and group stay as evidence
@@ -98,5 +110,24 @@ for m in strict noop_control; do
       || echo "recompute $m failed"
     du -sh "$RUN/captures-$m"
   fi
-done
+}
+[ "$NNODES" -gt 1 ] && MULTI=(--nnodes "$NNODES" --dist-init-addr "$DIST_ADDR:$((PORT + 1000))" --sync "$SYNC")
+probe native native --tput "$TPUT" --update
+probe native-repeat native --update   # run-to-run noise floor of native SGLang
+probe passthrough passthrough --tput "$TPUT" --update
+probe strict-graph strict --tput "$TPUT" --update --readback "$RUN/readback-strict-graph"
+# capture servers record every seam call: no throughput run there (its I/O would
+# dominate the timing and the 128-step batch alone is ~150 GB of KDA states)
+probe strict-eager strict --eager --update \
+  --readback "$RUN/readback-strict-eager" --capture "$RUN/captures-strict"
+[ "${RECOMPUTE_EACH:-0}" = 1 ] && recompute strict
+probe noop_control-eager noop_control --eager --update \
+  --readback "$RUN/readback-noop_control-eager" --capture "$RUN/captures-noop_control"
+[ "${RECOMPUTE_EACH:-0}" = 1 ] && recompute noop_control
+probe strict-eager-tput strict --eager --tput "$TPUT"
+probe native-eager native --eager --tput "$TPUT"
+
+if [ "${RECOMPUTE_EACH:-0}" != 1 ]; then
+  for m in strict noop_control; do recompute "$m"; done
+fi
 "$PY" scripts/kimi_k31_sglang_strict_check.py gate --run-dir "$RUN" --out "$RUN/gates.json"

@@ -54,8 +54,10 @@ import glob
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -161,44 +163,99 @@ def prompts(long_len: int) -> list[list[int]]:
 
 
 # ----------------------------------------------------------------------------- server
+# Keys of a probe's arguments that the other nodes of a multi-node server need.
+SPEC_KEYS = ("model", "mode", "tp", "port", "eager", "readback", "capture", "capture_limit",
+             "extra", "nnodes", "dist_init_addr", "log")  # fmt: skip
+
+
+def server_cmd_env(a: argparse.Namespace, node_rank: int = 0) -> tuple[list[str], dict]:
+    """The SGLang command and environment of one node of a probe's server."""
+    from rl_engine.integrations.common import kimi_k31_strict_env as contract
+    from rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict import rollout_env
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith(contract.PREFIX)}
+    env = rollout_env.server_env(a.mode, env)
+    env["PYTHONPATH"] = REPO + os.pathsep + env.get("PYTHONPATH", "")
+    if a.mode != "native":
+        if a.readback:
+            env[contract.READBACK_DIR] = a.readback
+        if a.capture:
+            env[rollout_env.SGLANG_CAPTURE_DIR] = a.capture
+            env[rollout_env.SGLANG_CAPTURE_LIMIT] = str(a.capture_limit)
+    nodes: list[str] = []
+    if getattr(a, "nnodes", 1) > 1:
+        # one engine of --tp-size ranks over all nodes; node k hosts ranks k*tp/n .. (k+1)*tp/n - 1
+        nodes = ["--nnodes", str(a.nnodes), "--node-rank", str(node_rank),
+                 "--dist-init-addr", a.dist_init_addr]  # fmt: skip
+    cmd = [
+        sys.executable,
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        a.model,
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(a.port),
+        "--admin-api-key",
+        KEY,
+        "--tp-size",
+        str(a.tp),
+        *SERVER_FLAGS,
+        *(EAGER_FLAGS if a.eager else GRAPH_FLAGS),
+        *nodes,
+        *a.extra,
+    ]
+    return cmd, env
+
+
+def _sync_put(sync: str, name: str, data: bytes) -> None:
+    """Write a file other nodes poll for, atomically (shared file system)."""
+    tmp = os.path.join(sync, f".{name}.tmp")
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, os.path.join(sync, name))
+
+
+def _sync_wait(sync: str, name: str, timeout: float, what: str) -> str:
+    path = os.path.join(sync, name)
+    t0 = time.time()
+    while not os.path.exists(path):
+        if time.time() - t0 > timeout:
+            raise SystemExit(f"timeout waiting for {what} ({name})")
+        time.sleep(1)
+    return path
+
+
 class Server:
     def __init__(self, a: argparse.Namespace, log: str):
-        from rl_engine.integrations.common import kimi_k31_strict_env as contract
-        from rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict import rollout_env
-
-        env = {k: v for k, v in os.environ.items() if not k.startswith(contract.PREFIX)}
-        env = rollout_env.server_env(a.mode, env)
-        env["PYTHONPATH"] = REPO + os.pathsep + env.get("PYTHONPATH", "")
-        if a.mode != "native":
-            if a.readback:
-                env[contract.READBACK_DIR] = a.readback
-            if a.capture:
-                env[rollout_env.SGLANG_CAPTURE_DIR] = a.capture
-                env[rollout_env.SGLANG_CAPTURE_LIMIT] = str(a.capture_limit)
-        cmd = [
-            sys.executable,
-            "-m",
-            "sglang.launch_server",
-            "--model-path",
-            a.model,
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(a.port),
-            "--admin-api-key",
-            KEY,
-            "--tp-size",
-            str(a.tp),
-            *SERVER_FLAGS,
-            *(EAGER_FLAGS if a.eager else GRAPH_FLAGS),
-            *a.extra,
-        ]
+        cmd, env = server_cmd_env(a)
         self.port = a.port
         self.cmd = cmd
+        self.tp = a.tp
+        self.nnodes = getattr(a, "nnodes", 1)
+        self.sync = getattr(a, "sync", None)
+        # one bucket per GPU, serialized by a short-lived child process on that GPU: needed
+        # across nodes, and when the GPUs are too full for every rank to open a CUDA context
+        # on GPU 0 (the single shared bucket)
+        self.per_gpu = self.nnodes > 1 or getattr(a, "buckets_per_gpu", False)
+        if self.per_gpu and not self.sync:
+            import tempfile
+
+            self.sync = tempfile.mkdtemp(prefix="k31-sync-")
+        self._updates = 0
+        self._child: subprocess.Popen | None = None
+        if self.nnodes > 1:
+            # the other nodes start the same server with their node rank (``follow``)
+            spec = {k: getattr(a, k) for k in SPEC_KEYS}
+            _sync_put(self.sync, f"{a.port}.start.json", json.dumps(spec).encode())
         self.proc = subprocess.Popen(cmd, stdout=open(log, "w"), stderr=subprocess.STDOUT, env=env)
+        if self.nnodes > 1:
+            threading.Thread(target=self._watch_nodes, daemon=True).start()
         t0 = time.time()
         while True:
             if self.proc.poll() is not None:
+                self.close()  # with several nodes: the others stop too
                 raise SystemExit(f"server died, see {log}")
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{a.port}/health", timeout=5)
@@ -206,6 +263,7 @@ class Server:
                 return
             except Exception:
                 if time.time() - t0 > 2400:
+                    self.close()
                     raise SystemExit("server start timeout")
                 time.sleep(5)
 
@@ -232,12 +290,54 @@ class Server:
         with urllib.request.urlopen(req, timeout=600) as r:
             return {"status": r.status, "body": r.read().decode()[:200]}
 
+    def _watch_nodes(self) -> None:
+        """A dead server on another node hangs this one's collectives: stop it, so the
+        probe fails at once instead of at the request timeout."""
+        while self.proc.poll() is None:
+            if glob.glob(os.path.join(self.sync, f"{self.port}.node*.died")):
+                print("a server on another node died: stopping this one", flush=True)
+                self.proc.terminate()
+                return
+            time.sleep(5)
+
+    def rank_blobs(self, what: list) -> list[str]:
+        """One serialized bucket per TP rank, made on that rank's own GPU (as in Miles'
+        colocated update): a CUDA IPC handle opens only on its own node, and a rank opening
+        another GPU's handle creates a CUDA context there. Every node runs ``serve-bucket``
+        for its GPUs (node 0 here, the others in ``follow``); rank r is GPU r % per on node
+        r // per, SGLang's placement."""
+        self._updates += 1
+        key = f"{self.port}.upd{self._updates}"
+        per = self.tp // self.nnodes
+        _sync_put(self.sync, f"{key}.req.json", json.dumps(what).encode())
+        self._child = spawn_serve_bucket(self.sync, key, 0, per)
+        out = []
+        for node in range(self.nnodes):
+            for gpu in range(per):
+                name = f"{key}.node{node}.gpu{gpu}.blob"
+                path = _sync_wait(self.sync, name, 900, f"node {node} GPU {gpu}'s bucket")
+                out.append(open(path).read())
+            if self._child.poll() not in (None, 0):
+                raise SystemExit("serve-bucket failed on node 0")
+        return out
+
+    def release_blobs(self) -> None:
+        _sync_put(self.sync, f"{self.port}.upd{self._updates}.done", b"")
+        if self._child is not None:
+            self._child.wait(600)
+            self._child = None
+
     def close(self) -> None:
         self.proc.terminate()
         try:
             self.proc.wait(120)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+        if self.nnodes > 1:
+            # the next server starts only once every node's GPUs are free again
+            _sync_put(self.sync, f"{self.port}.stop", b"")
+            for node in range(1, self.nnodes):
+                _sync_wait(self.sync, f"{self.port}.node{node}.freed", 900, f"node {node} to stop")
 
 
 def score(server: Server, ids: list[int]) -> list[float]:
@@ -472,8 +572,14 @@ def update_tensors() -> list[tuple[str, Any]]:
     ]
 
 
-def weight_update(server: Server, tp: int, named: list[tuple[str, Any]]) -> dict:
-    """The Miles weight-update session with one ``flattened_bucket`` (mixed dtypes)."""
+def named_update(what: list) -> list[tuple[str, Any]]:
+    """The tensors of one weight-update session: ``["fixture_init", layers]`` or ``["update"]``."""
+    return fixture_init_tensors(what[1]) if what[0] == "fixture_init" else update_tensors()
+
+
+def serialize_bucket(named: list[tuple[str, Any]], device: str = "cuda") -> tuple[str, Any]:
+    """One ``flattened_bucket`` on this process's GPU, serialized; keep the second value alive
+    until the server has loaded it (the blob holds a CUDA IPC handle to its memory)."""
     import torch
     from sglang.srt.utils import MultiprocessingSerializer
 
@@ -482,32 +588,129 @@ def weight_update(server: Server, tp: int, named: list[tuple[str, Any]]) -> dict
     except ImportError:  # older layout
         from sglang.srt.model_executor.model_runner import FlattenedTensorBucket
 
+    bucket = FlattenedTensorBucket(named_tensors=[(n, t.to(device)) for n, t in named])
+    data = {"flattened_tensor": bucket.get_flattened_tensor(), "metadata": bucket.get_metadata()}
+    torch.cuda.synchronize(device)
+    return MultiprocessingSerializer.serialize(data, output_str=True), data
+
+
+def spawn_serve_bucket(sync: str, key: str, node: int, gpus: int) -> subprocess.Popen:
+    """A child that serializes update ``key``'s bucket on each of this node's ``gpus`` GPUs
+    and holds the tensors until ``key``.done; its CUDA contexts go away with it."""
+    return subprocess.Popen([
+        sys.executable, os.path.abspath(__file__), "serve-bucket",
+        "--what", os.path.join(sync, f"{key}.req.json"),
+        "--blob-prefix", os.path.join(sync, f"{key}.node{node}"), "--gpus", str(gpus),
+        "--until", os.path.join(sync, f"{key}.done")])  # fmt: skip
+
+
+def weight_update(server: Server, tp: int, what: list) -> dict:
+    """The Miles weight-update session with one ``flattened_bucket`` (mixed dtypes)."""
+    import torch
+
+    named = named_update(what)
     results = [server.post("/pause_generation", {"mode": "retract"})]
     results.append(server.get("/flush_cache"))
     results.append(server.post("/begin_weight_update", {"selector": "all", "sync_base": True}))
-    for group in ([(n, t.cuda()) for n, t in named],):
-        bucket = FlattenedTensorBucket(named_tensors=group)
-        data = {
-            "flattened_tensor": bucket.get_flattened_tensor(),
-            "metadata": bucket.get_metadata(),
-        }
-        torch.cuda.synchronize()
-        blob = MultiprocessingSerializer.serialize(data, output_str=True)
+    for group in (named,):
+        if server.per_gpu:
+            blobs, data = server.rank_blobs(what), None
+        else:
+            blob, data = serialize_bucket(group)
+            blobs = [blob] * tp
         results.append(
             server.post(
                 "/update_weights_from_tensor",
                 {
-                    "serialized_named_tensors": [blob] * tp,
+                    "serialized_named_tensors": blobs,
                     "load_format": "flattened_bucket",
                     "selector": "all",
                 },
             )
         )
-        del group, bucket, data
-        torch.cuda.empty_cache()
+        if server.per_gpu:
+            server.release_blobs()
+        del group, data
+        if not server.per_gpu:
+            torch.cuda.empty_cache()
     results.append(server.post("/end_weight_update", {"expected_lora_checksums": None}))
     results.append(server.post("/continue_generation", {}))
     return {"updated": [n for n, _ in named], "responses": results}
+
+
+def _gpu_mem_used_mib() -> int:
+    out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                         capture_output=True, text=True).stdout  # fmt: skip
+    return max((int(x) for x in out.split()), default=0)
+
+
+def cmd_follow(a: argparse.Namespace) -> None:
+    """Node ``--node-rank`` (>= 1) of every multi-node probe server, in the order node 0 starts
+    them: start the same server with this node rank, serialize each weight-update bucket on a
+    local GPU in a child process, stop when node 0 stops, report the GPUs free again."""
+    done: set[str] = set()
+    r = a.node_rank
+    print(f"follower node {r}: watching {a.sync}", flush=True)
+    while not os.path.exists(os.path.join(a.sync, "all.done")):
+        new = sorted(p for p in glob.glob(os.path.join(a.sync, "*.start.json")) if p not in done)
+        if not new:
+            time.sleep(2)
+            continue
+        path = new[0]
+        done.add(path)
+        spec = argparse.Namespace(**json.load(open(path)))
+        cmd, env = server_cmd_env(spec, node_rank=r)
+        log = f"{os.path.splitext(spec.log)[0]}.node{r}.log"
+        print(
+            f"=== node {r}: server on port {spec.port} ({time.strftime('%T')}), log {log}",
+            flush=True,
+        )
+        proc = subprocess.Popen(cmd, stdout=open(log, "w"), stderr=subprocess.STDOUT, env=env,
+                                start_new_session=True)  # fmt: skip
+        key, stop = f"{spec.port}", os.path.join(a.sync, f"{spec.port}.stop")
+        served: dict[str, subprocess.Popen] = {}
+        died = False
+        while not os.path.exists(stop):
+            if proc.poll() is not None and not died:
+                died = True
+                print(f"node {r}: server exited rc={proc.returncode} before the stop", flush=True)
+                _sync_put(a.sync, f"{key}.node{r}.died", str(proc.returncode).encode())
+            for req in sorted(glob.glob(os.path.join(a.sync, f"{key}.upd*.req.json"))):
+                upd = os.path.basename(req)[: -len(".req.json")]
+                if upd not in served:
+                    served[upd] = spawn_serve_bucket(a.sync, upd, r, spec.tp // spec.nnodes)
+            time.sleep(1)
+        for child in served.values():
+            child.wait(600)
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(120)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+        t0 = time.time()
+        while _gpu_mem_used_mib() > a.idle_max_mib and time.time() - t0 < 600:
+            time.sleep(5)
+        print(f"node {r}: stopped, max GPU memory used {_gpu_mem_used_mib()} MiB", flush=True)
+        _sync_put(a.sync, f"{key}.node{r}.freed", b"")
+    print(f"follower node {r}: all done", flush=True)
+
+
+def cmd_serve_bucket(a: argparse.Namespace) -> None:
+    """Serialize one update's bucket on each of this node's GPUs and hold them until node 0
+    is done (the blobs hold CUDA IPC handles to their memory)."""
+    what = json.load(open(a.what))
+    named = named_update(what)
+    keep = []
+    for gpu in range(a.gpus):
+        blob, data = serialize_bucket(named, f"cuda:{gpu}")
+        keep.append(data)
+        name = f"{os.path.basename(a.blob_prefix)}.gpu{gpu}.blob"
+        _sync_put(os.path.dirname(a.blob_prefix), name, blob.encode())
+    while not os.path.exists(a.until):
+        time.sleep(1)
+    del keep
 
 
 def cmd_probe(a: argparse.Namespace) -> None:
@@ -542,7 +745,7 @@ def cmd_probe(a: argparse.Namespace) -> None:
             timing[key + suffix] = time.time() - t0
 
     try:
-        res["fixture_init"] = weight_update(server, a.tp, fixture_init_tensors(a.layers))
+        res["fixture_init"] = weight_update(server, a.tp, ["fixture_init", a.layers])
         block("")
         res["gen_shrink"] = shrink_probe(server, ps)
         if a.tput:
@@ -563,7 +766,7 @@ def cmd_probe(a: argparse.Namespace) -> None:
                 "tokens_per_s": ntok / dt,
             }
         if a.update:
-            res["weight_update"] = weight_update(server, a.tp, update_tensors())
+            res["weight_update"] = weight_update(server, a.tp, ["update"])
             block("_upd")
     finally:
         server.close()
@@ -1300,7 +1503,23 @@ def main() -> None:
     pr.add_argument("--readback", default=None)
     pr.add_argument("--capture", default=None)
     pr.add_argument("--capture-limit", type=int, default=100000)
+    pr.add_argument("--nnodes", type=int, default=1, help="nodes of one TP engine (README)")
+    pr.add_argument("--dist-init-addr", default=None, help="node 0 host:port, --nnodes > 1")
+    pr.add_argument("--sync", default=None, help="directory all nodes share, --nnodes > 1")
+    pr.add_argument(
+        "--buckets-per-gpu", action="store_true",
+        help="serialize each update bucket on every rank's own GPU (implied by --nnodes > 1)",
+    )  # fmt: skip
     pr.add_argument("extra", nargs="*", help="extra SGLang flags after --")
+    fo = sub.add_parser("follow")
+    fo.add_argument("--sync", required=True)
+    fo.add_argument("--node-rank", type=int, required=True)
+    fo.add_argument("--idle-max-mib", type=int, default=1024)
+    sb = sub.add_parser("serve-bucket")
+    sb.add_argument("--what", required=True)
+    sb.add_argument("--blob-prefix", required=True)
+    sb.add_argument("--gpus", type=int, required=True)
+    sb.add_argument("--until", required=True)
     rc = sub.add_parser("recompute")
     rc.add_argument("--captures", required=True)
     rc.add_argument("--out", required=True)
@@ -1322,6 +1541,8 @@ def main() -> None:
         "recompute": cmd_recompute,
         "compare": cmd_compare,
         "gate": cmd_gate,
+        "follow": cmd_follow,
+        "serve-bucket": cmd_serve_bucket,
     }[a.cmd](a)
 
 
