@@ -1,0 +1,95 @@
+2026-12-13T15:53:52Z t18_build exit=0 (log: build/build.log)
+2026-12-13T15:54:05Z t18_prepare OK
+2026-12-13T15:54:05Z t18_b0 start: seed 3 stages=PA out=b0 protocol=protocol_v0_pilot_a_seeds.yaml
+2026-12-13T15:54:05Z pilot_a-B0-s3: limit 446 min (pilot_a-B0-s1 x 1.3), plus ~95 min evaluation; 1960 min left
+2026-12-13T21:36:35Z pilot_a-B0-s3 done: TRUSTED
+2026-12-13T21:36:35Z t18_b0 done: seed 3 stages=PA
+2026-12-13T21:36:40Z t18_queue start: seed 3 stages=PB protocol=protocol_v0_pilot_a_seeds.yaml B0 runs=runs
+2026-12-13T21:36:40Z pilot_a B1: limit 609 min (B0 x 1.6; protocol estimate x 1.27), plus ~90 min evaluation; 1617 min left
+2026-12-13T21:36:40Z pilot_a-B1-s3 start: tree=t18 db6fa2b55 cpus/task=92 max=609min ref=pilot_a-B0-s3 args=--phase pilot_a --seed 3 --protocol <T18_OUT>/trees/rlk-t18/h100-handoff/rfc872-t18-pilot-a-20261203/protocol_v0_pilot_a_seeds.yaml
+2026-12-13T21:37:34Z pilot_a-B1-s3 driver start
+2026-12-13T21:45:28Z pilot_a-B1-s3 first stats row after 474s
+2026-12-14T03:11:41Z pilot_a-B1-s3 done driver_exit=0 check_exit=0 TRUSTED []
+2026-12-14T03:11:41Z t18_queue done: seed 3 stages=PB
+2026-12-14T03:11:41Z t18_b0 start: seed 3 stages=EA out=b0 protocol=protocol_v0_pilot_a_seeds.yaml
+2026-12-14T05:04:53Z EA: 93 eval files (expected 93 = 3 benchmarks x (base + 30 checkpoints))
+2026-12-14T05:04:53Z t18_b0 done: seed 3 stages=EA
+2026-12-14T05:04:57Z t18_queue start: seed 3 stages=EB R protocol=protocol_v0_pilot_a_seeds.yaml B0 runs=runs
+2026-12-14T05:04:58Z eval pilot_a-B1-s3 start --protocol <T18_OUT>/trees/rlk-t18/h100-handoff/rfc872-t18-pilot-a-20261203/protocol_v0_pilot_a_seeds.yaml --delete-after-eval
+2026-12-14T06:47:12Z eval pilot_a-B1-s3 done in 102 min: 93 result files
+2026-12-14T06:47:21Z EB: 93 eval files (expected 93 = 3 benchmarks x (base + 30 checkpoints))
+WARNING 12-14 07:47:23 [RL-Kernel]: MUSA availability check failed: No module named 'torch_musa'
+WARNING 12-14 07:47:23 [RL-Kernel]: No GPU detected. RL-Engine is falling back to CPU mode.
+INFO 12-14 07:47:23 [RL-Kernel]: KernelRegistry initialized for cpu
+# Pilot a: B0 native vs B1 strict (RFC #872 task 18)
+
+Protocol areal-dense-v0 0.1.0 (proposal); phase `pilot_a`. Every number comes from the run artefacts. The summary table and curves are in `REPORT.md` and `figures/`.
+
+## Runs
+
+| arm | run | launcher | status | steps | start-up s | final math500 | final aime2024 | final gsm8k |
+|---|---|---|---|---|---:|---:|---:|---:|
+| B0 | pilot_a-B0-s3 | prototype | completed | 300/300 | 385 | 0.655 | 0.253 | 0.935 |
+| B1 | pilot_a-B1-s3 | prototype | completed | 300/300 | 289 | 0.801 | 0.248 | 0.940 |
+
+## Time to target (sustained rule)
+
+| benchmark | target | B0 steps / h / GPU-h | B1 steps / h / GPU-h | B1/B0 steps | B1/B0 time | B1/B0 GPU-h | B1/B0 tokens |
+|---|---:|---|---|---:|---:|---:|---:|
+| math500 | 0.608 | 30 / 0.34 / 2.7 | 30 / 0.45 / 3.6 | 1.00 | 1.30 | 1.30 | 0.98 |
+| aime2024 | 0.207 | 100 / 1.15 / 9.2 | 170 / 2.83 / 22.6 | 1.70 | 2.46 | 2.46 | 1.88 |
+
+## Step-time breakdown (steady state, seconds per update)
+
+| phase | B0 | B1 | B1/B0 |
+|---|---:|---:|---:|
+| rollout | 29.40 | 30.85 | 1.05 |
+| recompute_logp | 8.09 | 7.66 | 0.95 |
+| compute_advantage | 1.36 | 1.20 | 0.88 |
+| train_step | 22.01 | 20.38 | 0.93 |
+| update_weights | 2.50 | 2.27 | 0.91 |
+| clear_batches | 0.05 | 0.05 | 1.06 |
+| other | 0.25 | 0.22 | 0.87 |
+| step | 63.67 | 62.64 | 0.98 |
+
+In async mode `rollout` is the wait for the next batch; generation overlaps training, so the phases do not add up to the rollout engine's busy time.
+
+## Realized staleness (token-weighted)
+
+| arm | lag0_fraction | lag1_fraction | lag2plus_fraction | mean_lag | max_lag |
+|---|---:|---:|---:|---:|---:|
+| B0 | 0.098 | 0.762 | 0.141 | 1.048 | 3.000 |
+| B1 | 0.106 | 0.682 | 0.211 | 1.138 | 5.000 |
+
+Confound flag (lag0 differs from B0 by > 0.1): none
+
+## Same-version consistency
+
+| arm | expect | verdict | same-version tokens | mismatching | rate | stale mismatch rate |
+|---|---|---|---:|---:|---:|---:|
+| B0 | observe | OBSERVED | 17352509 | 11474827 | 0.6613 | 0.6686 |
+| B1 | strict | PASS | 12845341 | 0 | 0.0000 | 0.6180 |
+
+## Matched controls
+
+- B0: reference run (no check)
+- B1 preflight: matched against {'arm': 'B0', 'run': 'pilot_a-B0-s3', 'source': 'run'}; allowed revision differences: ['revisions.rl_kernel.git.commit', 'revisions.rl_kernel.git.describe', 'revisions.rl_kernel.git.tree', 'revisions.rl_kernel.tree_id']
+- B1 after_run: matched against {'arm': 'B0', 'run': 'pilot_a-B0-s3'}; allowed revision differences: ['revisions.rl_kernel.git.commit', 'revisions.rl_kernel.git.describe', 'revisions.rl_kernel.git.tree', 'revisions.rl_kernel.tree_id']
+
+## Ratio decomposition (task 13)
+
+| arm | numeric | policy lag | status |
+|---|---:|---:|---|
+| B0 | n/a | n/a | pending task 13 |
+| B1 | n/a | n/a | pending task 13 |
+
+## Pilot decision row (partial: B1 only)
+
+| arm | final diff vs B0 | within margin | steps ratio | time ratio | GPU-h ratio | step time vs native | break-even step saving | provisional |
+|---|---:|---|---:|---:|---:|---:|---:|---|
+| B1 | 0.146 (margin 0.020) | yes | 1.00 | 1.30 | 1.30 | 0.98 | -0.016 | no_gain |
+
+Thresholds: faster in time if time ratio <= 0.95, fewer steps if steps ratio <= 0.9. Censored: none. Not final: pilot b (task 19): B2 with relaxed-dense-v0, then the decision table.
+
+2026-12-14T06:47:25Z report: reports/pilot_a/PILOT_A.md
+2026-12-14T06:47:25Z t18_queue done: seed 3 stages=EB R
