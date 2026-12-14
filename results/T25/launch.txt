@@ -1,0 +1,20 @@
+H3-Image T25 launch on H100 (handoff 0e27dbced, README "Run" as written; user 2026-12-13)
+- node-b of a 2 x 4 H100 job, held by T25 only (exclusive); one step with the node's 4 GPUs, CUDA_VISIBLE_DEVICES=0,1,2,3
+- VO = T13-b's vLLM-Omni venv, IMGV = T13-b's serving view, CUDA13 = T21's CUDA 13.0 toolkit (t25.sh sets CUDA_HOME=<CUDA13> itself); VERL / VOMNI / RLK = the README's three checkouts (2b4ed6826 / eb0a0da / b45cfe0b2, the merge rebuilt with the README's author and date), clean
+- T22's and T23's folders next to T25's in the same handoff checkout (0e27dbced)
+- env: no NCCL_* variable set, PYTORCH_CUDA_ALLOC_CONF not set, T25_TMP=/tmp/t25i (node-local, removed after), STEPS / TRAIN_TIMEOUT at t25.sh's defaults (100 / 18000 s); /dev/shm/rlk-h3i-lora-sync removed after the run (ours)
+- free -g before the start (in a step on the node):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          43         335           0         376         707
+    Swap:              7           0           7
+- step environment before t25.sh (CUDA_HOME is set to <CUDA13> by t25.sh after this):
+    CUDA_VISIBLE_DEVICES=0,1,2,3
+    CUDA_HOME=<CUDA13> (Build cuda_13.0.r13.0/compiler.36424714_0)
+    torch 2.14.0+cu130 cuda 13.0 triton 3.8.0
+    LD_LIBRARY_PATH entries: 0
+    libcudart files on LD_LIBRARY_PATH: 0
+    0, NVIDIA H100, 0 MiB
+    1, NVIDIA H100, 0 MiB
+    2, NVIDIA H100, 0 MiB
+    3, NVIDIA H100, 0 MiB
+- step exit 0
