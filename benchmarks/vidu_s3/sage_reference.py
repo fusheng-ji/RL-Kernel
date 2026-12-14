@@ -12,8 +12,12 @@ SageAttention:
 * ``smooth_k``: ``k <- k - mean_seq(k)`` in the input dtype (BF16 mean, BF16 subtract).
 * **Q, INT8, per thread.** The sequence is cut in windows of 16 rows (``WARPQ``). Thread
   ``t`` in 0..7 of window ``w`` owns rows ``16 w + 8 j + t`` for ``j`` in {0, 1}. One scale
-  per ``(w, t)`` and head: ``max|x| / 127 + 1e-7`` in FP32 over those two rows and all
-  channels. ``q_int8 = trunc(x / scale + 0.5 * sign(x))`` (round half away from zero).
+  per ``(w, t)`` and head: ``fma(max|x|, fp32(1/127), fp32(1e-7))`` over those two rows and
+  all channels (the Triton kernel writes ``max/127. + 1e-7``; the compiler turns the division
+  by a constant into a multiplication by its FP32 reciprocal and contracts the add into one
+  FMA: that is what the B200 bytes show and a plain ``max / 127 + 1e-7`` does not; the H100
+  run confirms it on SM90). ``q_int8 = trunc(x / scale + 0.5 * sign(x))`` (round half away
+  from zero).
 * **K, INT8, per thread.** Windows of 128 rows (``WARPK``). Thread ``t`` in 0..3 owns rows
   ``128 w + 8 j + 2 t + e`` for ``j`` in 0..15, ``e`` in {0, 1}; same scale and rounding.
 * **V, FP8.** Per channel over the whole sequence: ``scale = max|v| / 448``;
@@ -34,11 +38,22 @@ from torch import Tensor
 
 QMAX = 127.0
 EPS = 0.0000001
+_RECIP = float(torch.tensor(1.0 / QMAX, dtype=torch.float32))
+_EPS32 = float(torch.tensor(EPS, dtype=torch.float32))
 FP8_MAX = 448.0
 WARPQ = 16
 WARPK = 128
 Q_THREADS = 8
 K_THREADS = 4
+
+
+def int8_scale(amax: Tensor) -> Tensor:
+    """``fma(amax, fp32(1/127), fp32(1e-7))`` in FP32 (single rounding).
+
+    The FP32 x FP32 product is exact in FP64 and the FP64 sum rounds once more only in
+    vanishingly rare ties, so the FP64 detour reproduces the hardware FMA.
+    """
+    return (amax.double() * _RECIP + _EPS32).float()
 
 
 def _round_half_away(x: Tensor) -> Tensor:
@@ -59,7 +74,7 @@ def quant_q_per_thread(q: Tensor) -> tuple[Tensor, Tensor]:
     # rows of window w: index 8 j + t  ->  [B, nw, j=2, t=8, H, D]
     xw = x.view(b, nw, 2, Q_THREADS, h, d)
     amax = xw.abs().amax(dim=(2, 5))  # [B, nw, t, H]
-    scale = amax / QMAX + EPS
+    scale = int8_scale(amax)
     codes = _round_half_away(xw / scale[:, :, None, :, :, None])
     return codes.reshape(b, nw * WARPQ, h, d)[:, :n], scale.permute(0, 3, 1, 2).reshape(
         b, h, nw * Q_THREADS
@@ -75,7 +90,7 @@ def quant_k_per_thread(k: Tensor) -> tuple[Tensor, Tensor]:
     # rows of window w: index 8 j + 2 t + e  ->  [B, nw, j=16, t=4, e=2, H, D]
     xw = x.view(b, nw, WARPK // 8, K_THREADS, 2, h, d)
     amax = xw.abs().amax(dim=(2, 4, 6))  # [B, nw, t, H]
-    scale = amax / QMAX + EPS
+    scale = int8_scale(amax)
     codes = _round_half_away(xw / scale[:, :, None, :, None, :, None])
     return codes.reshape(b, nw * WARPK, h, d)[:, :n], scale.permute(0, 3, 1, 2).reshape(
         b, h, nw * K_THREADS

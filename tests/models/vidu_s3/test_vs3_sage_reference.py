@@ -29,7 +29,7 @@ def _naive(
             for t in range(threads):
                 rows = [r for r in rows_of(w, t) if r < n]
                 vals = x[0, rows, h].float() if rows else torch.zeros(1, D)
-                s = vals.abs().max() / 127.0 + 0.0000001
+                s = ref.int8_scale(vals.abs().max())
                 scales[0, h, w * threads + t] = s
                 for r in rows:
                     y = x[0, r, h].float() / s
