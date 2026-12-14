@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" id="magi2-roadmap" width="820" height="952" viewBox="0 0 820 952" role="img" aria-labelledby="map-title map-desc">
-<title id="map-title">MAGI-2 Preview: 35-row dependency roadmap</title>
-<desc id="map-desc">Seven vertical bands of 35 roadmap nodes. Every node shows its exact incoming dependencies; selected true dependency arrows are drawn for readability. Green nodes are gates, blue nodes are P0, and yellow nodes are P1. The 8×H100 label identifies all rows requiring an eight-GPU node.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" id="magi2-roadmap" width="820" height="1121" viewBox="0 0 820 1121" role="img" aria-labelledby="map-title map-desc">
+<title id="map-title">MAGI-2 Preview: 42-row dependency roadmap</title>
+<desc id="map-desc">Eight vertical bands contain 42 roadmap nodes, with a separate violet ROCm P1 swimlane. Every node lists all incoming dependencies. Selected direct arrows are drawn. Hardware labels distinguish 8×H100 from eight ROCm GPUs.</desc>
 <metadata id="mermaid-dependency-dag">
 flowchart TB
   n01["01 · checkpoint_identity"]
@@ -38,6 +38,13 @@ flowchart TB
   n33["33 · refiner_boundary"]
   n34["34 · refiner_1080p_integration"]
   n35["35 · e2e_profile_and_perf"]
+  n36["36 · rocm_strict_backend_profile"]
+  n37["37 · rocm_gemm_norm_modal_ops"]
+  n38["38 · rocm_sink_attention"]
+  n39["39 · rocm_moe_router_experts"]
+  n40["40 · rocm_native_dit_gate"]
+  n41["41 · rocm_cp_ep_full_step"]
+  n42["42 · rocm_trajectory_and_training"]
   n01 --&gt; n03
   n02 --&gt; n03
   n04 --&gt; n03
@@ -107,11 +114,29 @@ flowchart TB
   n33 --&gt; n34
   n28 --&gt; n35
   n29 --&gt; n35
+  n05 --&gt; n36
+  n10 --&gt; n37
+  n11 --&gt; n37
+  n36 --&gt; n37
+  n13 --&gt; n38
+  n36 --&gt; n38
+  n16 --&gt; n39
+  n36 --&gt; n39
+  n18 --&gt; n40
+  n37 --&gt; n40
+  n38 --&gt; n40
+  n39 --&gt; n40
+  n23 --&gt; n41
+  n24 --&gt; n41
+  n40 --&gt; n41
+  n26 --&gt; n42
+  n28 --&gt; n42
+  n41 --&gt; n42
 </metadata>
 <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#64748b"/></marker></defs>
 <style>text{font-family:Arial,Helvetica,sans-serif}</style>
-<rect x="0" y="0" width="820" height="952" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
-<text x="13" y="31" font-size="24" fill="#0c4a6e" font-weight="700" text-anchor="start">MAGI-2 Preview: 35-row dependency roadmap</text>
+<rect x="0" y="0" width="820" height="1121" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="13" y="31" font-size="24" fill="#0c4a6e" font-weight="700" text-anchor="start">MAGI-2 Preview: 42-row dependency roadmap</text>
 <rect x="14" y="44" width="13" height="11" rx="2" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
 <text x="33" y="54" font-size="12" fill="#475569" font-weight="400" text-anchor="start">P0 work</text>
 <rect x="104" y="44" width="13" height="11" rx="2" fill="#dcfce7" stroke="#479463" stroke-width="1.8"/>
@@ -119,8 +144,10 @@ flowchart TB
 <rect x="252" y="44" width="13" height="11" rx="2" fill="#14532d" stroke="#14532d" stroke-width="2"/>
 <text x="271" y="54" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Gate 29 · Phase A</text>
 <rect x="409" y="44" width="13" height="11" rx="2" fill="#fef3c7" stroke="#c99a50" stroke-width="1" stroke-dasharray="3 2"/>
-<text x="428" y="54" font-size="12" fill="#475569" font-weight="400" text-anchor="start">P1 work</text>
-<text x="514" y="54" font-size="12" fill="#475569" font-weight="700" text-anchor="start">8×H100 = full-node run</text>
+<text x="428" y="54" font-size="12" fill="#475569" font-weight="400" text-anchor="start">CUDA P1</text>
+<rect x="509" y="44" width="13" height="11" rx="2" fill="#f1edfc" stroke="#8b7ab8" stroke-width="1"/>
+<text x="528" y="54" font-size="12" fill="#475569" font-weight="400" text-anchor="start">ROCm P1</text>
+<text x="619" y="54" font-size="12" fill="#475569" font-weight="700" text-anchor="start">8×H100 / 8 ROCm GPUs</text>
 <text x="14" y="74" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs lists every incoming edge. Only selected direct edges are drawn.</text>
 <rect x="10" y="87" width="800" height="116" rx="7" fill="#f8fafc" stroke="#c3d1dd" stroke-width="1"/>
 <text x="19" y="105" font-size="13" fill="#475569" font-weight="700" text-anchor="start" letter-spacing="0.55">FOUNDATION  /  CPU-ONLY PARALLEL START</text>
@@ -136,6 +163,8 @@ flowchart TB
 <text x="19" y="720" font-size="13" fill="#475569" font-weight="700" text-anchor="start" letter-spacing="0.55">TRAJECTORY AND TRAINING  /  PHASE A</text>
 <rect x="10" y="825" width="800" height="116" rx="7" fill="#fffbef" stroke="#d2a35a" stroke-width="1" stroke-dasharray="5 3"/>
 <text x="19" y="843" font-size="13" fill="#713f12" font-weight="700" text-anchor="start" letter-spacing="0.55">PHASE B AND INTEGRATION  /  P1</text>
+<rect x="10" y="948" width="800" height="162" rx="7" fill="#faf7ff" stroke="#8b7ab8" stroke-width="1" stroke-dasharray="5 3"/>
+<text x="19" y="966" font-size="13" fill="#4c3778" font-weight="700" text-anchor="start" letter-spacing="0.55">ROCm QUALIFICATION  /  P1</text>
 <path d="M410 203V209" fill="none" stroke="#99a9b9" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="3 3"/>
 <path d="M410 326V332" fill="none" stroke="#99a9b9" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="3 3"/>
 <path d="M410 495V501" fill="none" stroke="#99a9b9" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="3 3"/>
@@ -155,6 +184,11 @@ flowchart TB
 <path d="M536.3333333333333 791.0H547.3333333333333" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="28" data-target="29"/>
 <path d="M145.33333333333331 887V891.0H145.33333333333331V894" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="30" data-target="31"/>
 <path d="M271.66666666666663 914.0H282.66666666666663" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="31" data-target="34"/>
+<path d="M404.0 991.0H415.0" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="36" data-target="37"/>
+<path d="M608.5 1010V1014.0H674.6666666666666V1017" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="37" data-target="40"/>
+<path d="M536.3333333333333 1037.0H547.3333333333333" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="39" data-target="40"/>
+<path d="M674.6666666666666 1056V1060.0H211.5V1063" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="40" data-target="41"/>
+<path d="M404.0 1083.0H415.0" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="41" data-target="42"/>
 <g class="node p0" id="row-01" data-depends-on="">
 <title>01 · checkpoint_identity. No prerequisites</title>
 <rect x="19" y="111" width="385.0" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
@@ -364,5 +398,47 @@ flowchart TB
 <rect x="548.3333333333333" y="895" width="252.66666666666666" height="38" rx="5" fill="#fef3c7" stroke="#c99a50" stroke-width="1" stroke-dasharray="4 2"/>
 <text x="556.3333333333333" y="910" font-size="13" fill="#713f12" font-weight="700" text-anchor="start">35 · e2e_profile_and_perf</text>
 <text x="556.3333333333333" y="925" font-size="12" fill="#713f12" font-weight="400" text-anchor="start">Needs 28, 29 · Integration P1</text>
+</g>
+<g class="node rocmNode" id="row-36" data-depends-on="05">
+<title>36 · rocm_strict_backend_profile. Needs 05</title>
+<rect x="19" y="972" width="385.0" height="38" rx="5" fill="#f1edfc" stroke="#8b7ab8" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="27" y="987" font-size="13" fill="#4c3778" font-weight="700" text-anchor="start">36 · rocm_strict_backend_profile</text>
+<text x="27" y="1002" font-size="12" fill="#4c3778" font-weight="400" text-anchor="start">Needs 05</text>
+</g>
+<g class="node rocmNode" id="row-37" data-depends-on="10, 11, 36">
+<title>37 · rocm_gemm_norm_modal_ops. Needs 10, 11, 36</title>
+<rect x="416.0" y="972" width="385.0" height="38" rx="5" fill="#f1edfc" stroke="#8b7ab8" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="424.0" y="987" font-size="13" fill="#4c3778" font-weight="700" text-anchor="start">37 · rocm_gemm_norm_modal_ops</text>
+<text x="424.0" y="1002" font-size="12" fill="#4c3778" font-weight="400" text-anchor="start">Needs 10, 11, 36</text>
+</g>
+<g class="node rocmNode" id="row-38" data-depends-on="13, 36">
+<title>38 · rocm_sink_attention. Needs 13, 36</title>
+<rect x="19" y="1018" width="252.66666666666666" height="38" rx="5" fill="#f1edfc" stroke="#8b7ab8" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="27" y="1033" font-size="13" fill="#4c3778" font-weight="700" text-anchor="start">38 · rocm_sink_attention</text>
+<text x="27" y="1048" font-size="12" fill="#4c3778" font-weight="400" text-anchor="start">Needs 13, 36</text>
+</g>
+<g class="node rocmNode" id="row-39" data-depends-on="16, 36">
+<title>39 · rocm_moe_router_experts. Needs 16, 36</title>
+<rect x="283.66666666666663" y="1018" width="252.66666666666666" height="38" rx="5" fill="#f1edfc" stroke="#8b7ab8" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="291.66666666666663" y="1033" font-size="13" fill="#4c3778" font-weight="700" text-anchor="start">39 · rocm_moe_router_experts</text>
+<text x="291.66666666666663" y="1048" font-size="12" fill="#4c3778" font-weight="400" text-anchor="start">Needs 16, 36</text>
+</g>
+<g class="node rocmGate" id="row-40" data-depends-on="18, 37, 38, 39">
+<title>40 · rocm_native_dit_gate. Needs 18, 37, 38, 39</title>
+<rect x="548.3333333333333" y="1018" width="252.66666666666666" height="38" rx="5" fill="#e7def9" stroke="#7657a7" stroke-width="1.8"/>
+<text x="556.3333333333333" y="1033" font-size="13" fill="#4c3778" font-weight="700" text-anchor="start">40 · rocm_native_dit_gate</text>
+<text x="556.3333333333333" y="1048" font-size="12" fill="#4c3778" font-weight="400" text-anchor="start">Needs 18, 37, 38, 39</text>
+</g>
+<g class="node rocmGate" id="row-41" data-depends-on="23, 24, 40">
+<title>41 · rocm_cp_ep_full_step. Needs 23, 24, 40 · 8 ROCm GPUs</title>
+<rect x="19" y="1064" width="385.0" height="38" rx="5" fill="#e7def9" stroke="#7657a7" stroke-width="1.8"/>
+<text x="27" y="1079" font-size="13" fill="#4c3778" font-weight="700" text-anchor="start">41 · rocm_cp_ep_full_step</text>
+<text x="27" y="1094" font-size="12" fill="#4c3778" font-weight="400" text-anchor="start">Needs 23, 24, 40 · 8 ROCm GPUs</text>
+</g>
+<g class="node rocmGate" id="row-42" data-depends-on="26, 28, 41">
+<title>42 · rocm_trajectory_and_training. Needs 26, 28, 41 · 8 ROCm GPUs</title>
+<rect x="416.0" y="1064" width="385.0" height="38" rx="5" fill="#e7def9" stroke="#7657a7" stroke-width="1.8"/>
+<text x="424.0" y="1079" font-size="13" fill="#4c3778" font-weight="700" text-anchor="start">42 · rocm_trajectory_and_training</text>
+<text x="424.0" y="1094" font-size="12" fill="#4c3778" font-weight="400" text-anchor="start">Needs 26, 28, 41 · 8 ROCm GPUs</text>
 </g>
 </svg>
