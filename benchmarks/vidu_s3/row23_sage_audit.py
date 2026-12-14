@@ -209,8 +209,17 @@ def sharing_section(gate: Gate) -> None:
 # ----------------------------------------------------------------------------- kernel / baseline
 
 
-def kernel_section(gate: Gate, quick: bool) -> dict[str, Any]:
-    from sageattention import sageattn_qk_int8_pv_fp8_cuda_sm90 as sage
+def kernel_section(gate: Gate, quick: bool, stub: bool = False) -> dict[str, Any]:
+    """The real SM90 kernel; ``stub`` swaps in the dequantised fp64 reference to exercise this
+    code on a GPU without the kernel (dry run only; the report says ``stub`` and the H100 check
+    refuses it)."""
+    if stub:
+
+        def sage(q, k, v, **_kw):
+            return ref.attention_quantised(q, k, v).to(q.dtype)
+
+    else:
+        from sageattention import sageattn_qk_int8_pv_fp8_cuda_sm90 as sage
 
     def call(q, k, v):
         return sage(
@@ -293,6 +302,7 @@ def main() -> int:
     ap.add_argument("--out")
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--upstream", help="released Vidu-S3 checkout (pins the dispatch table)")
+    ap.add_argument("--kernel-stub", action="store_true", help="dry run of the kernel section")
     a = ap.parse_args()
     if not torch.cuda.is_available():
         sys.exit("needs a CUDA device")
@@ -306,8 +316,10 @@ def main() -> int:
         ("sharing", lambda: sharing_section(gate)),
         ("baseline", lambda: extra.update(baseline=baseline_section(gate, a.quick))),
     ]
-    if cap == (9, 0):
-        sections.append(("kernel", lambda: extra.update(kernel=kernel_section(gate, a.quick))))
+    if cap == (9, 0) or a.kernel_stub:
+        sections.append(
+            ("kernel", lambda: extra.update(kernel=kernel_section(gate, a.quick, a.kernel_stub)))
+        )
     else:
         gate.note(f"compute capability {cap}: the SM90 kernel section is skipped (H100 only)")
     for name, fn in sections:
@@ -319,7 +331,8 @@ def main() -> int:
             gate.flag(f"section.{name}", False, error=f"{type(exc).__name__}: {exc}"[:300])
     report = gate.report()
     report.update(extra)
-    report["kernel_section_ran"] = cap == (9, 0)
+    report["kernel_section_ran"] = cap == (9, 0) or a.kernel_stub
+    report["kernel_stub"] = bool(a.kernel_stub)
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2)

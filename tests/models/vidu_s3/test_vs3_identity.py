@@ -79,7 +79,9 @@ def _entry(root: pathlib.Path, rel: str, data: bytes, lfs: bool) -> dict[str, ob
     if lfs:
         e["sha256"] = hashlib.sha256(data).hexdigest()
     else:
-        e["git_oid"] = hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+        e["git_oid"] = hashlib.sha1(
+            b"blob %d\0" % len(data) + data, usedforsecurity=False
+        ).hexdigest()
     return e
 
 
@@ -143,7 +145,9 @@ def test_gate_cli_verify_exit_codes(tmp_path: pathlib.Path) -> None:
     from benchmarks.vidu_s3 import row01_identity_gate as gate
 
     m = ci.load_manifest()
-    small = next(f for f in ci.select(m, ci.WEIGHTS_REPO) if f["path"] == "avatar-mini/model_index.json")
+    small = next(
+        f for f in ci.select(m, ci.WEIGHTS_REPO) if f["path"] == "avatar-mini/model_index.json"
+    )
     root = tmp_path / "w"
     (root / "avatar-mini").mkdir(parents=True)
     (root / small["path"]).write_bytes(b"x" * small["size"])

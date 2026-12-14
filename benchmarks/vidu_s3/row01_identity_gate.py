@@ -80,7 +80,9 @@ def build_manifest() -> dict[str, Any]:
         if _masked(listing):
             token = os.environ.get("HF_TOKEN")  # read from the environment, never stored
             if not token:
-                raise ci.IdentityError(f"{repo} hides its hashes; export HF_TOKEN (licence accepted)")
+                raise ci.IdentityError(
+                    f"{repo} hides its hashes; export HF_TOKEN (licence accepted)"
+                )
             listing = _tree(repo, rev, token)
             if _masked(listing):
                 raise ci.IdentityError(f"{repo} still hides its hashes: licence not accepted?")
@@ -176,7 +178,9 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_pin)
     c = sub.add_parser("check")
     c.add_argument("--territory", required=True, help="ISO 3166-1 alpha-2 code of the run")
-    c.add_argument("--authorised", action="store_true", help="separate written authorisation exists")
+    c.add_argument(
+        "--authorised", action="store_true", help="separate written authorisation exists"
+    )
     c.add_argument("--offline", action="store_true")
     c.set_defaults(fn=cmd_check)
     v = sub.add_parser("verify")
