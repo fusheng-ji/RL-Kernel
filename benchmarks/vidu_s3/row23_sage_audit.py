@@ -118,6 +118,9 @@ def quantiser_section(gate: Gate, quick: bool) -> None:
             q, k, km, tensor_layout="NHD", BLKQ=64, WARPQ=16, BLKK=128, WARPK=128
         )
         rq, rqs = ref.quant_q_per_thread(q)
+        # the kernel allocates scales for whole 64-row blocks; only 16-row windows that
+        # exist are written (the tail is uninitialised memory)
+        qs = qs[..., : rqs.shape[-1]]
         rk, rks = ref.quant_k_per_thread(ref.smooth_k(k))
         gate.flag(
             f"quant.q.scales.L{n}",
