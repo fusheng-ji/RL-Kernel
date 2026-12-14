@@ -1,0 +1,13 @@
+RFC #428 baseline C launch on H100 (handoff ac92781bc, README as written; user 2026-12-14)
+- node-b of a 2 x 4 H100 job: one step with the node's 4 GPUs, exclusive (node-a ran one-GPU tasks of other handoffs at the same time); all 4 GPUs idle at the start (0 MiB)
+- <SRC>: the README's Code steps: fetched feat/qwen3-next-mitigation (prerequisite 08679a9fc present), git bundle verify okay, fetched local/qwen3-next-mitigation from the bundle, git worktree add --detach <SRC> = 0ab0221992e18d09b15e8cf65637e4ef43cbd16d, core.fileMode false, tree clean
+- handoff files checked: bundle / gsm8k-test-qa.jsonl / pool.json SHA-256 as in the README
+- <CKPT>: Qwen/Qwen3-Next-80B-A3B-Instruct, HF download metadata revision 9c7f2fbe84465e40164a94cc16cd30b6999b0cc7
+- command: cd <THIS_DIR> && SRC=<SRC> OUT=<OUT> CKPT=<CKPT> CUDA13=<CUDA13> PY=<PY> CAP_HOURS=9.5 bash run.sh > <OUT>/run.log 2>&1 (step limit 600 min)
+- <OUT> on node-local disk (1.2 TB free at the start; 29 GB at the end); TMPDIR short and node-local (<TMP>)
+- env as baseline A / B: <PY> = the training venv (torch 2.13.0+cu130, triton 3.7.1, vllm 0.30.0, flashinfer-python 0.6.18.post1, flash-linear-attention 0.4.2, fla-core 0.4.2); CUDA_HOME = CUDA13 = CUDA 13.0 toolkit (nvcc 13.0.88); CUDNN_HOME and LD_LIBRARY_PATH at the base environment's nvidia dirs (cudnn, cu13, nccl, cusparselt, nvshmem); ninja 1.13.2 on PATH; no NCCL_* variable, PYTORCH_CUDA_ALLOC_CONF not set; nothing installed
+- LD_LIBRARY_PATH libcudart: 1 file, <ENV>/lib/python3.12/site-packages/nvidia/cu13/lib/libcudart.so.13
+- (the environment record's 'torch 2.8.0+cu128' line is the system python3, not <PY>; <PY>'s versions are above)
+- rl_engine._C.__file__ after the build: A/c-file.txt (under <SRC>); tree clean after the build
+- 12-14 15:44-18:45 CET (181 min); run.sh exit 0, ALL_DONE
+- sent back per README 'Send back'; no replays/, trainer-ranks/, *.pt, *.so or rendezvous files; replays/ counted on the node: 8 per arm
