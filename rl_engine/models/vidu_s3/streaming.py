@@ -523,6 +523,8 @@ class _Session:
             new_refs: list = []
             hidden: list = []
             for i, (layer, w, tables) in enumerate(zip(fx.layer_ids, fx.blocks, fx.tables)):
+                if kernels.trace is not None:
+                    kernels.trace.at(chunk, step, i)
                 out = pro_avatar_block(
                     cfg,
                     w,
@@ -586,6 +588,8 @@ class _Session:
         )
         self.mini_conditions, self.mini_audio, self.mini_pos = [], [], pos
         for i, (layer, w, tables) in enumerate(zip(fx.layer_ids, fx.blocks, fx.tables)):
+            if self.kernels.trace is not None:
+                self.kernels.trace.at(chunk, -1, i)
             out = mini_avatar_conditions(
                 cfg,
                 w,
@@ -621,6 +625,8 @@ class _Session:
             currents: list = []
             hidden: list = []
             for i, (w, tables) in enumerate(zip(fx.blocks, fx.tables)):
+                if kernels.trace is not None:
+                    kernels.trace.at(chunk, step, i)
                 x, kv = mini_avatar_block(
                     cfg,
                     w,
@@ -662,6 +668,8 @@ class _Session:
             refs = self._ref_tokens(inputs.references)
             caption = inputs.caption.to(fx.device)
             for i, (layer, w, tables) in enumerate(zip(fx.layer_ids, fx.blocks, fx.tables)):
+                if self.kernels.trace is not None:
+                    self.kernels.trace.at(-1, -1, i)  # prefill: chunk -1, as in the ledger
                 refs, caption, cond = mini_editing_prefill(
                     cfg, w, layer, tables, refs, caption, pos, kernels=self.kernels
                 )
@@ -689,6 +697,8 @@ class _Session:
         src = patch_embed(cfg, fx.globals, inputs.source[chunk].to(fx.device).to(BF))
         currents = []
         for i, (w, tables) in enumerate(zip(fx.blocks, fx.tables)):
+            if self.kernels.trace is not None:
+                self.kernels.trace.at(chunk, step, i)
             history = self.cache.editing_history(i, self.kernels.rotary, pos.window)
             out = mini_editing_block(
                 cfg,
