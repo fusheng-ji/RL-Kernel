@@ -50,9 +50,17 @@ def main() -> int:
             f"missing {sorted(set(ref['gated_check_names']) - names)[:3]}",
         )
         k = [c for c in r["checks"] if c["name"].startswith("kernel.deterministic")]
-        gate(f"rep{rep}.kernel_deterministic", bool(k) and all(c["pass"] for c in k), f"{len(k)} shapes")
+        gate(
+            f"rep{rep}.kernel_deterministic",
+            bool(k) and all(c["pass"] for c in k),
+            f"{len(k)} shapes",
+        )
         q = [c for c in r["checks"] if c["name"].startswith("quant.")]
-        gate(f"rep{rep}.quantisers_bitwise", bool(q) and all(c["pass"] for c in q), f"{len(q)} checks")
+        gate(
+            f"rep{rep}.quantisers_bitwise",
+            bool(q) and all(c["pass"] for c in q),
+            f"{len(q)} checks",
+        )
     if all(reps):
         a0 = {c["name"]: c["pass"] for c in reps[0]["checks"]}
         a1 = {c["name"]: c["pass"] for c in reps[1]["checks"]}
@@ -62,13 +70,19 @@ def main() -> int:
         for shape, v in (r.get("kernel") or {}).items():
             print(
                 f"NOTE kernel {shape}: sage rel_l2 {v['sage_rel_l2']:.4g}, quantisation-only "
-                f"{v['quantisation_only_rel_l2']:.4g}, sage vs quantised {v['sage_vs_quantised_rel_l2']:.4g}"
+                f"{v['quantisation_only_rel_l2']:.4g}, "
+                f"sage vs quantised {v['sage_vs_quantised_rel_l2']:.4g}"
             )
         for shape, v in (r.get("baseline") or {}).items():
-            print(f"NOTE baseline {shape}: flash_attn bf16 rel_l2 {v['flash_attn_bf16_rel_l2']:.4g}")
+            print(
+                f"NOTE baseline {shape}: flash_attn bf16 rel_l2 {v['flash_attn_bf16_rel_l2']:.4g}"
+            )
         for c in r["checks"]:
             if c["name"].startswith(("kernel.invariance", "sharing.k_row", "sharing.two_images")):
-                print(f"NOTE {c['name']}: {'invariant' if c['pass'] else 'NOT invariant'}")
+                word = ("invariant", "NOT invariant")[not c["pass"]]
+                if c["name"].startswith("sharing."):
+                    word = ("holds", "does not hold")[not c["pass"]]
+                print(f"NOTE {c['name']}: {word}")
     print(f"STAGE g0 {'PASS' if ok else 'FAIL'}")
     return 0
 
