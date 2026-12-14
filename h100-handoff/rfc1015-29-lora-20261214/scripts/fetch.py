@@ -5,8 +5,8 @@
 From the public Hugging Face repo ``GensPI/Vidu-S3`` at a pinned revision: ``config.json`` and
 ``model.safetensors.index.json`` of the Avatar-Mini BF16 backbone (53 KB in all, no weights),
 each checked against a pinned size and SHA-256 and written under
-``<META_DIR>/avatar-mini/backbone/bf16/``. Exit 0 when both verify, 5 on a size / hash mismatch (or a
-missing file with ``--verify-only``), 6 when the download fails.
+``<META_DIR>/avatar-mini/backbone/bf16/``. Exit 0 when both verify, 5 on a size / hash mismatch
+(or a missing file with ``--verify-only``), 6 when the download fails.
 """
 
 from __future__ import annotations

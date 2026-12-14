@@ -3,7 +3,11 @@
 """RFC #1015 row 29: LoRA adapter contract gate (BF16 base, dense targets).
 
 usage: python benchmarks/vidu_s3/row29_lora_gate.py --out row29.json [--quick]
-       [--checkpoint <avatar-mini bf16 dir>]
+       [--checkpoint <avatar-mini bf16 dir>] [--index-dir <dir with model.safetensors.index.json>]
+
+``--index-dir`` compares the target set with the released index and needs only that 53 KB file;
+``--checkpoint`` does the same and also runs the arithmetic on the released tensors (Mini BF16
+shards).
 
 Checks, for Avatar-Mini and Avatar-Pro geometry (blocks 0 and the last block):
 
@@ -318,17 +322,22 @@ def run_variant(gate, variant, layers, ckpt, quick):
 
 
 def main() -> int:
-    ckpt_idx = [i for i, v in enumerate(sys.argv) if v == "--checkpoint"]
-    ap_ckpt = None
-    if ckpt_idx:
-        ap_ckpt = sys.argv[ckpt_idx[0] + 1]
-        del sys.argv[ckpt_idx[0] : ckpt_idx[0] + 2]
+    paths: dict[str, str | None] = {"--checkpoint": None, "--index-dir": None}
+    for flag in paths:
+        at = [i for i, v in enumerate(sys.argv) if v == flag]
+        if at:
+            paths[flag] = sys.argv[at[0] + 1]
+            del sys.argv[at[0] : at[0] + 2]
+    ap_ckpt = paths["--checkpoint"]  # released tensors (needs the Mini BF16 shards)
+    index_dir = paths["--index-dir"] or ap_ckpt  # only model.safetensors.index.json is read
     a = parse_args(__doc__)
     gate = Gate("vidu_s3.row29_lora")
     mini = preset("avatar-mini")
-    # target set vs the released index (all layers), real checkpoint only
-    if ap_ckpt:
-        index = json.load(open(os.path.join(ap_ckpt, "model.safetensors.index.json")))["weight_map"]
+    # target set vs the released index (all layers); needs only the 53 KB index file
+    if index_dir:
+        index = json.load(open(os.path.join(index_dir, "model.safetensors.index.json")))[
+            "weight_map"
+        ]
         keys = list(index)
         derived = set(L.lora_targets(mini, None, L.KINDS))
         kinds_in_index = {
@@ -347,7 +356,7 @@ def main() -> int:
             checkpoint_keys=keys,
         )
     else:
-        gate.note("no --checkpoint: target set not compared with the released index")
+        gate.note("no --checkpoint / --index-dir: target set not compared with the released index")
     run_variant(gate, "avatar-mini", [0, mini.num_layers - 1], ap_ckpt, a.quick)
     torch.cuda.empty_cache()
     run_variant(gate, "avatar-pro", [0, 1], None, a.quick)

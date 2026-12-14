@@ -24,7 +24,6 @@ def main() -> int:
     ap.add_argument("run", type=Path)
     ap.add_argument("--reference", type=Path, required=True)
     a = ap.parse_args()
-    ref = json.loads(a.reference.read_text())
     ok = True
 
     def gate(name: str, cond: bool, extra: str = "") -> None:
@@ -37,12 +36,15 @@ def main() -> int:
         gate("fetch_rc0", "fetch rc=0" in rcs)
         print(f"STAGE m0 {'PASS' if ok else 'FAIL'}")
         return 0
+    ref = json.loads(a.reference.read_text())
     mode = (a.run / "mode.txt").read_text().strip() if (a.run / "mode.txt").exists() else "?"
     print(f"NOTE mode {mode} (index = target set compared with the released index)")
     gate("pytest_rc0", "pytest rc=0" in rcs)
     log = (a.run / "pytest.log").read_text() if (a.run / "pytest.log").exists() else ""
     m = re.search(r"(\d+) passed", log)
-    gate("pytest_count", bool(m) and int(m.group(1)) >= ref["pytest_passed"], m.group(0) if m else "")
+    gate(
+        "pytest_count", bool(m) and int(m.group(1)) >= ref["pytest_passed"], m.group(0) if m else ""
+    )
     reps = []
     for rep in (0, 1):
         p = a.run / f"row29-rep{rep}.json"
@@ -62,7 +64,11 @@ def main() -> int:
             f"missing {sorted(need - names)[:3]}",
         )
         graph = [c for c in r["checks"] if "graph" in c["name"] and c["gated"]]
-        gate(f"rep{rep}.cuda_graph_sync_checks", bool(graph) and all(c["pass"] for c in graph), f"{len(graph)}")
+        gate(
+            f"rep{rep}.cuda_graph_sync_checks",
+            bool(graph) and all(c["pass"] for c in graph),
+            f"{len(graph)}",
+        )
     if all(reps):
         v0 = {c["name"]: c["pass"] for c in reps[0]["checks"]}
         v1 = {c["name"]: c["pass"] for c in reps[1]["checks"]}

@@ -5,7 +5,7 @@
 #
 # m0: no GPU. fetch + verify the two small public index files into <META_DIR> (53 KB, no weights).
 # l0: 1 GPU (H100). pytest tests/models/vidu_s3/test_vs3_lora.py (CPU), then the row 29 gate twice, each in
-#     its own process (with --checkpoint <META_DIR>/avatar-mini/backbone/bf16 when META_DIR is set, else
+#     its own process (with --index-dir <META_DIR>/avatar-mini/backbone/bf16 when META_DIR is set, else
 #     without: the target-set comparison with the released index is then skipped, the check says which).
 # GPUS= picks the GPU by nvidia-smi index (default 0); only that one must be idle.
 # Env: the H100 RL-Kernel env of the earlier rounds (torch 2.13.0+cu130, Triton 3.7.1) with `python` on PATH.
@@ -57,7 +57,7 @@ else
   CK=(); MODE=noindex
   if [ -n "$META" ]; then
     python3 "$THIS/scripts/fetch.py" --verify-only "$META" > "$RUN/meta_verify.log" 2>&1 \
-      && { CK=(--checkpoint "$META/avatar-mini/backbone/bf16"); MODE=index; } \
+      && { CK=(--index-dir "$META/avatar-mini/backbone/bf16"); MODE=index; } \
       || echo "META_DIR does not verify: running without the index comparison"
   fi
   echo "$MODE" > "$RUN/mode.txt"
