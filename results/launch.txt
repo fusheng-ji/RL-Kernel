@@ -1,0 +1,16 @@
+NVRTC cu13 lookup fix check on H100 (user 2026-12-14; fix f4fd66a2c on main 9859b4db0)
+- one H100 (capability 9.0) of node-a, one step, CUDA_VISIBLE_DEVICES=0 (the step's only GPU); node-b ran another job, untouched
+- A = main 9859b4db0, B = fix f4fd66a2c: two clean detached worktrees, git status --porcelain empty before and after in both
+- per tree, as the row 22 S2 run: PYTHONPATH=<tree>, node-local run-unique Triton / Inductor caches,
+  python -m pytest -p no:cacheprovider tests/ops/norm/test_reproducible_norm.py -q -ra --junitxml=<OUT>/<A|B>/junit.xml; timeout 15 min each
+- no _C build: importing rl_engine.ops.norm.reproducible loads only torch._C (checked before the run)
+- nothing installed; no NCCL_* variable, PYTORCH_CUDA_ALLOC_CONF not set
+- step environment:
+    CUDA_VISIBLE_DEVICES=0
+    CUDA_HOME=unset
+    torch 2.13.0+cu130 cuda 13.0 triton 3.7.1
+    LD_LIBRARY_PATH entries: 0
+    libcudart files on LD_LIBRARY_PATH: 0
+    0, NVIDIA H100, 0 MiB
+    gpu check: used 0 MiB of 95830 MiB
+- exit codes: A pytest rc=1, B pytest rc=0; step exit 0
