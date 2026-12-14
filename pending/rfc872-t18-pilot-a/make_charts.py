@@ -29,6 +29,12 @@ With ``--seed2 DIR`` as well (seed 2's ``reports/pilot_a``, the protocol's multi
 7. ``t18-pilot-a-two-seed.png``: MATH-500 of both seeds against updates on seed 1's frozen targets;
    B1/B0 time to target per seed with the one-evaluation grid range (``protocol``'s sustained rule);
    B1/B0 cost per update and per generated token per seed.
+
+With ``--seed3 DIR`` as well (seed 3's ``reports/pilot_a``, the multi-seed check's other seed):
+
+8. ``t18-pilot-a-three-seed.png``: MATH-500 per seed against updates on seed 1's frozen targets;
+   B1/B0 time to target per seed with the one-evaluation grid range; B1/B0 cost per update and
+   per generated token; generated tokens per update per arm and seed.
 """
 
 from __future__ import annotations
@@ -588,12 +594,134 @@ def two_seed_chart(out: Path, seed1: Path, seed2: Path) -> dict[str, Any]:
     }  # fmt: skip
 
 
+# 8 -------------------------------------------------------------------------------------------
+
+
+def three_seed_chart(out: Path, dirs: list[Path]) -> dict[str, Any]:
+    reports = [json.loads((d / "pilot_a.json").read_text()) for d in dirs]
+    frozen = reports[0]["targets"]  # frozen after pilot-a B0 (seed 1)
+    pairs = zip(dirs, reports, strict=True)
+    seeds = {k: _seed_numbers(d, frozen, r) for k, (d, r) in enumerate(pairs, 1)}
+    for k, d in enumerate(dirs, 1):
+        last = {r["arm"]: r for r in _csv(d / "per_eval.csv")
+                if r["benchmark"] == "math500" and int(r["updates"]) == 300}  # fmt: skip
+        seeds[k]["tokens_per_update"] = {a: float(last[a]["generated_tokens"]) / 300 for a in last}
+    n = len(seeds)
+    fig = plt.figure(figsize=(WIDTH_IN, 8.6))
+    grid = fig.add_gridspec(2, 3 * n, height_ratios=[1, 1], hspace=0.55, wspace=1.2)
+    curve_axes = [fig.add_subplot(grid[0, 3 * i : 3 * i + 3]) for i in range(n)]
+    for ax, (seed, num) in zip(curve_axes, seeds.items(), strict=True):
+        for arm in ("B0", "B1"):
+            xs, ys = zip(*num["arms"][arm]["curve"], strict=True)
+            ax.plot(xs, ys, color=COLOR[arm], lw=1.8, zorder=3, label=LABEL[arm])
+            hit = num["arms"][arm]["hit_step"]
+            if hit is not None:
+                ax.plot(hit, dict(num["arms"][arm]["curve"])[hit], "o", ms=8, color=COLOR[arm],
+                        mec=SURFACE, mew=2, zorder=4)  # fmt: skip
+        ax.axhline(frozen["math500"], color=INK_2, lw=1, ls=(0, (4, 3)), zorder=2)
+        ax.set_ylim(0.55, 0.9)
+        ax.set_xlabel("updates")
+        ax.set_title(f"Seed {seed}: final B1 - B0 {num['final_diff']:+.3f}")
+    curve_axes[0].set_ylabel("MATH-500")
+    curve_axes[0].text(300, frozen["math500"] - 0.008, f"frozen target {frozen['math500']:.3f}",
+                       ha="right", va="top", fontsize=9, color=INK_2)  # fmt: skip
+    for ax in curve_axes[1:]:
+        ax.tick_params(labelleft=False)
+    curve_axes[-1].legend(loc="lower right", fontsize=9)
+
+    ax2 = fig.add_subplot(grid[1, 0:n])
+    ys = list(range(n - 1, -1, -1))
+    for y, num in zip(ys, seeds.values(), strict=True):
+        ax2.plot([num["earlier"], num["later"]], [y, y], color=MUTED, lw=6, solid_capstyle="round",
+                 zorder=2)  # fmt: skip
+        ax2.plot(num["time_ratio"], y, "o", ms=10, color=COLOR["B1"], mec=SURFACE, mew=2, zorder=3)
+        ax2.text(num["time_ratio"], y + 0.22, f"{num['time_ratio']:.2f}", ha="center", fontsize=10)
+        for key in ("earlier", "later"):
+            ax2.text(num[key], y - 0.3, f"{num[key]:.2f}", ha="center", fontsize=9, color=INK_2)
+    ax2.axvline(0.95, color=INK_2, lw=1, ls=(0, (4, 3)))
+    ax2.text(0.93, n - 0.45, "faster \u2264 0.95", ha="right", fontsize=9, color=INK_2)
+    ax2.set_yticks(ys, [f"seed {s}" for s in seeds])
+    ax2.set_ylim(-0.7, n - 0.2)
+    ax2.set_xlim(0.6, 2.1)
+    ax2.set_xlabel("B1 / B0 wall-clock to the MATH-500 target")
+    ax2.set_title("Time to target (grey: B1 \u00b1 1 eval)")
+    ax2.grid(axis="y", visible=False)
+
+    ax3 = fig.add_subplot(grid[1, n : 2 * n])
+    width = 0.36
+    for i, (key, label, color) in enumerate(
+        (("per_update", "per update", MUTED), ("per_token", "per generated token", COLOR["B1"]))
+    ):
+        xs = [k - 1 + (i - 0.5) * width for k in seeds]
+        vals = [seeds[k][key] for k in seeds]
+        ax3.bar(xs, vals, width=width - 0.04, color=color, label=label, zorder=3)
+        for x, v in zip(xs, vals, strict=True):
+            ax3.text(x, v + 0.03, f"{v:.2f}", ha="center", fontsize=9.5)
+    ax3.axhline(1, color=INK_2, lw=1)
+    ax3.set_xticks(range(n), [f"seed {s}" for s in seeds])
+    ax3.set_ylim(0, 2.1)
+    ax3.set_ylabel("B1 / B0")
+    ax3.set_title("Cost of the strict path")
+    ax3.legend(loc="upper left", fontsize=9, ncol=2)
+    ax3.grid(axis="x", visible=False)
+
+    ax4 = fig.add_subplot(grid[1, 2 * n : 3 * n])
+    for i, arm in enumerate(("B0", "B1")):
+        xs = [k - 1 + (i - 0.5) * width for k in seeds]
+        vals = [seeds[k]["tokens_per_update"][arm] / 1e3 for k in seeds]
+        ax4.bar(xs, vals, width=width - 0.04, color=COLOR[arm], label=arm, zorder=3)
+        for x, v in zip(xs, vals, strict=True):
+            ax4.text(x, v + 10, f"{v:.0f}k", ha="center", fontsize=9.5)
+    ax4.set_xticks(range(n), [f"seed {s}" for s in seeds])
+    ax4.set_ylim(0, 800)
+    ax4.set_ylabel("tokens per update (thousands)")
+    ax4.set_title("Output length")
+    ax4.legend(loc="upper right", fontsize=9, ncol=2)
+    ax4.grid(axis="x", visible=False)
+
+    ratios = [v["time_ratio"] for v in seeds.values()]
+    geo = 1.0
+    for r in ratios:
+        geo *= r
+    geo **= 1 / len(ratios)
+    fig.suptitle(
+        f"{n} seeds: B1 hits the frozen MATH-500 target at B0's update, "
+        f"{' / '.join(f'{r:.2f}' for r in ratios)}x B0's wall-clock (geometric mean {geo:.2f})",
+        x=0.01, ha="left", fontsize=12.5, color=INK,
+    )  # fmt: skip
+    _note(
+        fig,
+        "Targets frozen after pilot-a B0, seed 1 (MATH-500 "
+        f"{frozen['math500']:.3f}); time to target = first of 3 consecutive evaluations at or "
+        "above it (dots on the curves); evaluations every 10 updates, so the grey range is B1 "
+        "reaching it one evaluation earlier or later. Final = mean of the last 3 evaluations. "
+        "Cost per update = steady-state step time; per generated token = wall-clock / generated "
+        "tokens over all 300 updates. Seeds 2 and 3 ran on protocol_v0 with pilot_a seeds "
+        "[1, 2, 3] registered (no other change).\n"
+        "Pilot a on 2 x 4 H100: Qwen3-8B-Base, async GRPO (max offpolicyness 1), Megatron TP4 + "
+        "vLLM TP4, 300 updates, #906 protocol areal-dense-v0. Seed 1: B0 = task 17's run, B1 = "
+        "this PR's. Seeds 2 and 3: B0 then B1 in one allocation each, same trees, pins, data and "
+        "_C.",
+    )
+    fig.subplots_adjust(left=0.06, right=0.99, top=0.9, bottom=0.17)
+    fig.savefig(out / "t18-pilot-a-three-seed.png", dpi=DPI)
+    plt.close(fig)
+    return {
+        str(k): {key: v[key] for key in
+                 ("time_ratio", "earlier", "later", "per_update", "per_token", "final_diff",
+                  "tokens_per_update")}
+        | {"hit": {a: v["arms"][a]["hit_step"] for a in ("B0", "B1")}}
+        for k, v in seeds.items()
+    } | {"geomean_time_ratio": geo}  # fmt: skip
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--preflight", type=Path, help="preflight_counts.json")
     parser.add_argument("--results", type=Path, help="the H100 results' reports/pilot_a directory")
     parser.add_argument("--seed2", type=Path, help="seed 2's reports/pilot_a directory")
+    parser.add_argument("--seed3", type=Path, help="seed 3's reports/pilot_a directory")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     _style()
@@ -611,6 +739,10 @@ def main() -> int:
         }
         if args.seed2:
             numbers["two_seed"] = two_seed_chart(args.out, args.results, args.seed2)
+            if args.seed3:
+                numbers["three_seed"] = three_seed_chart(
+                    args.out, [args.results, args.seed2, args.seed3]
+                )
     (args.out / "chart_numbers.json").write_text(
         json.dumps(numbers, indent=2, sort_keys=True) + "\n"
     )
