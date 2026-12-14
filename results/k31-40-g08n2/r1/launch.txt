@@ -1,0 +1,13 @@
+K3.1 item 40 g08n2 launch on H100 (handoff 90a5eff2d, code = #1008 head 42c212814 unchanged; user 2026-12-13 reply 72)
+- In an already held 2 x 4 H100 allocation, no sbatch (as the item 40 owner confirmed): one srun step over both nodes, one task per node
+  (--ntasks-per-node=1, 4 GPUs and all CPUs per node, --mem=0, --time 10:00:00), node rank from SLURM_NODEID.
+- run_2x4.sbatch's srun line otherwise: the Miles Kimi-K3.1 image (enroot sqsh of the earlier K3.1 rounds), --container-remap-root,
+  --no-container-mount-home, --container-writable, mounts <WORK> and <W>, workdir /root; HOME=/root, HF_HUB_OFFLINE=1,
+  HF_HUB_DISABLE_TELEMETRY=1, WANDB_API_KEY / HF_TOKEN unset; W, WORK, TAG=r1, MEMFRAC=0.96, KV_TOKENS=32768, LOGPROB_CHUNK=256,
+  SGLANG_EXTRA empty, IDLE_MAX_MIB=1024 (all stage.sh / run_2x4.sbatch defaults).
+- IFNAME=<IFACE> passed: on both nodes the interface holding the node's own address differs from the default route's interface, so the
+  address interface was passed (as in the earlier K3.1 two-node rounds); stage.sh then set NCCL_SOCKET_IFNAME / GLOO_SOCKET_IFNAME to it
+  and NCCL_RUNTIME_CONNECT=0. No other NCCL_* variable; PYTORCH_CUDA_ALLOC_CONF not set.
+- <W> = a self-contained checkout (git init + fetch + detached checkout of 90a5eff2d), clean; <WORK> on the shared file system, about
+  11 TB free; runs/k31-40-g08n2-r1 did not exist before. Both nodes had 4 idle GPUs at the start (stage.sh check passed).
+- r1 only: no memory fallback was needed. Step exit 0 after 211 min.
