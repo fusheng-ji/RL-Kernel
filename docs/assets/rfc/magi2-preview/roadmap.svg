@@ -1,107 +1,368 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="667" viewBox="0 0 1260 667" role="img" aria-labelledby="map-title map-desc">
-<title id="map-title">Delivery roadmap</title>
-<desc id="map-desc">Five columns show the P0 critical path from foundation through release. An independent CFG and UniPC task feeds the trajectory gate. The P1 lane shows conditioning, the refiner, and performance reporting.</desc>
-<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#6f86a0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<svg xmlns="http://www.w3.org/2000/svg" id="magi2-roadmap" width="820" height="952" viewBox="0 0 820 952" role="img" aria-labelledby="map-title map-desc">
+<title id="map-title">MAGI-2 Preview: 35-row dependency roadmap</title>
+<desc id="map-desc">Seven vertical bands of 35 roadmap nodes. Every node shows its exact incoming dependencies; selected true dependency arrows are drawn for readability. Green nodes are gates, blue nodes are P0, and yellow nodes are P1. The 8×H100 label identifies all rows requiring an eight-GPU node.</desc>
+<metadata id="mermaid-dependency-dag">
+flowchart TB
+  n01["01 · checkpoint_identity"]
+  n02["02 · reference_capture_harness"]
+  n03["03 · official_fixtures_t2va"]
+  n04["04 · evidence_schema"]
+  n05["05 · strict_backend_profile"]
+  n06["06 · packed_layout"]
+  n07["07 · modality_positions_rope"]
+  n08["08 · flow_unipc_state"]
+  n09["09 · dual_cfg_unipc"]
+  n10["10 · modal_dense_swiglu7"]
+  n11["11 · mhc_sinkhorn"]
+  n12["12 · attention_io_transforms"]
+  n13["13 · varlen_sink_attention"]
+  n14["14 · mh_moe_router"]
+  n15["15 · routed_expert_swiglu7"]
+  n16["16 · slot_accumulation_moe_layer"]
+  n17["17 · safetensors_loader"]
+  n18["18 · native_preview_dit"]
+  n19["19 · ulysses_plan"]
+  n20["20 · ulysses_cp_exchange"]
+  n21["21 · ep_head_plan"]
+  n22["22 · ep_head_exchange"]
+  n23["23 · cp_ep_reduced_pairs"]
+  n24["24 · full_weights_step_cp8_ep8"]
+  n25["25 · rollout_replay_wiring"]
+  n26["26 · native_rollout_replay_100"]
+  n27["27 · lora_attn_out_backward"]
+  n28["28 · optimizer_adapter_reload"]
+  n29["29 · ablation_and_provenance"]
+  n30["30 · native_text_conditioning"]
+  n31["31 · i2va_image_conditioning"]
+  n32["32 · decode_and_mux_540p"]
+  n33["33 · refiner_boundary"]
+  n34["34 · refiner_1080p_integration"]
+  n35["35 · e2e_profile_and_perf"]
+  n01 --&gt; n03
+  n02 --&gt; n03
+  n04 --&gt; n03
+  n01 --&gt; n05
+  n04 --&gt; n05
+  n03 --&gt; n06
+  n04 --&gt; n06
+  n06 --&gt; n07
+  n03 --&gt; n09
+  n04 --&gt; n09
+  n08 --&gt; n09
+  n03 --&gt; n10
+  n05 --&gt; n10
+  n03 --&gt; n11
+  n05 --&gt; n11
+  n05 --&gt; n12
+  n07 --&gt; n12
+  n05 --&gt; n13
+  n06 --&gt; n13
+  n03 --&gt; n14
+  n05 --&gt; n14
+  n03 --&gt; n15
+  n05 --&gt; n15
+  n14 --&gt; n16
+  n15 --&gt; n16
+  n01 --&gt; n17
+  n07 --&gt; n18
+  n10 --&gt; n18
+  n11 --&gt; n18
+  n12 --&gt; n18
+  n13 --&gt; n18
+  n16 --&gt; n18
+  n17 --&gt; n18
+  n06 --&gt; n19
+  n13 --&gt; n20
+  n18 --&gt; n20
+  n19 --&gt; n20
+  n01 --&gt; n21
+  n16 --&gt; n22
+  n18 --&gt; n22
+  n21 --&gt; n22
+  n20 --&gt; n23
+  n22 --&gt; n23
+  n17 --&gt; n24
+  n23 --&gt; n24
+  n09 --&gt; n25
+  n18 --&gt; n25
+  n24 --&gt; n26
+  n25 --&gt; n26
+  n24 --&gt; n27
+  n25 --&gt; n27
+  n26 --&gt; n28
+  n27 --&gt; n28
+  n05 --&gt; n29
+  n26 --&gt; n29
+  n28 --&gt; n29
+  n03 --&gt; n30
+  n26 --&gt; n30
+  n07 --&gt; n31
+  n30 --&gt; n31
+  n03 --&gt; n32
+  n26 --&gt; n32
+  n26 --&gt; n33
+  n30 --&gt; n34
+  n31 --&gt; n34
+  n32 --&gt; n34
+  n33 --&gt; n34
+  n28 --&gt; n35
+  n29 --&gt; n35
+</metadata>
+<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#64748b"/></marker></defs>
 <style>text{font-family:Arial,Helvetica,sans-serif}</style>
-<rect x="0" y="0" width="1260" height="667" rx="18" fill="#f4f7fb" stroke="none"/>
-<text x="42" y="48" font-size="30" font-weight="700" fill="#102640" text-anchor="start" letter-spacing="0">Delivery roadmap</text>
-<path d="M42 67H1218" fill="none" stroke="#c9d6e5"/>
-<g transform="translate(0 -72)">
-<rect x="42" y="157" width="32" height="21" rx="5" fill="#102640" stroke="none"/>
-<text x="58" y="172" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0">01</text>
-<text x="85" y="172" font-size="14" font-weight="700" fill="#42566e" text-anchor="start" letter-spacing="1.15">FOUNDATION</text>
-<rect x="284" y="157" width="32" height="21" rx="5" fill="#102640" stroke="none"/>
-<text x="300" y="172" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0">02</text>
-<text x="327" y="172" font-size="14" font-weight="700" fill="#42566e" text-anchor="start" letter-spacing="1.15">WS1 OPERATORS</text>
-<rect x="542" y="157" width="32" height="21" rx="5" fill="#102640" stroke="none"/>
-<text x="558" y="172" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0">03</text>
-<text x="585" y="172" font-size="14" font-weight="700" fill="#42566e" text-anchor="start" letter-spacing="1.15">WS2 LAYOUT</text>
-<rect x="763" y="157" width="32" height="21" rx="5" fill="#102640" stroke="none"/>
-<text x="779" y="172" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0">04</text>
-<text x="806" y="172" font-size="14" font-weight="700" fill="#42566e" text-anchor="start" letter-spacing="1.15">TRAJECTORY</text>
-<rect x="986" y="157" width="32" height="21" rx="5" fill="#102640" stroke="none"/>
-<text x="1002" y="172" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0">05</text>
-<text x="1029" y="172" font-size="14" font-weight="700" fill="#42566e" text-anchor="start" letter-spacing="1.15">RELEASE</text>
-<path d="M42 191H1218" fill="none" stroke="#c9d6e5"/>
-<path d="M260 307H284" fill="none" stroke="#6f86a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<path d="M518 307H542" fill="none" stroke="#6f86a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<path d="M739 307H763" fill="none" stroke="#6f86a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<path d="M962 307H986" fill="none" stroke="#6f86a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<path d="M145 418V472H284" fill="none" stroke="#6f86a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<path d="M693 472H850V418" fill="none" stroke="#6f86a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<path d="M929 418V537H358V591" fill="none" stroke="#6f86a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 6"/>
-<path d="M1108 418V591" fill="none" stroke="#6f86a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 6"/>
-<path d="M394 639H422" fill="none" stroke="#6f86a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 6"/>
-<rect x="42" y="210" width="218" height="208" rx="10" fill="#edf2f8" stroke="#b6c8dc"/>
-<rect x="43" y="211" width="4" height="206" rx="2" fill="#b6c8dc" stroke="none"/>
-<text x="57" y="231" font-size="12" font-weight="700" fill="#2f4d6c" text-anchor="start" letter-spacing="0.8">P0  /  01–03</text>
-<text x="57" y="257" font-size="20" font-weight="700" fill="#14253a" text-anchor="start" letter-spacing="0">Seal the baseline</text>
-<text x="57" y="279" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">01  Checkpoint identity</text>
-<text x="57" y="299" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">02  Official fixtures</text>
-<text x="57" y="319" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">03  Strict trace profile</text>
-<path d="M57 370H245" fill="none" stroke="#b6c8dc"/>
-<text x="57" y="393" font-size="15" font-weight="700" fill="#2f4d6c" text-anchor="start" letter-spacing="0">Official fixture</text>
-<rect x="284" y="210" width="234" height="208" rx="10" fill="#ebf3ff" stroke="#7ea7e2"/>
-<rect x="285" y="211" width="4" height="206" rx="2" fill="#7ea7e2" stroke="none"/>
-<text x="299" y="231" font-size="12" font-weight="700" fill="#174985" text-anchor="start" letter-spacing="0.8">P0  /  04, 06–10</text>
-<text x="299" y="257" font-size="20" font-weight="700" fill="#14253a" text-anchor="start" letter-spacing="0">Qualify the DiT</text>
-<text x="299" y="279" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">04 + 07  Layout and sinks</text>
-<text x="299" y="299" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">06  mHC and dense ops</text>
-<text x="299" y="319" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">08–09  Router and experts</text>
-<text x="299" y="339" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">10  Native DiT assembly</text>
-<path d="M299 370H503" fill="none" stroke="#7ea7e2"/>
-<text x="299" y="393" font-size="15" font-weight="700" fill="#174985" text-anchor="start" letter-spacing="0">WS1 operator gate</text>
-<rect x="542" y="210" width="197" height="208" rx="10" fill="#f2edfc" stroke="#a698d6"/>
-<rect x="543" y="211" width="4" height="206" rx="2" fill="#a698d6" stroke="none"/>
-<text x="557" y="231" font-size="12" font-weight="700" fill="#553d88" text-anchor="start" letter-spacing="0.8">P0  /  11–13</text>
-<text x="557" y="257" font-size="20" font-weight="700" fill="#14253a" text-anchor="start" letter-spacing="0">Scale to H100</text>
-<text x="557" y="279" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">11  Ulysses CP</text>
-<text x="557" y="299" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">12  Expert-head EP</text>
-<text x="557" y="319" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">13  Real-weight step</text>
-<path d="M557 370H724" fill="none" stroke="#a698d6"/>
-<text x="557" y="393" font-size="15" font-weight="700" fill="#553d88" text-anchor="start" letter-spacing="0">WS2 layout gate</text>
-<rect x="763" y="210" width="199" height="208" rx="10" fill="#e6f7f3" stroke="#77b9ac"/>
-<rect x="764" y="211" width="4" height="206" rx="2" fill="#77b9ac" stroke="none"/>
-<text x="778" y="231" font-size="12" font-weight="700" fill="#125c52" text-anchor="start" letter-spacing="0.8">P0  /  14</text>
-<text x="778" y="257" font-size="20" font-weight="700" fill="#14253a" text-anchor="start" letter-spacing="0">Run 100 steps</text>
-<text x="778" y="279" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">Independent rollout</text>
-<text x="778" y="299" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">and training replay</text>
-<text x="778" y="319" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">Video and audio state</text>
-<path d="M778 370H947" fill="none" stroke="#77b9ac"/>
-<text x="778" y="393" font-size="15" font-weight="700" fill="#125c52" text-anchor="start" letter-spacing="0">Exact trajectory</text>
-<rect x="986" y="210" width="232" height="208" rx="10" fill="#e6f7f3" stroke="#77b9ac"/>
-<rect x="987" y="211" width="4" height="206" rx="2" fill="#77b9ac" stroke="none"/>
-<text x="1001" y="231" font-size="12" font-weight="700" fill="#125c52" text-anchor="start" letter-spacing="0.8">P0  /  15–16</text>
-<text x="1001" y="257" font-size="20" font-weight="700" fill="#14253a" text-anchor="start" letter-spacing="0">Close Phase A</text>
-<text x="1001" y="279" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">15  LoRA update and reload</text>
-<text x="1001" y="299" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">16  Ablation evidence</text>
-<text x="1001" y="319" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">Reproduce on 8×H100</text>
-<path d="M1001 370H1203" fill="none" stroke="#77b9ac"/>
-<text x="1001" y="393" font-size="15" font-weight="700" fill="#125c52" text-anchor="start" letter-spacing="0">Native release gate</text>
-<rect x="284" y="438" width="409" height="70" rx="10" fill="#ebf3ff" stroke="#7ea7e2"/>
-<rect x="285" y="439" width="4" height="68" rx="2" fill="#7ea7e2" stroke="none"/>
-<text x="299" y="459" font-size="12" font-weight="700" fill="#174985" text-anchor="start" letter-spacing="0.8">P0  /  05   ·   PARALLEL AFTER FIXTURES</text>
-<text x="299" y="485" font-size="17" font-weight="700" fill="#14253a" text-anchor="start" letter-spacing="0">Separate video and audio CFG / UniPC</text>
-<rect x="480" y="524" width="330" height="24" rx="7" fill="#f4f7fb" stroke="none"/>
-<text x="645" y="540" font-size="12" font-weight="700" fill="#42566e" text-anchor="middle" letter-spacing="0.63">INDEPENDENT PHASE B QUALIFICATION</text>
-<rect x="42" y="560" width="32" height="21" rx="5" fill="#102640" stroke="none"/>
-<text x="58" y="575" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0">P1</text>
-<text x="85" y="575" font-size="14" font-weight="700" fill="#42566e" text-anchor="start" letter-spacing="1.15">FOLLOW-ON VALIDATION</text>
-<rect x="42" y="591" width="352" height="105" rx="10" fill="#fff4dd" stroke="#d2ab5d"/>
-<text x="58" y="614" font-size="12" font-weight="700" fill="#754b0b" text-anchor="start" letter-spacing="0.9">PHASE B  /  17</text>
-<text x="58" y="640" font-size="20" font-weight="700" fill="#14253a" text-anchor="start" letter-spacing="0">Native media pipeline</text>
-<text x="58" y="663" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">Self-computed conditioning,</text>
-<text x="58" y="682" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">540p T2VA / I2VA and decoding.</text>
-<rect x="422" y="591" width="350" height="105" rx="10" fill="#fff4dd" stroke="#d2ab5d"/>
-<text x="438" y="614" font-size="12" font-weight="700" fill="#754b0b" text-anchor="start" letter-spacing="0.9">PHASE B  /  18</text>
-<text x="438" y="640" font-size="20" font-weight="700" fill="#14253a" text-anchor="start" letter-spacing="0">1080p refiner</text>
-<text x="438" y="663" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">Isolate the 5-step refiner first,</text>
-<text x="438" y="682" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">then qualify the full 100+5 path.</text>
-<rect x="852" y="591" width="366" height="105" rx="10" fill="#fff4dd" stroke="#d2ab5d"/>
-<text x="868" y="614" font-size="12" font-weight="700" fill="#754b0b" text-anchor="start" letter-spacing="0.9">INTEGRATION  /  19</text>
-<text x="868" y="640" font-size="20" font-weight="700" fill="#14253a" text-anchor="start" letter-spacing="0">End-to-end profile</text>
-<text x="868" y="663" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">Reference drift, stage timing</text>
-<text x="868" y="682" font-size="15" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">and peak memory on matched inputs.</text>
-<text x="43" y="721" font-size="13" font-weight="400" fill="#42566e" text-anchor="start" letter-spacing="0">Solid arrows show release dependencies. Dashed arrows lead to separately qualified P1 work.</text>
+<rect x="0" y="0" width="820" height="952" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="13" y="31" font-size="24" fill="#0c4a6e" font-weight="700" text-anchor="start">MAGI-2 Preview: 35-row dependency roadmap</text>
+<rect x="14" y="44" width="13" height="11" rx="2" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="33" y="54" font-size="12" fill="#475569" font-weight="400" text-anchor="start">P0 work</text>
+<rect x="104" y="44" width="13" height="11" rx="2" fill="#dcfce7" stroke="#479463" stroke-width="1.8"/>
+<text x="123" y="54" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Gates 18, 24, 26, 28</text>
+<rect x="252" y="44" width="13" height="11" rx="2" fill="#14532d" stroke="#14532d" stroke-width="2"/>
+<text x="271" y="54" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Gate 29 · Phase A</text>
+<rect x="409" y="44" width="13" height="11" rx="2" fill="#fef3c7" stroke="#c99a50" stroke-width="1" stroke-dasharray="3 2"/>
+<text x="428" y="54" font-size="12" fill="#475569" font-weight="400" text-anchor="start">P1 work</text>
+<text x="514" y="54" font-size="12" fill="#475569" font-weight="700" text-anchor="start">8×H100 = full-node run</text>
+<text x="14" y="74" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs lists every incoming edge. Only selected direct edges are drawn.</text>
+<rect x="10" y="87" width="800" height="116" rx="7" fill="#f8fafc" stroke="#c3d1dd" stroke-width="1"/>
+<text x="19" y="105" font-size="13" fill="#475569" font-weight="700" text-anchor="start" letter-spacing="0.55">FOUNDATION  /  CPU-ONLY PARALLEL START</text>
+<rect x="10" y="210" width="800" height="116" rx="7" fill="#f8fafc" stroke="#c3d1dd" stroke-width="1"/>
+<text x="19" y="228" font-size="13" fill="#475569" font-weight="700" text-anchor="start" letter-spacing="0.55">FOUNDATION  /  FIXTURES, PROFILE AND PLANS</text>
+<rect x="10" y="333" width="800" height="162" rx="7" fill="#f8fafc" stroke="#c3d1dd" stroke-width="1"/>
+<text x="19" y="351" font-size="13" fill="#475569" font-weight="700" text-anchor="start" letter-spacing="0.55">WS1  /  OPERATOR QUALIFICATION</text>
+<rect x="10" y="502" width="800" height="70" rx="7" fill="#f8fafc" stroke="#c3d1dd" stroke-width="1"/>
+<text x="19" y="520" font-size="13" fill="#475569" font-weight="700" text-anchor="start" letter-spacing="0.55">WS1  /  GATE</text>
+<rect x="10" y="579" width="800" height="116" rx="7" fill="#f8fafc" stroke="#c3d1dd" stroke-width="1"/>
+<text x="19" y="597" font-size="13" fill="#475569" font-weight="700" text-anchor="start" letter-spacing="0.55">WS2  /  TOPOLOGY AND REAL WEIGHTS</text>
+<rect x="10" y="702" width="800" height="116" rx="7" fill="#f8fafc" stroke="#c3d1dd" stroke-width="1"/>
+<text x="19" y="720" font-size="13" fill="#475569" font-weight="700" text-anchor="start" letter-spacing="0.55">TRAJECTORY AND TRAINING  /  PHASE A</text>
+<rect x="10" y="825" width="800" height="116" rx="7" fill="#fffbef" stroke="#d2a35a" stroke-width="1" stroke-dasharray="5 3"/>
+<text x="19" y="843" font-size="13" fill="#713f12" font-weight="700" text-anchor="start" letter-spacing="0.55">PHASE B AND INTEGRATION  /  P1</text>
+<path d="M410 203V209" fill="none" stroke="#99a9b9" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="3 3"/>
+<path d="M410 326V332" fill="none" stroke="#99a9b9" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="3 3"/>
+<path d="M410 495V501" fill="none" stroke="#99a9b9" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="3 3"/>
+<path d="M410 572V578" fill="none" stroke="#99a9b9" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="3 3"/>
+<path d="M410 695V701" fill="none" stroke="#99a9b9" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="3 3"/>
+<path d="M410 818V824" fill="none" stroke="#99a9b9" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="3 3"/>
+<path d="M107.5 395V399.0H145.33333333333331V402" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="06" data-target="07"/>
+<path d="M145.33333333333331 441V445.0H138.0V448" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="07" data-target="12"/>
+<path d="M674.6666666666666 441V445.0H661.0V448" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="15" data-target="16"/>
+<path d="M271.66666666666663 622.0H282.66666666666663" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="19" data-target="20"/>
+<path d="M409.99999999999994 641V645.0H409.99999999999994V648" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="20" data-target="23"/>
+<path d="M674.6666666666666 641V645.0H409.99999999999994V648" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="22" data-target="23"/>
+<path d="M536.3333333333333 668.0H547.3333333333333" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="23" data-target="24"/>
+<path d="M271.66666666666663 745.0H282.66666666666663" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="25" data-target="26"/>
+<path d="M409.99999999999994 764V768.0H409.99999999999994V771" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="26" data-target="28"/>
+<path d="M674.6666666666666 764V768.0H409.99999999999994V771" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="27" data-target="28"/>
+<path d="M536.3333333333333 791.0H547.3333333333333" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="28" data-target="29"/>
+<path d="M145.33333333333331 887V891.0H145.33333333333331V894" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="30" data-target="31"/>
+<path d="M271.66666666666663 914.0H282.66666666666663" fill="none" stroke="#64748b" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" data-source="31" data-target="34"/>
+<g class="node p0" id="row-01" data-depends-on="">
+<title>01 · checkpoint_identity. No prerequisites</title>
+<rect x="19" y="111" width="385.0" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="27" y="126" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">01 · checkpoint_identity</text>
+<text x="27" y="141" font-size="12" fill="#475569" font-weight="400" text-anchor="start">No prerequisites</text>
+</g>
+<g class="node p0" id="row-02" data-depends-on="">
+<title>02 · reference_capture_harness. No prerequisites</title>
+<rect x="416.0" y="111" width="385.0" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="424.0" y="126" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">02 · reference_capture_harness</text>
+<text x="424.0" y="141" font-size="12" fill="#475569" font-weight="400" text-anchor="start">No prerequisites</text>
+</g>
+<g class="node p0" id="row-04" data-depends-on="">
+<title>04 · evidence_schema. No prerequisites</title>
+<rect x="19" y="157" width="385.0" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="27" y="172" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">04 · evidence_schema</text>
+<text x="27" y="187" font-size="12" fill="#475569" font-weight="400" text-anchor="start">No prerequisites</text>
+</g>
+<g class="node p0" id="row-08" data-depends-on="">
+<title>08 · flow_unipc_state. No prerequisites</title>
+<rect x="416.0" y="157" width="385.0" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="424.0" y="172" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">08 · flow_unipc_state</text>
+<text x="424.0" y="187" font-size="12" fill="#475569" font-weight="400" text-anchor="start">No prerequisites</text>
+</g>
+<g class="node p0" id="row-03" data-depends-on="01, 02, 04">
+<title>03 · official_fixtures_t2va. Needs 01, 02, 04</title>
+<rect x="19" y="234" width="385.0" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="27" y="249" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">03 · official_fixtures_t2va</text>
+<text x="27" y="264" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 01, 02, 04</text>
+</g>
+<g class="node p0" id="row-05" data-depends-on="01, 04">
+<title>05 · strict_backend_profile. Needs 01, 04</title>
+<rect x="416.0" y="234" width="385.0" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="424.0" y="249" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">05 · strict_backend_profile</text>
+<text x="424.0" y="264" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 01, 04</text>
+</g>
+<g class="node p0" id="row-17" data-depends-on="01">
+<title>17 · safetensors_loader. Needs 01</title>
+<rect x="19" y="280" width="385.0" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="27" y="295" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">17 · safetensors_loader</text>
+<text x="27" y="310" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 01</text>
+</g>
+<g class="node p0" id="row-21" data-depends-on="01">
+<title>21 · ep_head_plan. Needs 01</title>
+<rect x="416.0" y="280" width="385.0" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="424.0" y="295" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">21 · ep_head_plan</text>
+<text x="424.0" y="310" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 01</text>
+</g>
+<g class="node p0" id="row-06" data-depends-on="03, 04">
+<title>06 · packed_layout. Needs 03, 04</title>
+<rect x="19" y="357" width="177" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="27" y="372" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">06 · packed_layout</text>
+<text x="27" y="387" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 03, 04</text>
+</g>
+<g class="node p0" id="row-09" data-depends-on="03, 04, 08">
+<title>09 · dual_cfg_unipc. Needs 03, 04, 08</title>
+<rect x="208" y="357" width="174" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="216" y="372" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">09 · dual_cfg_unipc</text>
+<text x="216" y="387" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 03, 04, 08</text>
+</g>
+<g class="node p0" id="row-10" data-depends-on="03, 05">
+<title>10 · modal_dense_swiglu7. Needs 03, 05</title>
+<rect x="394" y="357" width="211" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="402" y="372" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">10 · modal_dense_swiglu7</text>
+<text x="402" y="387" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 03, 05</text>
+</g>
+<g class="node p0" id="row-14" data-depends-on="03, 05">
+<title>14 · mh_moe_router. Needs 03, 05</title>
+<rect x="617" y="357" width="184" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="625" y="372" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">14 · mh_moe_router</text>
+<text x="625" y="387" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 03, 05</text>
+</g>
+<g class="node p0" id="row-07" data-depends-on="06">
+<title>07 · modality_positions_rope. Needs 06</title>
+<rect x="19" y="403" width="252.66666666666666" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="27" y="418" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">07 · modality_positions_rope</text>
+<text x="27" y="433" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 06</text>
+</g>
+<g class="node p0" id="row-11" data-depends-on="03, 05">
+<title>11 · mhc_sinkhorn. Needs 03, 05</title>
+<rect x="283.66666666666663" y="403" width="252.66666666666666" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="291.66666666666663" y="418" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">11 · mhc_sinkhorn</text>
+<text x="291.66666666666663" y="433" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 03, 05</text>
+</g>
+<g class="node p0" id="row-15" data-depends-on="03, 05">
+<title>15 · routed_expert_swiglu7. Needs 03, 05</title>
+<rect x="548.3333333333333" y="403" width="252.66666666666666" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="556.3333333333333" y="418" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">15 · routed_expert_swiglu7</text>
+<text x="556.3333333333333" y="433" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 03, 05</text>
+</g>
+<g class="node p0" id="row-12" data-depends-on="05, 07">
+<title>12 · attention_io_transforms. Needs 05, 07</title>
+<rect x="19" y="449" width="238" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="27" y="464" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">12 · attention_io_transforms</text>
+<text x="27" y="479" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 05, 07</text>
+</g>
+<g class="node p0" id="row-13" data-depends-on="05, 06">
+<title>13 · varlen_sink_attention. Needs 05, 06</title>
+<rect x="269" y="449" width="240" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="277" y="464" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">13 · varlen_sink_attention</text>
+<text x="277" y="479" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 05, 06</text>
+</g>
+<g class="node p0" id="row-16" data-depends-on="14, 15">
+<title>16 · slot_accumulation_moe_layer. Needs 14, 15</title>
+<rect x="521" y="449" width="280" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="529" y="464" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">16 · slot_accumulation_moe_layer</text>
+<text x="529" y="479" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 14, 15</text>
+</g>
+<g class="node gateNode" id="row-18" data-depends-on="07, 10, 11, 12, 13, 16, 17">
+<title>18 · native_preview_dit. Needs 07, 10, 11, 12, 13, 16, 17</title>
+<rect x="19" y="526" width="782.0" height="38" rx="5" fill="#dcfce7" stroke="#479463" stroke-width="1.8"/>
+<text x="27" y="541" font-size="13" fill="#14532d" font-weight="700" text-anchor="start">18 · native_preview_dit</text>
+<text x="27" y="556" font-size="12" fill="#14532d" font-weight="400" text-anchor="start">Needs 07, 10, 11, 12, 13, 16, 17</text>
+</g>
+<g class="node p0" id="row-19" data-depends-on="06">
+<title>19 · ulysses_plan. Needs 06</title>
+<rect x="19" y="603" width="252.66666666666666" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="27" y="618" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">19 · ulysses_plan</text>
+<text x="27" y="633" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 06</text>
+</g>
+<g class="node p0" id="row-20" data-depends-on="13, 18, 19">
+<title>20 · ulysses_cp_exchange. Needs 13, 18, 19</title>
+<rect x="283.66666666666663" y="603" width="252.66666666666666" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="291.66666666666663" y="618" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">20 · ulysses_cp_exchange</text>
+<text x="291.66666666666663" y="633" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 13, 18, 19</text>
+</g>
+<g class="node p0" id="row-22" data-depends-on="16, 18, 21">
+<title>22 · ep_head_exchange. Needs 16, 18, 21</title>
+<rect x="548.3333333333333" y="603" width="252.66666666666666" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="556.3333333333333" y="618" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">22 · ep_head_exchange</text>
+<text x="556.3333333333333" y="633" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 16, 18, 21</text>
+</g>
+<g class="node p0" id="row-23" data-depends-on="20, 22">
+<title>23 · cp_ep_reduced_pairs. Needs 20, 22</title>
+<rect x="283.66666666666663" y="649" width="252.66666666666666" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="291.66666666666663" y="664" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">23 · cp_ep_reduced_pairs</text>
+<text x="291.66666666666663" y="679" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 20, 22</text>
+</g>
+<g class="node gateNode" id="row-24" data-depends-on="17, 23">
+<title>24 · full_weights_step_cp8_ep8. Needs 17, 23 · 8×H100</title>
+<rect x="548.3333333333333" y="649" width="252.66666666666666" height="38" rx="5" fill="#dcfce7" stroke="#479463" stroke-width="1.8"/>
+<text x="556.3333333333333" y="664" font-size="13" fill="#14532d" font-weight="700" text-anchor="start">24 · full_weights_step_cp8_ep8</text>
+<text x="556.3333333333333" y="679" font-size="12" fill="#14532d" font-weight="400" text-anchor="start">Needs 17, 23 · 8×H100</text>
+</g>
+<g class="node p0" id="row-25" data-depends-on="09, 18">
+<title>25 · rollout_replay_wiring. Needs 09, 18</title>
+<rect x="19" y="726" width="252.66666666666666" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="27" y="741" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">25 · rollout_replay_wiring</text>
+<text x="27" y="756" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 09, 18</text>
+</g>
+<g class="node gateNode" id="row-26" data-depends-on="24, 25">
+<title>26 · native_rollout_replay_100. Needs 24, 25 · 100 steps · 8×H100</title>
+<rect x="283.66666666666663" y="726" width="252.66666666666666" height="38" rx="5" fill="#dcfce7" stroke="#479463" stroke-width="1.8"/>
+<text x="291.66666666666663" y="741" font-size="13" fill="#14532d" font-weight="700" text-anchor="start">26 · native_rollout_replay_100</text>
+<text x="291.66666666666663" y="756" font-size="12" fill="#14532d" font-weight="400" text-anchor="start">Needs 24, 25 · 100 steps · 8×H100</text>
+</g>
+<g class="node p0" id="row-27" data-depends-on="24, 25">
+<title>27 · lora_attn_out_backward. Needs 24, 25 · 8×H100</title>
+<rect x="548.3333333333333" y="726" width="252.66666666666666" height="38" rx="5" fill="#e0f2fe" stroke="#8fb6cb" stroke-width="1"/>
+<text x="556.3333333333333" y="741" font-size="13" fill="#0c4a6e" font-weight="700" text-anchor="start">27 · lora_attn_out_backward</text>
+<text x="556.3333333333333" y="756" font-size="12" fill="#475569" font-weight="400" text-anchor="start">Needs 24, 25 · 8×H100</text>
+</g>
+<g class="node gateNode" id="row-28" data-depends-on="26, 27">
+<title>28 · optimizer_adapter_reload. Needs 26, 27 · 8×H100</title>
+<rect x="283.66666666666663" y="772" width="252.66666666666666" height="38" rx="5" fill="#dcfce7" stroke="#479463" stroke-width="1.8"/>
+<text x="291.66666666666663" y="787" font-size="13" fill="#14532d" font-weight="700" text-anchor="start">28 · optimizer_adapter_reload</text>
+<text x="291.66666666666663" y="802" font-size="12" fill="#14532d" font-weight="400" text-anchor="start">Needs 26, 27 · 8×H100</text>
+</g>
+<g class="node finalGate" id="row-29" data-depends-on="05, 26, 28">
+<title>29 · ablation_and_provenance. Needs 05, 26, 28 · Phase A sign-off</title>
+<rect x="548.3333333333333" y="772" width="252.66666666666666" height="38" rx="5" fill="#14532d" stroke="#14532d" stroke-width="2"/>
+<text x="556.3333333333333" y="787" font-size="13" fill="#ffffff" font-weight="700" text-anchor="start">29 · ablation_and_provenance</text>
+<text x="556.3333333333333" y="802" font-size="12" fill="#e0f7e7" font-weight="400" text-anchor="start">Needs 05, 26, 28 · Phase A sign-off</text>
+</g>
+<g class="node p1" id="row-30" data-depends-on="03, 26">
+<title>30 · native_text_conditioning. Needs 03, 26</title>
+<rect x="19" y="849" width="252.66666666666666" height="38" rx="5" fill="#fef3c7" stroke="#c99a50" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="27" y="864" font-size="13" fill="#713f12" font-weight="700" text-anchor="start">30 · native_text_conditioning</text>
+<text x="27" y="879" font-size="12" fill="#713f12" font-weight="400" text-anchor="start">Needs 03, 26</text>
+</g>
+<g class="node p1" id="row-32" data-depends-on="03, 26">
+<title>32 · decode_and_mux_540p. Needs 03, 26</title>
+<rect x="283.66666666666663" y="849" width="252.66666666666666" height="38" rx="5" fill="#fef3c7" stroke="#c99a50" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="291.66666666666663" y="864" font-size="13" fill="#713f12" font-weight="700" text-anchor="start">32 · decode_and_mux_540p</text>
+<text x="291.66666666666663" y="879" font-size="12" fill="#713f12" font-weight="400" text-anchor="start">Needs 03, 26</text>
+</g>
+<g class="node p1" id="row-33" data-depends-on="26">
+<title>33 · refiner_boundary. Needs 26</title>
+<rect x="548.3333333333333" y="849" width="252.66666666666666" height="38" rx="5" fill="#fef3c7" stroke="#c99a50" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="556.3333333333333" y="864" font-size="13" fill="#713f12" font-weight="700" text-anchor="start">33 · refiner_boundary</text>
+<text x="556.3333333333333" y="879" font-size="12" fill="#713f12" font-weight="400" text-anchor="start">Needs 26</text>
+</g>
+<g class="node p1" id="row-31" data-depends-on="07, 30">
+<title>31 · i2va_image_conditioning. Needs 07, 30</title>
+<rect x="19" y="895" width="252.66666666666666" height="38" rx="5" fill="#fef3c7" stroke="#c99a50" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="27" y="910" font-size="13" fill="#713f12" font-weight="700" text-anchor="start">31 · i2va_image_conditioning</text>
+<text x="27" y="925" font-size="12" fill="#713f12" font-weight="400" text-anchor="start">Needs 07, 30</text>
+</g>
+<g class="node p1" id="row-34" data-depends-on="30, 31, 32, 33">
+<title>34 · refiner_1080p_integration. Needs 30, 31, 32, 33</title>
+<rect x="283.66666666666663" y="895" width="252.66666666666666" height="38" rx="5" fill="#fef3c7" stroke="#c99a50" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="291.66666666666663" y="910" font-size="13" fill="#713f12" font-weight="700" text-anchor="start">34 · refiner_1080p_integration</text>
+<text x="291.66666666666663" y="925" font-size="12" fill="#713f12" font-weight="400" text-anchor="start">Needs 30, 31, 32, 33</text>
+</g>
+<g class="node p1" id="row-35" data-depends-on="28, 29">
+<title>35 · e2e_profile_and_perf. Needs 28, 29 · Integration P1</title>
+<rect x="548.3333333333333" y="895" width="252.66666666666666" height="38" rx="5" fill="#fef3c7" stroke="#c99a50" stroke-width="1" stroke-dasharray="4 2"/>
+<text x="556.3333333333333" y="910" font-size="13" fill="#713f12" font-weight="700" text-anchor="start">35 · e2e_profile_and_perf</text>
+<text x="556.3333333333333" y="925" font-size="12" fill="#713f12" font-weight="400" text-anchor="start">Needs 28, 29 · Integration P1</text>
 </g>
 </svg>
