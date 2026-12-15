@@ -1,0 +1,604 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="10" skipped="73" tests="194" time="22.250" timestamp="2026-12-15T17:52:40.629303+01:00" hostname="node-a"><testcase classname="tests.ops.attention.test_attention_preprocess" name="test_h100_preprocessor_uses_common_backend_ids_for_fallback" time="0.001" /><testcase classname="tests.ops.attention.test_attention_preprocess" name="test_preprocessor_can_reuse_qk_norm_without_fusing_rope" time="0.005" /><testcase classname="tests.ops.attention.test_attention_preprocess" name="test_preprocessor_falls_back_atomically_when_vendor_qk_norm_drifts" time="0.001" /><testcase classname="tests.ops.attention.test_attention_preprocess" name="test_h100_preprocessor_fails_before_dispatch_without_cuda" time="0.001" /><testcase classname="tests.ops.attention.test_attention_preprocess" name="test_h100_preprocessor_rejects_non_hopper_cuda" time="0.001" /><testcase classname="tests.ops.attention.test_attention_preprocess" name="test_h100_preprocessor_executes_cuda_qk_norm_and_zigzag_rope" time="0.200"><failure message="rl_engine.ops.attention.preprocess.TransformerEngineRMSNormUnavailable: Transformer Engine RMSNorm forward/backward is unavailable">@lru_cache(maxsize=1)
+    def _load_transformer_engine_rmsnorm():
+        try:
+&gt;           import transformer_engine
+E           ModuleNotFoundError: No module named 'transformer_engine'
+
+rl_engine/ops/attention/preprocess.py:68: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    @requires_h100_preprocess
+    def test_h100_preprocessor_executes_cuda_qk_norm_and_zigzag_rope():
+        q, k, q_weight, k_weight, positions = _inputs()
+&gt;       result = H100AttentionPreprocessor()(q, k, q_weight, k_weight, positions)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/attention/test_attention_preprocess.py:155: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/attention/preprocess.py:238: in __init__
+    native_qk_norm = TransformerEngineRMSNormOp(zero_centered=self.zero_centered)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/attention/preprocess.py:125: in __init__
+    _fwd, _bwd, _dtype, version = _load_transformer_engine_rmsnorm()
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    @lru_cache(maxsize=1)
+    def _load_transformer_engine_rmsnorm():
+        try:
+            import transformer_engine
+            import transformer_engine.pytorch  # noqa: F401 - loads the platform extension
+            from transformer_engine.pytorch.constants import TE_DType
+            from transformer_engine.pytorch.cpp_extensions import rmsnorm_bwd, rmsnorm_fwd
+        except (ImportError, OSError, RuntimeError) as exc:
+&gt;           raise TransformerEngineRMSNormUnavailable(
+                "Transformer Engine RMSNorm forward/backward is unavailable"
+            ) from exc
+E           rl_engine.ops.attention.preprocess.TransformerEngineRMSNormUnavailable: Transformer Engine RMSNorm forward/backward is unavailable
+
+rl_engine/ops/attention/preprocess.py:73: TransformerEngineRMSNormUnavailable</failure></testcase><testcase classname="tests.ops.attention.test_attention_preprocess" name="test_h100_preprocessor_is_bitwise_batch_invariant_for_2d_positions" time="0.003"><failure message="rl_engine.ops.attention.preprocess.TransformerEngineRMSNormUnavailable: Transformer Engine RMSNorm forward/backward is unavailable">@lru_cache(maxsize=1)
+    def _load_transformer_engine_rmsnorm():
+        try:
+&gt;           import transformer_engine
+E           ModuleNotFoundError: No module named 'transformer_engine'
+
+rl_engine/ops/attention/preprocess.py:68: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    @requires_h100_preprocess
+    def test_h100_preprocessor_is_bitwise_batch_invariant_for_2d_positions():
+        q, k, q_weight, k_weight, positions = _inputs()
+&gt;       op = H100AttentionPreprocessor()
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/attention/test_attention_preprocess.py:183: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/attention/preprocess.py:238: in __init__
+    native_qk_norm = TransformerEngineRMSNormOp(zero_centered=self.zero_centered)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/attention/preprocess.py:125: in __init__
+    _fwd, _bwd, _dtype, version = _load_transformer_engine_rmsnorm()
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    @lru_cache(maxsize=1)
+    def _load_transformer_engine_rmsnorm():
+        try:
+            import transformer_engine
+            import transformer_engine.pytorch  # noqa: F401 - loads the platform extension
+            from transformer_engine.pytorch.constants import TE_DType
+            from transformer_engine.pytorch.cpp_extensions import rmsnorm_bwd, rmsnorm_fwd
+        except (ImportError, OSError, RuntimeError) as exc:
+&gt;           raise TransformerEngineRMSNormUnavailable(
+                "Transformer Engine RMSNorm forward/backward is unavailable"
+            ) from exc
+E           rl_engine.ops.attention.preprocess.TransformerEngineRMSNormUnavailable: Transformer Engine RMSNorm forward/backward is unavailable
+
+rl_engine/ops/attention/preprocess.py:73: TransformerEngineRMSNormUnavailable</failure></testcase><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_norm_matches_exact_rational_square_sum[values0]" time="0.001" /><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_norm_matches_exact_rational_square_sum[values1]" time="0.001" /><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_norm_matches_exact_rational_square_sum[values2]" time="0.001" /><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_norm_matches_exact_rational_square_sum[values3]" time="0.001" /><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_norm_matches_exact_rational_square_sum[values4]" time="0.001" /><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_norm_matches_exact_rational_square_sum[values5]" time="0.001" /><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_nonfinite" time="0.000" /><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_accelerator_bins_preserve_exact_sum_under_repartition" time="0.011"><failure message="OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory">@pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    def test_accelerator_bins_preserve_exact_sum_under_repartition():
+        generator = torch.Generator(device="cuda").manual_seed(71)
+        values = torch.randn(32769, generator=generator, device="cuda")
+        values[:4] = torch.tensor([2.0**-149, -(2.0**-126), 2.0**127, 0.0], device="cuda")
+&gt;       full = integer_square_bins([values])
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:55: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;CDLL 'libnvrtc.so.12', handle 0 at 0x76f028c3fe60&gt;
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+&gt;           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+&lt;ENV&gt;/lib/python3.12/ctypes/__init__.py:379: OSError</failure></testcase><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_accelerator_device_context_is_restored" time="0.000"><skipped type="pytest.skip" message="two accelerators required">&lt;RLK&gt;/tests/ops/norm/test_reproducible_norm.py:61: two accelerators required</skipped></testcase><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[1]" time="0.072"><failure message="OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory">length = 1
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length &gt;= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+&gt;       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;CDLL 'libnvrtc.so.12', handle 0 at 0x76f028c3cce0&gt;
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+&gt;           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+&lt;ENV&gt;/lib/python3.12/ctypes/__init__.py:379: OSError</failure></testcase><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[31]" time="0.001"><failure message="OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory">length = 31
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length &gt;= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+&gt;       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;CDLL 'libnvrtc.so.12', handle 0 at 0x76f028c2b380&gt;
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+&gt;           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+&lt;ENV&gt;/lib/python3.12/ctypes/__init__.py:379: OSError</failure></testcase><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[32]" time="0.001"><failure message="OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory">length = 32
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length &gt;= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+&gt;       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;CDLL 'libnvrtc.so.12', handle 0 at 0x76f028c3eba0&gt;
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+&gt;           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+&lt;ENV&gt;/lib/python3.12/ctypes/__init__.py:379: OSError</failure></testcase><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[33]" time="0.002"><failure message="OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory">length = 33
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length &gt;= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+&gt;       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;CDLL 'libnvrtc.so.12', handle 0 at 0x76f028c3ef90&gt;
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+&gt;           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+&lt;ENV&gt;/lib/python3.12/ctypes/__init__.py:379: OSError</failure></testcase><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[257]" time="0.001"><failure message="OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory">length = 257
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length &gt;= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+&gt;       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;CDLL 'libnvrtc.so.12', handle 0 at 0x76f028c3e390&gt;
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+&gt;           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+&lt;ENV&gt;/lib/python3.12/ctypes/__init__.py:379: OSError</failure></testcase><testcase classname="tests.ops.norm.test_reproducible_norm" name="test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite[32771]" time="0.002"><failure message="OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory">length = 32771
+
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="accelerator required")
+    @pytest.mark.parametrize("length", [1, 31, 32, 33, 257, 32771])
+    def test_accelerator_warp_bins_with_mixed_exponents_and_nonfinite(length):
+        generator = torch.Generator(device="cuda").manual_seed(length)
+        values = torch.randn(length, generator=generator, device="cuda")
+        exponents = torch.randint(-120, 120, (length,), generator=generator, device="cuda")
+        values *= torch.pow(2.0, exponents)
+        if length &gt;= 33:
+            values[:16] = 0.125
+            values[16:21] = torch.tensor(
+                [float("nan"), float("inf"), -float("inf"), 0.0, 2.0**-149], device="cuda"
+            )
+&gt;       actual = integer_square_bins([values]).cpu().tolist()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/norm/test_reproducible_norm.py:82: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/norm/reproducible.py:133: in integer_square_bins
+    return _integer_square_bins(values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:139: in _integer_square_bins
+    driver, module, function, prefix = _kernel(device)
+                                       ^^^^^^^^^^^^^^^
+rl_engine/ops/norm/reproducible.py:80: in _kernel
+    rtc = C.CDLL(sorted(libs, key=len)[0] if libs else "libnvrtc.so.12")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;CDLL 'libnvrtc.so.12', handle 0 at 0x76f028c2b4d0&gt;
+name = 'libnvrtc.so.12', mode = 0, handle = None, use_errno = False
+use_last_error = False, winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        if name:
+            name = _os.fspath(name)
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+&gt;           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: libnvrtc.so.12: cannot open shared object file: No such file or directory
+
+&lt;ENV&gt;/lib/python3.12/ctypes/__init__.py:379: OSError</failure></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_forward_fp32_matches_torch_reference[4096]" time="1.111" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_forward_fp32_matches_torch_reference[128]" time="0.002" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_forward_fp32_matches_manual_reference[4096]" time="0.051" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_forward_fp32_matches_manual_reference[128]" time="0.001" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_batch_invariance_slice[4096]" time="0.108" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_batch_invariance_slice[128]" time="0.016" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_batch_invariance_with_padding" time="0.023" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_dtype_paths[dtype0]" time="0.047" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_dtype_paths[dtype1]" time="0.069" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_dtype_paths[dtype2]" time="0.074" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_low_precision_within_tolerance[dtype0-0.02-0.016]" time="0.176" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_low_precision_within_tolerance[dtype1-0.001-0.001]" time="0.180" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_eps_inside_sqrt" time="0.001" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_weight_scaling_no_plus_one" time="0.001" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_bad_weight_shape_raises" time="0.001" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_inputs_not_mutated" time="0.001" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_gradient_flows" time="0.007" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_backward_batch_invariance_slice" time="0.215" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_registry_dispatches_rms_norm" time="0.046"><failure message="assert False&#10; +  where False = isinstance(&lt;rl_engine.reference.norm.rms_norm.NativeRMSNormOp object at 0x76efccd45220&gt;, RMSNormCudaOp)">def test_registry_dispatches_rms_norm():
+        from rl_engine.runtime.registry import kernel_registry
+    
+        op = kernel_registry.get_op("rms_norm")
+        if device_ctx.is_musa:
+            if _TRITON_AVAILABLE:
+                assert isinstance(op, RMSNormTritonOp)
+                assert hasattr(op, "forward")
+            else:
+                assert isinstance(op, NativeRMSNormOp)
+                assert hasattr(op, "forward") and hasattr(op, "forward_fp32")
+        elif torch.cuda.is_available() and _HAS_CUDA_RMSNORM:
+&gt;           assert isinstance(op, RMSNormCudaOp)
+E           assert False
+E            +  where False = isinstance(&lt;rl_engine.reference.norm.rms_norm.NativeRMSNormOp object at 0x76efccd45220&gt;, RMSNormCudaOp)
+
+tests/ops/norm/test_rms_norm.py:263: AssertionError</failure></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_matches_native_forward_and_backward[1-128-dtype0-triton]" time="0.872" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_matches_native_forward_and_backward[1-128-dtype0-cuda]" time="0.004" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_matches_native_forward_and_backward[8-768-dtype0-triton]" time="0.208" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_matches_native_forward_and_backward[8-768-dtype0-cuda]" time="0.004" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_matches_native_forward_and_backward[32-2048-dtype0-triton]" time="0.532" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_matches_native_forward_and_backward[32-2048-dtype0-cuda]" time="0.308" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_matches_native_forward_and_backward[128-4096-dtype0-triton]" time="0.601" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_matches_native_forward_and_backward[128-4096-dtype0-cuda]" time="0.302" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_deterministic_repeat[triton]" time="0.040" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_deterministic_repeat[cuda]" time="0.007" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_triton_rms_norm_long_context_dw_reduction" time="0.381" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[63-triton]" time="0.518" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[63-cuda]" time="0.007" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[64-triton]" time="0.525" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[64-cuda]" time="0.007" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[65-triton]" time="0.529" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[65-cuda]" time="0.007" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[127-triton]" time="0.531" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[127-cuda]" time="0.007" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[128-triton]" time="0.397" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[128-cuda]" time="0.006" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[129-triton]" time="0.612" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[129-cuda]" time="0.007" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[255-triton]" time="0.632" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[255-cuda]" time="0.006" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[256-triton]" time="0.579" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[256-cuda]" time="0.007" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[257-triton]" time="0.689" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[257-cuda]" time="0.007" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[4096-triton]" time="0.928" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_triton_rms_norm_forward_dx_layout_invariance[4096-cuda]" time="0.006" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_cuda_rms_norm_masked_dw_layout_invariance" time="0.228" /><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype0-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype0-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype0-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype0-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype1-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype1-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype1-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype1-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype2-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype2-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype2-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_forward_matches_manual_reference[dtype2-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:480: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype0-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype0-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype0-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype0-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype1-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype1-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype1-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype1-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype2-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype2-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype2-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[1-dtype2-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype0-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype0-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype0-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype0-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype1-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype1-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype1-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype1-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype2-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype2-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype2-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[7-dtype2-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype0-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype0-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype0-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype0-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype1-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype1-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype1-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype1-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype2-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype2-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype2-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[64-dtype2-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype0-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype0-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype0-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype0-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype1-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype1-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype1-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype1-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype2-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype2-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype2-1000]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_bitwise_identical_to_native[257-dtype2-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:498: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_backward_matches_native[dtype0-4096]" time="0.007"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:527: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_backward_matches_native[dtype0-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:527: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_backward_matches_native[dtype0-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:527: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_backward_matches_native[dtype1-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:527: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_backward_matches_native[dtype1-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:527: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_backward_matches_native[dtype1-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:527: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_batch_invariance_bitwise[dtype0-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:551: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_batch_invariance_bitwise[dtype0-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:551: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_batch_invariance_bitwise[dtype0-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:551: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_batch_invariance_bitwise[dtype1-4096]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:551: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_batch_invariance_bitwise[dtype1-128]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:551: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rms_norm" name="test_ascend_rms_norm_batch_invariance_bitwise[dtype1-12288]" time="0.000"><skipped type="pytest.skip" message="rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).">&lt;RLK&gt;/tests/ops/norm/test_rms_norm.py:551: rmsnorm_ascend kernel not compiled (needs KERNEL_ALIGN_FORCE_ASCEND=1 on an Ascend NPU host).</skipped></testcase><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_reference_matches_manual" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_applies_plus_one" time="0.001" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[1-128-dtype0-cuda]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[1-128-dtype0-triton]" time="0.108" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[1-128-dtype1-cuda]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[1-128-dtype1-triton]" time="0.100" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[32-768-dtype0-cuda]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[32-768-dtype0-triton]" time="0.106" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[32-768-dtype1-cuda]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[32-768-dtype1-triton]" time="0.109" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[128-5120-dtype0-cuda]" time="0.116" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[128-5120-dtype0-triton]" time="0.261" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[128-5120-dtype1-cuda]" time="0.016" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_matches_reference[128-5120-dtype1-triton]" time="0.306" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_matches_reference[8-128-dtype0-cuda]" time="0.008" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_matches_reference[8-128-dtype0-triton]" time="0.166" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_matches_reference[8-128-dtype1-cuda]" time="0.004" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_matches_reference[8-128-dtype1-triton]" time="0.176" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_matches_reference[32-5120-dtype0-cuda]" time="0.260" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_matches_reference[32-5120-dtype0-triton]" time="0.625" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_matches_reference[32-5120-dtype1-cuda]" time="0.309" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_matches_reference[32-5120-dtype1-triton]" time="0.729" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_vectorized_path[32-512-dtype0]" time="0.009" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_vectorized_path[32-512-dtype1]" time="0.006" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_vectorized_path[64-5120-dtype0]" time="0.168" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_vectorized_path[64-5120-dtype1]" time="0.277" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_batch_invariance_bitwise[cuda]" time="0.006" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_batch_invariance_bitwise[triton]" time="0.168" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_padding_invariance_bitwise[cuda]" time="0.006" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_forward_padding_invariance_bitwise[triton]" time="0.162" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_dx_batch_invariance_bitwise[cuda]" time="0.004" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_backward_dx_batch_invariance_bitwise[triton]" time="0.262" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_dw_reduction_deterministic[cuda]" time="0.005" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_dw_reduction_deterministic[triton]" time="0.417" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_cast_point_is_fp32[cuda]" time="0.004" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_cast_point_is_fp32[cuda_vec]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_zero_centered_cast_point_is_fp32[triton]" time="0.099" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_canonical_zero_centered_chunk_boundary_invariance[cuda]" time="0.195" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_canonical_zero_centered_chunk_boundary_invariance[triton]" time="1.759" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_vectorized_path_rejects_misaligned_views" time="0.002" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_canonical_ascend_rejects_zero_centered" time="0.001" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_fused_dw_matches_reference_left_fold_bitwise[dtype0]" time="0.006" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_fused_dw_matches_reference_left_fold_bitwise[dtype1]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_backward_dw_matches_reference_left_fold_with_mask[False-dtype0]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_backward_dw_matches_reference_left_fold_with_mask[False-dtype1]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_backward_dw_matches_reference_left_fold_with_mask[True-dtype0]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_backward_dw_matches_reference_left_fold_with_mask[True-dtype1]" time="0.003" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_vectorized_empty_batch_is_noop" time="0.000" /><testcase classname="tests.ops.norm.test_rmsnorm_zero_centered" name="test_fused_dw_fallback_paths_bitwise" time="0.003" /></testsuite></testsuites>
