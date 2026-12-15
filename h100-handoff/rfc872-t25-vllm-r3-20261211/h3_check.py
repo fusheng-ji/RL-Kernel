@@ -27,6 +27,16 @@ Strict arm only:
 
 Native arm only: no strict operator anywhere and the plugin loaded with ``strict: false``.
 
+With ``--r3 off`` (the R3-off control: rollout without ``return_routed_experts``, Megatron
+without router replay) the R3 gates become proofs that R3 was off while everything else ran:
+
+* ``routes``: every step logs ``compute_logp/r3/enabled == 0``, and no replay is reported
+  (every ``replay_fraction_active`` and ``replayed_microbatches`` value, if logged, is 0);
+* ``probe``: all ``--layers`` MoE layers ran (calls > 0 summed over ranks), none replayed;
+* strict arm: Megatron bound its layers and consumed no replay entries
+  (``replayed_calls.megatron == 0``); every model-building vLLM process bound all layers and
+  captured none (``capture == 0``: vLLM ran without ``enable_return_routed_experts``).
+
 Recorded, not gated: per-layer and total agreement between the replayed ids and the layer's
 own route on the training inputs (``agreement``), and the logp-diff statistics.
 """
@@ -46,7 +56,8 @@ def _find(row: dict[str, Any], suffix: str) -> list[float]:
     return [v for k, v in row.items() if k.endswith(suffix) and isinstance(v, float)]
 
 
-def check(run: Path, arm: str, layers: int, min_steps: int) -> dict[str, Any]:
+def check(run: Path, arm: str, layers: int, min_steps: int, r3: str = "on") -> dict[str, Any]:
+    on = r3 == "on"
     gates: dict[str, Any] = {}
     stats_path = run / "stats.jsonl"
     rows = (
@@ -59,15 +70,30 @@ def check(run: Path, arm: str, layers: int, min_steps: int) -> dict[str, Any]:
         replay = _find(row, "r3/replay_fraction_active")
         skip = _find(row, "r3/skip_fraction_active")
         invalid = _find(row, "r3/invalid_samples")
+        enabled = _find(row, "compute_logp/r3/enabled")
+        replayed_mb = _find(row, "r3/replayed_microbatches")
+        if on:
+            ok = (
+                bool(replay)
+                and all(v == 1.0 for v in replay)
+                and all(v == 0.0 for v in skip)
+                and all(v == 0.0 for v in invalid)
+            )
+        else:
+            ok = (
+                bool(enabled)
+                and all(v == 0.0 for v in enabled)
+                and all(v == 0.0 for v in replay)
+                and all(v == 0.0 for v in replayed_mb)
+            )
         per_step.append(
             {
                 "replay_fraction_active": replay,
                 "skip_fraction_active": skip,
                 "invalid_samples": invalid,
-                "ok": bool(replay)
-                and all(v == 1.0 for v in replay)
-                and all(v == 0.0 for v in skip)
-                and all(v == 0.0 for v in invalid),
+                "compute_logp_r3_enabled": enabled,
+                "replayed_microbatches": replayed_mb,
+                "ok": ok,
             }
         )
     gates["routes"] = {"ok": bool(per_step) and all(s["ok"] for s in per_step), "steps": per_step}
@@ -90,14 +116,22 @@ def check(run: Path, arm: str, layers: int, min_steps: int) -> dict[str, Any]:
     for probe in probes:
         for key, layer in probe["layers"].items():
             agg = seen.setdefault(
-                int(key), {"replay_calls": 0, "rows": 0, "rows_equal": 0, "row_mismatch": 0}
+                int(key),
+                {"replay_calls": 0, "rows": 0, "rows_equal": 0, "row_mismatch": 0, "calls": 0},
             )
-            for f in agg:
+            for f in ("replay_calls", "rows", "rows_equal", "row_mismatch"):
                 agg[f] += int(layer[f])
+            agg["calls"] += sum(int(c) for c in layer["calls"].values())
     covered = sorted(k for k, v in seen.items() if v["replay_calls"] > 0)
+    ran = sorted(k for k, v in seen.items() if v["calls"] > 0)
+    all_layers = list(range(1, layers + 1))
     gates["probe"] = {
-        "ok": covered == list(range(1, layers + 1))
-        and all(v["row_mismatch"] == 0 for v in seen.values()),
+        "ok": (
+            covered == all_layers and all(v["row_mismatch"] == 0 for v in seen.values())
+            if on
+            else ran == all_layers and not covered
+        ),
+        "layers_ran": len(ran),
         "ranks": len(probes),
         "layers_replayed": len(covered),
         "row_mismatch": sum(v["row_mismatch"] for v in seen.values()),
@@ -138,7 +172,7 @@ def check(run: Path, arm: str, layers: int, min_steps: int) -> dict[str, Any]:
             "ok": bool(operators)
             and all(o is not None for o in operators)
             and all(b > 0 for b in bound)
-            and all(r > 0 for r in replayed)
+            and all((r > 0) if on else (r == 0) for r in replayed)
             and sum(bound) % layers == 0,
             "bound_layers": bound,
             "replayed_calls_megatron": replayed,
@@ -147,7 +181,9 @@ def check(run: Path, arm: str, layers: int, min_steps: int) -> dict[str, Any]:
         builders = [m for m in marks if m["bound"]]
         gates["vllm_strict"] = {
             "ok": bool(builders)
-            and all(m["bound"] == layers and m["capture"] == layers for m in builders)
+            and all(
+                m["bound"] == layers and m["capture"] == (layers if on else 0) for m in builders
+            )
             and all(all(m["rl_engine_from_rlk"]) for m in builders),
             "processes": marks,
         }
@@ -162,6 +198,7 @@ def check(run: Path, arm: str, layers: int, min_steps: int) -> dict[str, Any]:
         }
     return {
         "arm": arm,
+        "r3": r3,
         "pass": all(g["ok"] for g in gates.values()),
         "gates": gates,
         "agreement": agreement,
@@ -174,14 +211,16 @@ def main() -> int:
     parser.add_argument("--arm", choices=("native", "strict"), required=True)
     parser.add_argument("--layers", type=int, required=True)
     parser.add_argument("--min-steps", type=int, default=3)
+    parser.add_argument("--r3", choices=("on", "off"), default="on")
     args = parser.parse_args()
-    verdict = check(args.run, args.arm, args.layers, args.min_steps)
+    verdict = check(args.run, args.arm, args.layers, args.min_steps, args.r3)
     (args.run / "verdict.json").write_text(json.dumps(verdict, indent=1) + "\n")
     summary = {k: v["ok"] for k, v in verdict["gates"].items()}
     print(
         json.dumps(
             {
                 "arm": args.arm,
+                "r3": args.r3,
                 "pass": verdict["pass"],
                 **summary,
                 "agreement": verdict["agreement"]["fraction"],

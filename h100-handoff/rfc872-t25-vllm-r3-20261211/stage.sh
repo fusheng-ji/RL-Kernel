@@ -8,6 +8,8 @@
 #            H12 (H1 and H2 side by side on GPUs 0 and 1; one node with >= 2 GPUs)
 #            H3X (H3 on two 4-GPU nodes: run on the first node of a 2-node allocation; stage.sh starts
 #                 a fresh Ray cluster per arm, head here and a worker on the other node via srun)
+#            H3R (R3 control, same two-node layout as H3X: seeds 1-3 x native/strict x R3 on/off,
+#                 12 arms, 30 min cap each; see rfc872-t25-r3-control-20261215/README.md)
 #   <CLUSTER_ENV>  optional file sourced first on every node (the bundle's cluster_env.sh: CUDA, NCCL
 #                  and network settings of the H100 cluster); stage.sh's own settings come after it
 # Runs with the `python` first on PATH (the bundle's AReaL venv: vLLM 0.19.1, Megatron).
@@ -49,6 +51,8 @@ export NCCL_RUNTIME_CONNECT=0
 H3_CONFIG=$HERE/h3.yaml
 RAY_PORT=${T25_RAY_PORT:-26391}
 RAY_TMP=/tmp/rt25-$(id -u)
+TWO_NODE=0
+H3DIR=$OUT/H3
 # the venv may not put Ray's console script on PATH; the module always works
 RAY_CLI="python -m ray.scripts.scripts"
 # Ray's daemons must not carry the Slurm step's variables: every process Ray spawns inherits them, and
@@ -127,26 +131,35 @@ stage_h2() {
 }
 
 h3_arm() {
-  local arm=$1 strict=$2
-  local R=$OUT/H3/$arm
+  # h3_arm <run name> <arm: native|strict> <r3: on|off> [AReaL overrides...]
+  local name=$1 arm=$2 r3=$3; shift 3
+  local strict=0; [ "$arm" = strict ] && strict=1
+  local R=$H3DIR/$name
   mkdir -p "$R"
   export H3_RUN=$R H3_MODEL=$MODEL H3_GSM8K=$GSM8K H3_PYTHONPATH=$PYTHONPATH T25_R3_STATS=$R/stats.jsonl
   export RL_KERNEL_VLLM_STRICT_MOE=$strict RL_KERNEL_MEGATRON_STRICT_MOE=$strict
+  local r3args=""
+  [ "$r3" = off ] && r3args="rollout.return_routed_experts=false actor.megatron.enable_router_replay=false"
   local t0=$(date +%s)
-  if [ "$STAGE" = H3X ] && ! ray_up; then
-    echo "H3-$arm exit=ray seconds=$(( $(date +%s) - t0 ))" >> "$OUT"/H3/exits.txt
-    node_clean; ray_down
-    return
+  if [ "$TWO_NODE" = 1 ] && ! ray_up; then
+    # start-up failure outside the arm: one more try, then give up on this arm
+    node_clean; ray_down; sleep 30
+    if ! ray_up; then
+      echo "H3-$name exit=ray seconds=$(( $(date +%s) - t0 ))" >> "$H3DIR"/exits.txt
+      node_clean; ray_down
+      return
+    fi
+    echo "H3-$name ray_retry=1" >> "$H3DIR"/exits.txt
   fi
   (cd "$AREAL" && timeout --kill-after=60 "$H3_CAP" python "$HERE"/h3_run.py --config "$H3_CONFIG" \
-     trial_name=$arm ${T25_H3_ARGS:-}) > "$R"/run.log 2>&1
-  echo "H3-$arm exit=$? seconds=$(( $(date +%s) - t0 ))" >> "$OUT"/H3/exits.txt
+     trial_name="${name//\//-}" $r3args "$@" ${T25_H3_ARGS:-}) > "$R"/run.log 2>&1
+  echo "H3-$name exit=$? seconds=$(( $(date +%s) - t0 ))" >> "$H3DIR"/exits.txt
   # leftovers of a timed-out run hold GPUs; this stage owns the node(s)
   node_clean
-  [ "$STAGE" = H3X ] && ray_down
+  [ "$TWO_NODE" = 1 ] && ray_down
   sleep 20
-  python "$HERE"/h3_check.py "$R" --arm $arm --layers "$LAYERS" > "$R"/check.log 2>&1
-  echo "H3-$arm check=$?" >> "$OUT"/H3/exits.txt
+  python "$HERE"/h3_check.py "$R" --arm "$arm" --r3 "$r3" --layers "$LAYERS" > "$R"/check.log 2>&1
+  echo "H3-$name check=$?" >> "$H3DIR"/exits.txt
   export RL_KERNEL_VLLM_STRICT_MOE=0 RL_KERNEL_MEGATRON_STRICT_MOE=0
 }
 
@@ -169,9 +182,9 @@ ray_up() {
   ip=$(python -c 'import socket; print(socket.gethostbyname(socket.gethostname()))')
   mkdir -p "$RAY_TMP"
   ray_cli start --head --port="$RAY_PORT" $RAY_RES --temp-dir="$RAY_TMP" --disable-usage-stats \
-    > "$OUT"/H3/ray-head.log 2>&1
+    > "$H3DIR"/ray-head.log 2>&1
   srun --overlap -N 1 -n 1 -w "$nodeb" bash "$0" "$RLK" "$AREAL" "$OUT" "$MODEL" "$GSM8K" _rayworker \
-    "$CLUSTER_ENV" "$ip:$RAY_PORT" > "$OUT"/H3/ray-worker.log 2>&1 &
+    "$CLUSTER_ENV" "$ip:$RAY_PORT" > "$H3DIR"/ray-worker.log 2>&1 &
   RAY_WORKER_STEP=$!
   export RAY_ADDRESS=$ip:$RAY_PORT
   # each probe gets its own timeout: ray.init against a head that is not up can block forever
@@ -179,16 +192,16 @@ ray_up() {
   while [ $(( $(date +%s) - t0 )) -lt 300 ]; do
     timeout 30 python -c 'import ray, sys; ray.init(address="auto", logging_level="ERROR"); sys.exit(0 if ray.cluster_resources().get("GPU", 0) >= 8 else 1)' \
       > /dev/null 2>&1 && {
-        echo "ray up: 2 nodes, 8 GPUs ($(( $(date +%s) - t0 )) s)" >> "$OUT"/H3/ray.txt
+        echo "ray up: 2 nodes, 8 GPUs ($(( $(date +%s) - t0 )) s)" >> "$H3DIR"/ray.txt
         timeout 30 python -c 'import ray; ray.init(address="auto", logging_level="ERROR")
 for n in ray.nodes():
     r = n["Resources"]; print("ray node cpu %s gpu %s memory %.0f GiB object_store %.0f GiB" % (r.get("CPU"), r.get("GPU"), r.get("memory", 0) / 2**30, r.get("object_store_memory", 0) / 2**30))' \
-          >> "$OUT"/H3/ray.txt 2>&1
+          >> "$H3DIR"/ray.txt 2>&1
         return 0; }
-    kill -0 "$RAY_WORKER_STEP" 2> /dev/null || { echo "ray up: worker step exited (ray-worker.log)" >> "$OUT"/H3/ray.txt; return 1; }
+    kill -0 "$RAY_WORKER_STEP" 2> /dev/null || { echo "ray up: worker step exited (ray-worker.log)" >> "$H3DIR"/ray.txt; return 1; }
     sleep 5
   done
-  echo "ray up: worker did not join within 300 s" >> "$OUT"/H3/ray.txt
+  echo "ray up: worker did not join within 300 s" >> "$H3DIR"/ray.txt
   return 1
 }
 
@@ -203,19 +216,47 @@ ray_down() {
 stage_h3() {
   # H3: AReaL GRPO, vLLM rollout, Megatron actor, R3 on; native arm, then strict arm.
   # H3: one 8-GPU node (h3.yaml); H3X: two 4-GPU nodes (h3_2x4.yaml).
-  mkdir -p "$OUT"/H3; : > "$OUT"/H3/exits.txt; identity "$OUT"/H3
-  h3_arm native 0
-  h3_arm strict 1
-  echo "rlk status after [$(git -c safe.directory="$RLK" -C "$RLK" status --porcelain | tr '\n' ' ')]" >> "$OUT"/H3/env.txt
-  echo "areal status after [$(git -c safe.directory="$AREAL" -C "$AREAL" status --porcelain | tr '\n' ' ')]" >> "$OUT"/H3/env.txt
-  sed 's/^/H3 /' "$OUT"/H3/exits.txt
+  H3DIR=$OUT/H3
+  mkdir -p "$H3DIR"; : > "$H3DIR"/exits.txt; identity "$H3DIR"
+  h3_arm native native on
+  h3_arm strict strict on
+  status_after "$H3DIR"
+  sed 's/^/H3 /' "$H3DIR"/exits.txt
+}
+
+status_after() {
+  echo "rlk status after [$(git -c safe.directory="$RLK" -C "$RLK" status --porcelain | tr '\n' ' ')]" >> "$1"/env.txt
+  echo "areal status after [$(git -c safe.directory="$AREAL" -C "$AREAL" status --porcelain | tr '\n' ' ')]" >> "$1"/env.txt
+}
+
+stage_h3r() {
+  # H3R (#872 task 25 R3 control, two 4-GPU nodes): for each seed, the native and the strict MoE
+  # arm, each with R3 on and with R3 off (h3_2x4.yaml plus seed=<s>). Then h3_compare.py.
+  H3DIR=$OUT/H3R
+  # exits.txt is appended to, so seeds run in separate allocations into one <OUT> keep every line
+  mkdir -p "$H3DIR"; echo "H3R start seeds [${T25_H3R_SEEDS:-1 2 3}] $(date -u +%FT%TZ)" >> "$H3DIR"/exits.txt
+  identity "$H3DIR"
+  local seed arm r3
+  for seed in ${T25_H3R_SEEDS:-1 2 3}; do
+    for arm in native strict; do
+      for r3 in on off; do
+        h3_arm "s$seed/$arm-$r3" "$arm" "$r3" seed="$seed"
+      done
+    done
+  done
+  python "$HERE"/h3_compare.py "$H3DIR" --seeds "$(echo ${T25_H3R_SEEDS:-1 2 3} | tr ' ' ,)" \
+    > "$H3DIR"/compare.log 2>&1
+  echo "H3R compare=$?" >> "$H3DIR"/exits.txt
+  status_after "$H3DIR"
+  sed 's/^/H3R /' "$H3DIR"/exits.txt
 }
 
 case $STAGE in
   H1) stage_h1 ;;
   H2) stage_h2 ;;
   H3) stage_h3 ;;
-  H3X) H3_CONFIG=$HERE/h3_2x4.yaml; node_clean; stage_h3 ;;
+  H3X) H3_CONFIG=$HERE/h3_2x4.yaml; TWO_NODE=1; node_clean; stage_h3 ;;
+  H3R) H3_CONFIG=$HERE/h3_2x4.yaml; TWO_NODE=1; H3_CAP=${T25_H3_CAP:-30m}; node_clean; stage_h3r ;;
   H12)
     (export CUDA_VISIBLE_DEVICES=0; stage_h1) & p1=$!
     (export CUDA_VISIBLE_DEVICES=1; stage_h2) & p2=$!

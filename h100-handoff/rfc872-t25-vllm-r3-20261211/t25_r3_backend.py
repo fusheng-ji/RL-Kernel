@@ -17,7 +17,9 @@ Selected with ``actor.megatron.numerics_backend=t25_r3_backend:make`` (this dire
   top-k) and counts rows whose top-k id set equals the replayed one. The replay itself is not
   changed. This is a diagnostic: rollout and training run different attention and norms, so
   the layer inputs, and with them some routes, differ in both arms.
-* writes ``$T25_R3_PROBE_DIR/megatron-rank<R>.json`` every 16 replayed layer calls and at exit:
+* writes ``$T25_R3_PROBE_DIR/megatron-rank<R>.json`` every 16 replayed layer calls, every
+  256 MoE layer calls of any kind (so an R3-off run, which never replays, also records its calls)
+  and at exit:
   per layer ``calls`` by RouterReplay action, ``replay_calls``, ``rows``, ``rows_equal`` and
   ``row_mismatch`` (target rows != hidden rows); the config record; and in the strict arm the
   operator's provenance (``bound_layers``, ``replayed_calls``, ``recorded_calls``).
@@ -57,6 +59,7 @@ KNOBS = (
     "share_embeddings_and_output_weights",
 )
 DUMP_EVERY = 16
+FORWARD_DUMP_EVERY = 256
 
 
 def _strict() -> bool:
@@ -80,6 +83,7 @@ class T25R3Backend:
         self.config_record: dict[str, Any] = {}
         self.layers: dict[int, dict[str, Any]] = {}
         self.replay_calls = 0
+        self.forward_calls = 0
         atexit.register(self.dump)
 
     # AReaL hook 1
@@ -137,6 +141,9 @@ class T25R3Backend:
         replay = getattr(layer.router, "router_replay", None)
         action = getattr(getattr(replay, "router_replay_action", None), "value", None)
         stats["calls"][str(action)] += 1
+        self.forward_calls += 1
+        if self.forward_calls % FORWARD_DUMP_EVERY == 0:
+            self.dump()
         target = getattr(replay, "target_topk_idx", None)
         if action != "replay_forward" or target is None:
             return
@@ -166,6 +173,7 @@ class T25R3Backend:
             "strict": self.strict,
             "config": self.config_record,
             "replay_calls": self.replay_calls,
+            "forward_calls": self.forward_calls,
             "layers": {str(k): {**v, "calls": dict(v["calls"])} for k, v in self.layers.items()},
             "operator": dict(self.operator.provenance) if self.operator is not None else None,
         }
