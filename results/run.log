@@ -1,0 +1,23 @@
+== S0: build and environment
+build rc=0
+torch 2.13.0+cu130 triton 3.7.1
+device NVIDIA H100 capability (9, 0)
+_C <RLK>/rl_engine/_C.cpython-312-x86_64-linux-gnu.so
+det_gemm_sm90 True
+fused_linear_logp_sm90 True
+embedding_sm90_forward True
+det_gemm_rowwise_fwd_fp32 False
+swiglu_packed_forward True
+det_gemm_db_transposed True
+== S1a
+S1a rc=1
+FAILED tests/ops/gemm/test_det_gemm_qwen38_shapes.py::test_weight_gradient_is_repeatable_and_independent_of_output_slicing[cublaslt_nosplitk-gdn_in_proj_a]
+SKIPPED [11] tests/ops/gemm/test_det_gemm_qwen38_shapes.py:129: Triton det_gemm tree reduction launches ceil(M*N/256) blocks on grid axis 1 (limit 65535): dW outputs above 2**24 elements fail with an invalid-argument launch error (pre-existing; the Triton port is not the strict CUDA path)
+4 failed, 161 passed, 11 skipped in 39.47s
+== S1b
+S1b rc=0
+SKIPPED [1] tests/layers/test_qwen38_27b_ffn.py:193: cublaslt_nosplitk: needs CUBLAS_WORKSPACE_CONFIG=:16:8 and CUBLASLT_WORKSPACE_SIZE=1 at startup
+SKIPPED [1] tests/layers/test_qwen38_27b_ffn.py:207: cublaslt_nosplitk: needs CUBLAS_WORKSPACE_CONFIG=:16:8 and CUBLASLT_WORKSPACE_SIZE=1 at startup
+115 passed, 61 skipped in 14.47s
+== done
+run.sh exit 0

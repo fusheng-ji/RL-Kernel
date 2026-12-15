@@ -1,0 +1,169 @@
+[RL-Kernel][route] mode=strict module=gemm requested=sm90 actual=rlkernel.det_gemm.sm90.v1 fallback=false
+............[W1215 17:08:59.329210275 Context.cpp:597] Warning: torch.backends.cuda.preferred_blas_library is an experimental feature. If you see any error or unexpected behavior when this flag is set please file an issue on GitHub. (function operator())
+..FF......................................................................FF........ss..ss..ssss[dW-layout] sm90/gdn_in_proj_b: permuted_equal=False zero_grad_padding_equal=False
+.[dW-layout] sm90/attn_k_proj: permuted_equal=False zero_grad_padding_equal=False
+.[dW-layout] sm90/ffn_down: permuted_equal=False zero_grad_padding_equal=False
+.[dW-layout] cublaslt_nosplitk/gdn_in_proj_b: permuted_equal=False zero_grad_padding_equal=True
+.[dW-layout] cublaslt_nosplitk/attn_k_proj: permuted_equal=False zero_grad_padding_equal=True
+.[dW-layout] cublaslt_nosplitk/ffn_down: permuted_equal=False zero_grad_padding_equal=True
+.[dW-layout] triton/gdn_in_proj_b: permuted_equal=False zero_grad_padding_equal=False
+.[dW-layout] triton/attn_k_proj: permuted_equal=False zero_grad_padding_equal=False
+.s..............ss........................[ffn-dW-layout] sm90: gate_permuted_equal=False up_permuted_equal=False down_permuted_equal=False
+.[ffn-dW-layout] cublaslt_nosplitk: gate_permuted_equal=False up_permuted_equal=False down_permuted_equal=False
+...INFO 12-15 17:09:30 [RL-Kernel]: Successfully linked to precompiled _C.embedding_sm90_forward kernel.
+...INFO 12-15 17:09:31 [RL-Kernel]: Successfully linked to precompiled _C.embedding_sm90_forward kernel.
+.INFO 12-15 17:09:31 [RL-Kernel]: Successfully linked to precompiled _C.embedding_sm90_forward kernel.
+[embedding-raw-dW] repeatable=True permuted_equal=False
+....[logp-vs-fp64] max_abs_logp_err=2.094e-05 max_abs_lse_err=1.075e-05
+..[bwd-vs-fp32] rel_dX_err=3.535e-03 rel_dW_err=3.252e-03
+.....
+=================================== FAILURES ===================================
+_ test_forward_is_invariant_to_row_count_and_position[cublaslt_nosplitk-gdn_in_proj_b] _
+
+impl = <tests.ops.gemm.test_det_gemm_qwen38_shapes._Impl object at 0x78b066f6c980>
+shape_name = 'gdn_in_proj_b'
+
+    @pytest.mark.parametrize("shape_name", list(SHAPES))
+    def test_forward_is_invariant_to_row_count_and_position(impl, shape_name):
+        k, n = SHAPES[shape_name]
+        w = _randn(n, k, seed=1, scale=0.02)
+        rows = _randn(ROWS, k, seed=2)
+        filler = _randn(ROWS, k, seed=3)
+>       _check_row_invariance(lambda x: impl.fwd(x, w), rows, filler, f"{impl.name}/{shape_name}/fwd")
+
+tests/ops/gemm/test_det_gemm_qwen38_shapes.py:189: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fn = <function test_forward_is_invariant_to_row_count_and_position.<locals>.<lambda> at 0x78b066f65bc0>
+rows = tensor([[ 0.0223, -0.5781,  0.7070,  ...,  0.7227, -0.7383, -1.7656],
+        [-0.2637,  0.0752,  1.8672,  ...,  0.423...],
+        [ 0.2988, -0.1543,  1.4062,  ..., -1.6328, -1.1094, -0.1143]],
+       device='cuda:0', dtype=torch.bfloat16)
+filler = tensor([[ 0.4258, -0.7500, -1.1875,  ...,  0.5547,  0.9570, -2.1719],
+        [ 0.6016, -0.1040,  0.1592,  ..., -0.644...],
+        [ 0.3242,  1.8281, -0.0796,  ..., -0.7305,  0.2637,  0.3965]],
+       device='cuda:0', dtype=torch.bfloat16)
+label = 'cublaslt_nosplitk/gdn_in_proj_b/fwd'
+
+    def _check_row_invariance(fn, rows: torch.Tensor, filler: torch.Tensor, label: str) -> None:
+        """``fn`` maps ``[m, d]`` rows to ``[m, e]``; each row must not depend on the batch."""
+    
+        full = fn(rows)
+        assert full.shape[0] == ROWS
+        for count in PREFIX_COUNTS:
+            assert _equal_bytes(fn(rows[:count]), full[:count]), f"{label}: row count {count}"
+        for lo, hi in SLICES:
+>           assert _equal_bytes(fn(rows[lo:hi]), full[lo:hi]), f"{label}: slice [{lo}:{hi}]"
+E           AssertionError: cublaslt_nosplitk/gdn_in_proj_b/fwd: slice [129:130]
+E           assert False
+E            +  where False = _equal_bytes(tensor([[ 1.5078,  0.4961, -0.5664,  0.3086, -1.0781,  0.6797,  2.8438,  0.6523,\n         -2.2969, -1.0703,  0.5273,  ... 0.9766,  0.6641,  0.4453, -0.4746,  0.8906,  0.6875,  2.0781, -0.7344]],\n       device='cuda:0', dtype=torch.bfloat16), tensor([[ 1.5078,  0.4961, -0.5664,  0.3066, -1.0781,  0.6797,  2.8438,  0.6523,\n         -2.2969, -1.0703,  0.5273,  ... 0.9766,  0.6641,  0.4453, -0.4746,  0.8906,  0.6875,  2.0781, -0.7344]],\n       device='cuda:0', dtype=torch.bfloat16))
+E            +    where tensor([[ 1.5078,  0.4961, -0.5664,  0.3086, -1.0781,  0.6797,  2.8438,  0.6523,\n         -2.2969, -1.0703,  0.5273,  ... 0.9766,  0.6641,  0.4453, -0.4746,  0.8906,  0.6875,  2.0781, -0.7344]],\n       device='cuda:0', dtype=torch.bfloat16) = <function test_forward_is_invariant_to_row_count_and_position.<locals>.<lambda> at 0x78b066f65bc0>(tensor([[ 0.2988, -0.1543,  1.4062,  ..., -1.6328, -1.1094, -0.1143]],\n       device='cuda:0', dtype=torch.bfloat16))
+
+tests/ops/gemm/test_det_gemm_qwen38_shapes.py:175: AssertionError
+_ test_forward_is_invariant_to_row_count_and_position[cublaslt_nosplitk-gdn_in_proj_a] _
+
+impl = <tests.ops.gemm.test_det_gemm_qwen38_shapes._Impl object at 0x78b066f6c560>
+shape_name = 'gdn_in_proj_a'
+
+    @pytest.mark.parametrize("shape_name", list(SHAPES))
+    def test_forward_is_invariant_to_row_count_and_position(impl, shape_name):
+        k, n = SHAPES[shape_name]
+        w = _randn(n, k, seed=1, scale=0.02)
+        rows = _randn(ROWS, k, seed=2)
+        filler = _randn(ROWS, k, seed=3)
+>       _check_row_invariance(lambda x: impl.fwd(x, w), rows, filler, f"{impl.name}/{shape_name}/fwd")
+
+tests/ops/gemm/test_det_gemm_qwen38_shapes.py:189: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fn = <function test_forward_is_invariant_to_row_count_and_position.<locals>.<lambda> at 0x78b066f66660>
+rows = tensor([[ 0.0223, -0.5781,  0.7070,  ...,  0.7227, -0.7383, -1.7656],
+        [-0.2637,  0.0752,  1.8672,  ...,  0.423...],
+        [ 0.2988, -0.1543,  1.4062,  ..., -1.6328, -1.1094, -0.1143]],
+       device='cuda:0', dtype=torch.bfloat16)
+filler = tensor([[ 0.4258, -0.7500, -1.1875,  ...,  0.5547,  0.9570, -2.1719],
+        [ 0.6016, -0.1040,  0.1592,  ..., -0.644...],
+        [ 0.3242,  1.8281, -0.0796,  ..., -0.7305,  0.2637,  0.3965]],
+       device='cuda:0', dtype=torch.bfloat16)
+label = 'cublaslt_nosplitk/gdn_in_proj_a/fwd'
+
+    def _check_row_invariance(fn, rows: torch.Tensor, filler: torch.Tensor, label: str) -> None:
+        """``fn`` maps ``[m, d]`` rows to ``[m, e]``; each row must not depend on the batch."""
+    
+        full = fn(rows)
+        assert full.shape[0] == ROWS
+        for count in PREFIX_COUNTS:
+            assert _equal_bytes(fn(rows[:count]), full[:count]), f"{label}: row count {count}"
+        for lo, hi in SLICES:
+>           assert _equal_bytes(fn(rows[lo:hi]), full[lo:hi]), f"{label}: slice [{lo}:{hi}]"
+E           AssertionError: cublaslt_nosplitk/gdn_in_proj_a/fwd: slice [129:130]
+E           assert False
+E            +  where False = _equal_bytes(tensor([[ 1.5078,  0.4961, -0.5664,  0.3086, -1.0781,  0.6797,  2.8438,  0.6523,\n         -2.2969, -1.0703,  0.5273,  ... 0.9766,  0.6641,  0.4453, -0.4746,  0.8906,  0.6875,  2.0781, -0.7344]],\n       device='cuda:0', dtype=torch.bfloat16), tensor([[ 1.5078,  0.4961, -0.5664,  0.3066, -1.0781,  0.6797,  2.8438,  0.6523,\n         -2.2969, -1.0703,  0.5273,  ... 0.9766,  0.6641,  0.4453, -0.4746,  0.8906,  0.6875,  2.0781, -0.7344]],\n       device='cuda:0', dtype=torch.bfloat16))
+E            +    where tensor([[ 1.5078,  0.4961, -0.5664,  0.3086, -1.0781,  0.6797,  2.8438,  0.6523,\n         -2.2969, -1.0703,  0.5273,  ... 0.9766,  0.6641,  0.4453, -0.4746,  0.8906,  0.6875,  2.0781, -0.7344]],\n       device='cuda:0', dtype=torch.bfloat16) = <function test_forward_is_invariant_to_row_count_and_position.<locals>.<lambda> at 0x78b066f66660>(tensor([[ 0.2988, -0.1543,  1.4062,  ..., -1.6328, -1.1094, -0.1143]],\n       device='cuda:0', dtype=torch.bfloat16))
+
+tests/ops/gemm/test_det_gemm_qwen38_shapes.py:175: AssertionError
+_ test_weight_gradient_is_repeatable_and_independent_of_output_slicing[cublaslt_nosplitk-gdn_in_proj_b] _
+
+impl = <tests.ops.gemm.test_det_gemm_qwen38_shapes._Impl object at 0x78b05cf9dcd0>
+shape_name = 'gdn_in_proj_b'
+
+    @pytest.mark.parametrize("shape_name", list(SHAPES))
+    def test_weight_gradient_is_repeatable_and_independent_of_output_slicing(impl, shape_name):
+        k, n = SHAPES[shape_name]
+        tokens = 96
+        x = _randn(tokens, k, seed=7)
+        dy = _randn(tokens, n, seed=8)
+        first = impl.dw(x, dy)
+        assert first.shape == (n, k)
+        assert _equal_bytes(impl.dw(x, dy), first), f"{impl.name}/{shape_name}: dW not repeatable"
+        # Which output rows are computed together must not change a row's reduction. The tiled
+        # kernel needs N % 64 == 0 and the scalar kernel handles the rest with different
+        # arithmetic, so slices keep the kernel flavor of the full GEMM (what TP slicing does).
+        unit = 64 if n % 64 == 0 else 1
+        width = 2 * unit
+        for lo in (0, (n // 3) // unit * unit, n - width):
+            part = impl.dw(x, dy[:, lo : lo + width].contiguous())
+>           assert _equal_bytes(
+                part, first[lo : lo + width]
+            ), f"{impl.name}/{shape_name}: dW rows [{lo}:{lo + width}]"
+E           AssertionError: cublaslt_nosplitk/gdn_in_proj_b: dW rows [16:18]
+E           assert False
+E            +  where False = _equal_bytes(tensor([[ -3.6250,   3.7812,   3.9375,  ..., -14.1875,  -7.6250,  -4.8125],\n        [-15.3750,  -9.4375,  12.7500,  ...,  -3.6875, -17.8750,   0.6133]],\n       device='cuda:0', dtype=torch.bfloat16), tensor([[ -3.6250,   3.7812,   3.9375,  ..., -14.1875,  -7.6250,  -4.8125],\n        [-15.3750,  -9.4375,  12.7500,  ...,  -3.6875, -17.8750,   0.6133]],\n       device='cuda:0', dtype=torch.bfloat16))
+
+tests/ops/gemm/test_det_gemm_qwen38_shapes.py:217: AssertionError
+_ test_weight_gradient_is_repeatable_and_independent_of_output_slicing[cublaslt_nosplitk-gdn_in_proj_a] _
+
+impl = <tests.ops.gemm.test_det_gemm_qwen38_shapes._Impl object at 0x78b05cef0620>
+shape_name = 'gdn_in_proj_a'
+
+    @pytest.mark.parametrize("shape_name", list(SHAPES))
+    def test_weight_gradient_is_repeatable_and_independent_of_output_slicing(impl, shape_name):
+        k, n = SHAPES[shape_name]
+        tokens = 96
+        x = _randn(tokens, k, seed=7)
+        dy = _randn(tokens, n, seed=8)
+        first = impl.dw(x, dy)
+        assert first.shape == (n, k)
+        assert _equal_bytes(impl.dw(x, dy), first), f"{impl.name}/{shape_name}: dW not repeatable"
+        # Which output rows are computed together must not change a row's reduction. The tiled
+        # kernel needs N % 64 == 0 and the scalar kernel handles the rest with different
+        # arithmetic, so slices keep the kernel flavor of the full GEMM (what TP slicing does).
+        unit = 64 if n % 64 == 0 else 1
+        width = 2 * unit
+        for lo in (0, (n // 3) // unit * unit, n - width):
+            part = impl.dw(x, dy[:, lo : lo + width].contiguous())
+>           assert _equal_bytes(
+                part, first[lo : lo + width]
+            ), f"{impl.name}/{shape_name}: dW rows [{lo}:{lo + width}]"
+E           AssertionError: cublaslt_nosplitk/gdn_in_proj_a: dW rows [16:18]
+E           assert False
+E            +  where False = _equal_bytes(tensor([[ -3.6250,   3.7812,   3.9375,  ..., -14.1875,  -7.6250,  -4.8125],\n        [-15.3750,  -9.4375,  12.7500,  ...,  -3.6875, -17.8750,   0.6133]],\n       device='cuda:0', dtype=torch.bfloat16), tensor([[ -3.6250,   3.7812,   3.9375,  ..., -14.1875,  -7.6250,  -4.8125],\n        [-15.3750,  -9.4375,  12.7500,  ...,  -3.6875, -17.8750,   0.6133]],\n       device='cuda:0', dtype=torch.bfloat16))
+
+tests/ops/gemm/test_det_gemm_qwen38_shapes.py:217: AssertionError
+=========================== short test summary info ============================
+FAILED tests/ops/gemm/test_det_gemm_qwen38_shapes.py::test_forward_is_invariant_to_row_count_and_position[cublaslt_nosplitk-gdn_in_proj_b]
+FAILED tests/ops/gemm/test_det_gemm_qwen38_shapes.py::test_forward_is_invariant_to_row_count_and_position[cublaslt_nosplitk-gdn_in_proj_a]
+FAILED tests/ops/gemm/test_det_gemm_qwen38_shapes.py::test_weight_gradient_is_repeatable_and_independent_of_output_slicing[cublaslt_nosplitk-gdn_in_proj_b]
+FAILED tests/ops/gemm/test_det_gemm_qwen38_shapes.py::test_weight_gradient_is_repeatable_and_independent_of_output_slicing[cublaslt_nosplitk-gdn_in_proj_a]
+SKIPPED [11] tests/ops/gemm/test_det_gemm_qwen38_shapes.py:129: Triton det_gemm tree reduction launches ceil(M*N/256) blocks on grid axis 1 (limit 65535): dW outputs above 2**24 elements fail with an invalid-argument launch error (pre-existing; the Triton port is not the strict CUDA path)
+4 failed, 161 passed, 11 skipped in 39.47s
