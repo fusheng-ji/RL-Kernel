@@ -1,0 +1,183 @@
+{
+ "_note": "B200 results of PR #1167 (row 30, head 8232936a5) and PR #1164 (row 37, head a3d9b51b8, 4x B200). Counts and byte accounting only: digests and drift are never compared across GPU types. Row 30 numbers are the tiny-encoder, projection and cache arms (real-encoder digests dropped).",
+ "r30": {
+  "cache_checks": [
+   "changed_prompt_changes_rollout",
+   "changed_prompt_rebuilds_kv",
+   "returning_prompt_same_kv_bytes",
+   "state_cache_encodes_once_per_text",
+   "unchanged_one_caption_kv_build",
+   "unchanged_one_encode",
+   "warm_cache_no_encode_same_rollout"
+  ],
+  "digest_keys": 171,
+  "finding_reported": {
+   "eager_invariant_fixture": false,
+   "eager_invariant_max_length": true,
+   "sdpa_invariant_fixture": false,
+   "sdpa_invariant_max_length": false,
+   "sdpa_math_invariant_fixture": true,
+   "sdpa_math_invariant_max_length": true
+  },
+  "forced_backend_unsupported": {
+   "cudnn": "No available kernel. Aborting execution.",
+   "efficient": "No available kernel. Aborting execution.",
+   "flash": "No available kernel. Aborting execution."
+  },
+  "gate_pass": true,
+  "not_run_on_h100": [
+   "real T5Gemma 9B encoder arm (B200 only)",
+   "real y_proj of the Avatar Mini / Pro checkpoints (B200 only)"
+  ],
+  "projection_cases": 4,
+  "pytest_passed": 20,
+  "snapshot": "8232936a57b8c8db5defffbc6b5ba8c1624fe2ad",
+  "tiny_invariance_reported": {
+   "eager": {
+    "fixture": {
+     "equal": 41,
+     "invariant": false,
+     "placements": 42,
+     "unequal": 1
+    },
+    "max_length": {
+     "equal": 12,
+     "invariant": true,
+     "placements": 12,
+     "unequal": 0
+    }
+   },
+   "sdpa": {
+    "fixture": {
+     "equal": 35,
+     "invariant": false,
+     "placements": 42,
+     "unequal": 7
+    },
+    "max_length": {
+     "equal": 6,
+     "invariant": false,
+     "placements": 12,
+     "unequal": 6
+    }
+   },
+   "sdpa_math": {
+    "fixture": {
+     "equal": 42,
+     "invariant": true,
+     "placements": 42,
+     "unequal": 0
+    },
+    "max_length": {
+     "equal": 12,
+     "invariant": true,
+     "placements": 12,
+     "unequal": 0
+    }
+   }
+  }
+ },
+ "r37": {
+  "cells": {
+   "tp1/layer0": {
+    "qkv_int8": {
+     "calls": 16,
+     "recv_bytes": 0
+    },
+    "strict": {
+     "calls": 16,
+     "recv_bytes": 0
+    }
+   },
+   "tp1/layer1": {
+    "moe_fused": {
+     "calls": 18,
+     "recv_bytes": 0
+    },
+    "qkv_int8": {
+     "calls": 18,
+     "recv_bytes": 0
+    },
+    "qkv_int8+moe_fused": {
+     "calls": 18,
+     "recv_bytes": 0
+    },
+    "strict": {
+     "calls": 18,
+     "recv_bytes": 0
+    }
+   },
+   "tp2/layer0": {
+    "qkv_int8": {
+     "calls": 16,
+     "recv_bytes": 7410060
+    },
+    "strict": {
+     "calls": 16,
+     "recv_bytes": 7815168
+    }
+   },
+   "tp2/layer1": {
+    "moe_fused": {
+     "calls": 18,
+     "recv_bytes": 6929408
+    },
+    "qkv_int8": {
+     "calls": 18,
+     "recv_bytes": 24219020
+    },
+    "qkv_int8+moe_fused": {
+     "calls": 18,
+     "recv_bytes": 6524300
+    },
+    "strict": {
+     "calls": 18,
+     "recv_bytes": 24624128
+    }
+   },
+   "tp4/layer0": {
+    "qkv_int8": {
+     "calls": 16,
+     "recv_bytes": 10820176
+    },
+    "strict": {
+     "calls": 16,
+     "recv_bytes": 11425792
+    }
+   },
+   "tp4/layer1": {
+    "moe_fused": {
+     "calls": 18,
+     "recv_bytes": 10513408
+    },
+    "qkv_int8": {
+     "calls": 18,
+     "recv_bytes": 36818512
+    },
+    "qkv_int8+moe_fused": {
+     "calls": 18,
+     "recv_bytes": 9907792
+    },
+    "strict": {
+     "calls": 18,
+     "recv_bytes": 37424128
+    }
+   }
+  },
+  "gates": [
+   "arm_collective_counts_equal_strict",
+   "moe_fused_tp1_equals_strict",
+   "selection_fails_closed",
+   "strict_counts_independent_of_tp",
+   "strict_never_calls_audit_arithmetic",
+   "strict_payloads_are_bf16_fp32"
+  ],
+  "pytest_passed": 8,
+  "snapshot": "a3d9b51b82a084eec90bae93453752094bd33aeb",
+  "tp_sizes_run_on_b200": [
+   1,
+   2,
+   4
+  ]
+ }
+}
