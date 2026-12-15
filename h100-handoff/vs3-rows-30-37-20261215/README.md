@@ -19,6 +19,11 @@ builds `_C` for sm_90 there and runs from it, so the checkout is never edited:
 `transformers` as in that env), `python` and `ninja` on `PATH`. Install nothing. No weights, no network
 (only a git fetch if a pinned commit is missing: exit 7 if that fails).
 
+Dry run on B200 (2 GPUs, one job, from a fresh checkout of the scripts commit `61a3ff9c8`): `r30` PASS
+(20 tests, 171 digest keys identical across two processes, 4 projection cases, 7 cache checks, all counts equal to
+the B200 reference), `r37` PASS at world 2 (8 tests, 6 gates, TP 1 and 2 collective calls and payload bytes equal to
+the B200 reference); `collect.py` exit 0 on both with no path, host, job id, private IP or GPU UUID left.
+
 ## Stages
 
 | Stage | What | Hardware | Cap |
