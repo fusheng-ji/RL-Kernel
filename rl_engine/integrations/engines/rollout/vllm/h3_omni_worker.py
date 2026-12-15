@@ -88,8 +88,13 @@ class H3OmniWorkerExtension:
         record_dir: str | None = None,
         record_calls: tuple[int, ...] = (0,),
         record_digests: bool = False,
+        shared_base: list[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         """Bind the H3 rollout DiT on every TP rank, or on none.
+
+        ``shared_base[r]`` (``H3GridActor.share_base`` of actor TP rank ``r``, on the same GPU):
+        the bound model's weights are views of the actor's (CUDA IPC) instead of a second copy
+        read from ``transformer_dir``; its checksum must equal the actor's at the share.
 
         ``attention`` (``h3_full`` or ``fa4``) and ``lora_gemm`` (``"ieee"`` or ``"fast"``) are
         the actor grid's, so that each DiT call equals the training forward.
@@ -136,6 +141,18 @@ class H3OmniWorkerExtension:
 
                 fa4_attention.core()  # raises when FA4 is unavailable, before any release
             _preflight_checkpoint(transformer_dir)
+            if shared_base is not None:
+                share = shared_base[tp_rank]
+                if (share["tp"], share["tp_rank"]) != (tp, tp_rank):
+                    raise RuntimeError(
+                        f"base share of tp={share['tp']} rank {share['tp_rank']} for rollout "
+                        f"tp={tp} rank {tp_rank}"
+                    )
+                uuid = str(torch.cuda.get_device_properties(torch.cuda.current_device()).uuid)
+                if uuid != share["device_uuid"]:
+                    raise RuntimeError(
+                        f"actor GPU {share['device_uuid']} is not this worker's {uuid}"
+                    )
             if record_dir is not None and tp_rank == 0:  # here, so a failure is gathered
                 Path(record_dir).mkdir(parents=True, exist_ok=True)
 
@@ -155,7 +172,27 @@ class H3OmniWorkerExtension:
                 loaded["released"] = om.release_engine_weights(pipeline.transformer)
                 loaded["pool_returned"] = om.return_released_pool_memory()
             torch.cuda.empty_cache()
-            model = sl.load_sharded_model(transformer_dir, tp, tp_rank, "cuda").eval()
+            if shared_base is None:
+                model = sl.load_sharded_model(transformer_dir, tp, tp_rank, "cuda").eval()
+            else:
+                from torch.multiprocessing.reductions import rebuild_cuda_tensor
+
+                device = torch.cuda.current_device()
+
+                def rebuild(args):
+                    args = list(args)
+                    args[6] = device  # the sender's index; device lists may differ per process
+                    args[10] = False  # requires_grad
+                    return rebuild_cuda_tensor(*args)
+
+                share = shared_base[tp_rank]
+                model = sl.load_shared_model(
+                    transformer_dir, tp, tp_rank, share, rebuild, "cuda"
+                ).eval()
+                got = sl.base_checksum(model)
+                if got != share["checksum"]:
+                    raise RuntimeError(f"shared base checksum {got} != actor's {share['checksum']}")
+                loaded["shared_base_checksum"] = got
             for p in model.parameters():
                 p.requires_grad_(False)
             loaded["model"] = model
@@ -234,7 +271,10 @@ class H3OmniWorkerExtension:
             self._rlk_h3 = handle
             _refuse_request_lora(self)
             torch.cuda.empty_cache()
-            return {**handle.report(), "resident_param_bytes": _resident(model)}
+            out = {**handle.report(), "resident_param_bytes": _resident(model)}
+            if shared_base is not None:
+                out["shared_base_checksum"] = loaded["shared_base_checksum"]
+            return out
 
         # the grid (and its collective) is built in a gathered phase too: a rank that fails there
         # is reported on every rank, which then all take the failed-bind path below

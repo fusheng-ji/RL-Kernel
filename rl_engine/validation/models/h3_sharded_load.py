@@ -208,3 +208,112 @@ def load_sharded_model(
         for owner in sorted({src.rpartition(".")[0] for src in UNLOADED}):  # once per module
             block.get_submodule(owner).register_forward_pre_hook(_refuse_outside_grid)
     return model
+
+
+def _base_tensors(model) -> list[tuple[tuple[str, Any, str], torch.Tensor]]:
+    """Every tensor :func:`load_sharded_model` placed (no buffers, no LoRA), with its key:
+    ``("param", name, "")`` or ``("shard", block index, shard name)``."""
+
+    out: list[tuple[tuple[str, Any, str], torch.Tensor]] = [
+        (("param", name, ""), p.detach()) for name, p in model.named_parameters() if not p.is_meta
+    ]
+    for index, block in enumerate(model.transformer_blocks):
+        held = block.__dict__.get(pm.SHARDS_ATTR)
+        for shard_name, t in sorted((held or {}).get("tensors", {}).items()):
+            out.append((("shard", index, shard_name), t.detach()))
+    return out
+
+
+def base_checksum(model) -> int:
+    """An integer sum over the bytes of every base tensor (as 16- or 32-bit words), on the device:
+    a write into weights two processes share shows up here (both processes would read the same
+    changed bytes, so their outputs would still agree)."""
+
+    total = None
+    for _, t in _base_tensors(model):
+        flat = t.contiguous().reshape(-1)
+        word = {2: torch.int16, 4: torch.int32}.get(flat.element_size(), torch.uint8)
+        s = flat.view(word).sum(dtype=torch.int64)
+        total = s if total is None else total + s
+    return 0 if total is None else int(total.item())
+
+
+def share_model(model) -> dict[str, Any]:
+    """CUDA IPC handles of a model :func:`load_sharded_model` built (every non-``meta`` parameter
+    and every block's stored shards), for :func:`load_shared_model` in another process on the
+    same GPU. The tensors must stay alive and unchanged while that process uses them."""
+
+    from torch.multiprocessing.reductions import reduce_tensor
+
+    first = model.transformer_blocks[0].__dict__.get(pm.SHARDS_ATTR)
+    if first is None:
+        raise ValueError("not a sharded model: block 0 holds no shards")
+    tensors = _base_tensors(model)
+    off = [key for key, t in tensors if t.device.type != "cuda"]
+    if off:
+        raise ValueError(f"a shared model needs CUDA tensors, {off[:3]} are not")
+    return {
+        "tp": first["tp"],
+        "tp_rank": first["tp_rank"],
+        "tensors": [(key, reduce_tensor(t)[1]) for key, t in tensors],
+    }
+
+
+def load_shared_model(
+    transformer_dir: str | Path,
+    tp: int,
+    tp_rank: int,
+    share: dict[str, Any],
+    rebuild,
+    device: torch.device | str,
+):
+    """The model :func:`load_sharded_model` gives, with every parameter and shard a view of the
+    tensors of ``share`` (:func:`share_model` of the same checkpoint, tp and rank) instead of a
+    read of the checkpoint; ``rebuild(handle)`` opens one handle. Buffers are made here, as
+    :func:`load_sharded_model` makes them. No pipeline stage."""
+
+    from accelerate import init_empty_weights
+    from diffusers import MiniMaxH3Transformer3DModel
+
+    par.check_tp(tp, tp_rank)
+    if (share["tp"], share["tp_rank"]) != (tp, tp_rank):
+        raise ValueError(
+            f"share of tp={share['tp']} rank {share['tp_rank']}, want {tp} rank {tp_rank}"
+        )
+    root = Path(transformer_dir)
+    config = MiniMaxH3Transformer3DModel.load_config(str(root))
+    with init_empty_weights(include_buffers=False):
+        model = MiniMaxH3Transformer3DModel.from_config(config)
+    params = dict(model.named_parameters())
+    want = {
+        n
+        for n in params
+        if not (n.split(".")[0] == BLOCKS and ".".join(n.split(".")[2:]) in UNLOADED)
+    }
+    sent = {key[1] for key, _ in share["tensors"] if key[0] == "param"}
+    if sent != want:
+        raise ValueError(
+            f"shared parameters differ from the model's: missing {sorted(want - sent)[:3]}, "
+            f"extra {sorted(sent - want)[:3]}"
+        )
+    shards: dict[int, dict[str, torch.Tensor]] = {}
+    for (kind, name, shard_name), handle in share["tensors"]:
+        t = rebuild(handle)
+        if kind == "param":
+            _set_parameter(model, name, t)
+        else:
+            shards.setdefault(int(name), {})[shard_name] = t
+    for buffer_owner in model.modules():
+        for key, buf in list(buffer_owner._buffers.items()):
+            if buf is not None:
+                buffer_owner._buffers[key] = buf.to(device)
+    for index, block in enumerate(model.transformer_blocks):
+        tensors = shards.get(index, {})
+        if set(tensors) != set(STORED_SOURCES):
+            raise ValueError(
+                f"block {index} lacks shards {sorted(set(STORED_SOURCES) - set(tensors))}"
+            )
+        setattr(block, pm.SHARDS_ATTR, {"tp": tp, "tp_rank": tp_rank, "tensors": tensors})
+        for owner in sorted({src.rpartition(".")[0] for src in UNLOADED}):
+            block.get_submodule(owner).register_forward_pre_hook(_refuse_outside_grid)
+    return model

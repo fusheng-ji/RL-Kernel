@@ -733,6 +733,36 @@ class H3GridActor:
             }
         return self._shared["share"]
 
+    def share_base(self) -> dict[str, Any]:
+        """CUDA IPC handles of this rank's frozen base weights (``h3_sharded_load.share_model``),
+        for the rollout on the same GPU to run on instead of loading its own copy, with their
+        ``base_checksum`` at the time of the share. Later calls return the same share."""
+
+        from rl_engine.validation.models import h3_sharded_load as sl
+
+        if self.stage is not None:
+            raise ValueError("a shared base needs an actor without a pipeline")
+        if getattr(self, "_shared_base", None) is None:
+            share = sl.share_model(self.model)
+            # the rollout's mapping does not keep these alive: hold them, and their addresses, so a
+            # tensor that is replaced (freed, its memory reused) is caught by ``base_checksum``
+            self._shared_base_tensors = [t for _, t in sl._base_tensors(self.model)]
+            torch.cuda.synchronize()
+            props = torch.cuda.get_device_properties(torch.cuda.current_device())
+            share.update(device_uuid=str(props.uuid), checksum=sl.base_checksum(self.model))
+            self._shared_base = share
+        return self._shared_base
+
+    def base_checksum(self) -> int:
+        from rl_engine.validation.models import h3_sharded_load as sl
+
+        held = getattr(self, "_shared_base_tensors", None)
+        if held is not None:
+            now = [t.data_ptr() for _, t in sl._base_tensors(self.model)]
+            if now != [t.data_ptr() for t in held]:
+                raise RuntimeError("a shared base tensor was replaced after the share")
+        return sl.base_checksum(self.model)
+
     def lora_state(self, cut: tuple[int, int] | None = None) -> dict[str, Any]:
         """This rank's LoRA on the CPU, in the rollout's file format (on a pipeline: its stage's
         blocks, starting at ``first_block``).
