@@ -1,0 +1,92 @@
+H12 start 2026-12-13T06:56:26Z on 8m (<CLUSTER>) node-a, limit 75 min
+H12 end 2026-12-13T07:08:21Z srun exit=0
+H3X start 2026-12-13T15:26:31Z on 8m (<CLUSTER>) both nodes, limit 120 min (probe: Ray worker step on node-b cpus 64 gpus 4, cgroup memory.max unknown)
+- deviation (user 2026-12-13): the pre-check before H3X was relaxed. Before: a probe step started on node-b the way stage.sh starts the
+  Ray worker had to see >= 16 CPUs, 4 GPUs and a cgroup memory.max of >= 256 GB or no limit; on 12-13 07:55 UTC it read memory.max as
+  'unknown' (the file could not be read in that step) and H3X was not started. Now: >= 16 CPUs and 4 GPUs in that step, and memory by
+  each node's free -g (available >= 256 GiB); an unreadable memory.max is not a failure. Why: an unreadable file is not missing memory.
+- free -g node-a (from the node-a step):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          42         277           0         436         705
+    Swap:              7           0           7
+- free -g node-b (from the node-b probe step):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          40         351           0         363         706
+    Swap:              7           0           7
+H3X end 2026-12-13T15:29:36Z srun exit=0
+H3X (620f5a906) start 2026-12-13T15:38:54Z on 8m (<CLUSTER>) both nodes, limit 120 min (probe: Ray worker step on node-b cpus 64 gpus 4, cgroup memory.max unknown; nproc node-a 8, node-b 64)
+- deviation (launch): the step sets SLURM_JOB_NODELIST to the job's two nodes before stage.sh. A step started from the login node with
+  srun --jobid -w node-a -N1 sees SLURM_JOB_NODELIST = node-a only, so stage.sh's other_node() found no node and the worker's srun -w got an
+  empty host list (81770b68a's H3X, 12-13 15:28 UTC: 'ray up: worker step exited', 'Hostlist is empty'). Inside the held 2-node allocation
+  the README assumes, SLURM_JOB_NODELIST lists both nodes; the step's SLURM_NODELIST already does.
+- deviation (user 2026-12-13): the pre-check before H3X was relaxed. Before: a probe step started on node-b the way stage.sh starts the
+  Ray worker had to see >= 16 CPUs, 4 GPUs and a cgroup memory.max of >= 256 GB or no limit; on 12-13 07:55 UTC it read memory.max as
+  'unknown' (the file could not be read in that step) and H3X was not started. Now: >= 16 CPUs and 4 GPUs in that step, and memory by
+  each node's free -g (available >= 256 GiB); an unreadable memory.max is not a failure. Why: an unreadable file is not missing memory.
+- free -g node-a (from the node-a step):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          42         277           0         436         705
+    Swap:              7           0           7
+- free -g node-b (from the node-b probe step):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          40         351           0         363         706
+    Swap:              7           0           7
+- read-only checks of 2026-12-13T16:06:49Z (TE, SLURM_JOB_NODELIST conditions): out-620f/h3x-checks.txt
+H3X end 2026-12-13T16:13:49Z srun exit=137
+H3X (620f5a906, CUDA_HOME unset) start 2026-12-13T16:16:29Z on 8m (<CLUSTER>) both nodes, limit 120 min (probe: Ray worker step on node-b cpus 64 gpus 4, cgroup memory.max unknown; nproc node-a 64, node-b 64)
+- deviation (launch): the step sets SLURM_JOB_NODELIST to the job's two nodes before stage.sh. A step started from the login node with
+  srun --jobid -w node-a -N1 sees SLURM_JOB_NODELIST = node-a only, so stage.sh's other_node() found no node and the worker's srun -w got an
+  empty host list (81770b68a's H3X, 12-13 15:28 UTC: 'ray up: worker step exited', 'Hostlist is empty'). Inside the held 2-node allocation
+  the README assumes, SLURM_JOB_NODELIST lists both nodes; the step's SLURM_NODELIST already does.
+- deviation (launch, user and #872 owner 2026-12-13): CUDA_HOME is unset (and the CUDA 13 bin removed from PATH) before the srun and
+  again in the step, so cluster_env.sh uses its own CUDA 12.9. The first try on 620f5a906 (out-620f, 12-13 15:38-16:13 UTC) inherited
+  CUDA_HOME=<CUDA 13> from our scheduler's common.sh; cluster_env.sh kept it and put its lib first on LD_LIBRARY_PATH, and TE's fused
+  attention failed with 'Multiple libcudart libraries found: libcudart.so.12 and libcudart.so.13'.
+- check before the run (short step on node-a, CUDA_HOME unset, cluster_env.sh sourced):
+    CUDA_HOME in the step: unset
+    CUDA_HOME after cluster_env: cuda129
+    libcudart on LD_LIBRARY_PATH: libcudart.so.12
+    libcudart on LD_LIBRARY_PATH: libcudart.so.12.9.79
+- deviation (user 2026-12-13): the pre-check before H3X was relaxed. Before: a probe step started on node-b the way stage.sh starts the
+  Ray worker had to see >= 16 CPUs, 4 GPUs and a cgroup memory.max of >= 256 GB or no limit; on 12-13 07:55 UTC it read memory.max as
+  'unknown' (the file could not be read in that step) and H3X was not started. Now: >= 16 CPUs and 4 GPUs in that step, and memory by
+  each node's free -g (available >= 256 GiB); an unreadable memory.max is not a failure. Why: an unreadable file is not missing memory.
+- free -g node-a (from the node-a step):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          42         277           0         436         705
+    Swap:              7           0           7
+- free -g node-b (from the node-b probe step):
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          41         335           0         379         706
+    Swap:              7           0           7
+- srun process environment (5 s after start): CUDA_HOME entries 0, CUDA 13 on PATH 0
+H3X end 2026-12-13T16:41:17Z srun exit=0
+H3R (a7be5b59d) start 2026-12-15T15:00:40Z on 2 x 4 H100 (node-a = first node, Ray head and rollout; node-b = Megatron actor), one step, limit 390 min (probe: node-b step cpus 92 gpus 4, cgroup memory.max unknown)
+- launch condition (README): the step sets SLURM_JOB_NODELIST to the job's two nodes (hostname -s spelling) before stage.sh, as in the green H3X run.
+- launch condition (README): CUDA_HOME unset and no CUDA 13 bin on PATH, before the srun and again in the step; <CLUSTER_ENV> uses its own CUDA 12.9.
+- reused from the H3X run (README): the AReaL clone (3b833a7 + areal-vllm-r3.patch, tree acafaf59, clean), the model (revision 4ff10d07e) and GSM8K.
+- our pre-checks (as for the H3X run, not in the README): a node-b step sees >= 16 CPUs and 4 GPUs; free -g available >= 256 GiB on both nodes; one libcudart (12.x) on LD_LIBRARY_PATH after <CLUSTER_ENV>.
+- check before the run (short step on node-a, CUDA_HOME unset, cluster_env.sh sourced):
+    CUDA_HOME in the step: unset
+    CUDA_HOME after cluster_env: cuda129
+    libcudart on LD_LIBRARY_PATH: libcudart.so.12
+    libcudart on LD_LIBRARY_PATH: libcudart.so.12.9.79
+- free -g node-a:
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          43         160           0         552         704
+    Swap:              7           0           7
+- free -g node-b:
+                   total        used        free      shared  buff/cache   available
+    Mem:             755          42         337           0         375         708
+    Swap:              7           0           7
+- srun process environment (5 s after start): CUDA_HOME entries 0, CUDA 13 on PATH 0
+H3R end 2026-12-15T17:26:18Z srun exit=0
+h3_compare.py (login node) exit=0
+
+Check versions:
+- Run (results/H3R, raw): handoff a7be5b59d; stage.sh ran h3_check.py of a7be5b59d after each arm. exits.txt: exit=0 12/12,
+  check=0 9/12 (strict-off check=1 on seeds 1, 2, 3: vllm_strict, capture 28 instead of 0).
+- Offline re-check (results/recheck-4e860c4f2): h3_check.py of 4e860c4f2 (fix commit, only README and h3_check.py changed),
+  from its own detached worktree, on a copy of <OUT>/H3R, on the login node after the run, same arguments as stage.sh
+  (--arm, --r3, --layers 28); then h3_compare.py of 4e860c4f2 --seeds 1,2,3 on that copy. exits-recheck.txt: check=0 12/12.
+  The raw H3R folder is unchanged.
