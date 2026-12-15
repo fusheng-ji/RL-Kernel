@@ -60,12 +60,13 @@ Stage `H3R` of `../rfc872-t25-vllm-r3-20261211/stage.sh`, with that directory's 
   - `routes`: `replay_fraction_active` 1, `skip_fraction_active` 0, no invalid samples, on every step;
   - `probe`: all 28 layers replayed, row mismatch 0;
   - strict: Megatron ranks bound their layers and consumed replay entries; every model-building vLLM process bound
-    28 layers and captured 28.
+    28 layers and wired all 28 to vLLM's router (this shows the wiring; the routes gates show capture ran).
 - **R3 off**, proving R3 was off while everything else ran:
   - `routes`: `compute_logp/r3/enabled` is 0 on every step, and no replay is reported;
   - `probe`: all 28 layers ran, and none replayed;
-  - strict: Megatron bound its layers and replayed nothing; every model-building vLLM process bound 28 layers and
-    captured 0.
+  - strict: Megatron bound its layers and replayed nothing; every model-building vLLM process bound 28 layers.
+    Its capture count is recorded, not gated: it counts layers wired to a vLLM router at bind time, and vLLM gives
+    every router the hook attribute (empty unless R3 is on), so it reads 28 with R3 on or off.
 - **Native arms:** no strict operator anywhere.
 - **Environment** (`H3R/env.txt`):
   - the three trees above, and AReaL tree `acafaf59…` on `3b833a7`;

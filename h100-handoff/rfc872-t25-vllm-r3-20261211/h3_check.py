@@ -23,7 +23,10 @@ Strict arm only:
   (their sum over one pipeline is ``--layers``) and consumed Megatron replay entries
   (``replayed_calls.megatron > 0``);
 * ``vllm_strict``: every vLLM process that built the model bound all ``--layers`` layers
-  and hands all of them to the capturer.
+  and wired all of them to vLLM's router (``capture == --layers``). This counts layers whose
+  vLLM router exposes ``capture_fn``; it shows the wiring, not that capture ran (vLLM installs a
+  real ``capture_fn`` only with ``enable_return_routed_experts``). Routes that vLLM really
+  returned show up in ``routes`` and ``probe``.
 
 Native arm only: no strict operator anywhere and the plugin loaded with ``strict: false``.
 
@@ -34,8 +37,10 @@ without router replay) the R3 gates become proofs that R3 was off while everythi
   (every ``replay_fraction_active`` and ``replayed_microbatches`` value, if logged, is 0);
 * ``probe``: all ``--layers`` MoE layers ran (calls > 0 summed over ranks), none replayed;
 * strict arm: Megatron bound its layers and consumed no replay entries
-  (``replayed_calls.megatron == 0``); every model-building vLLM process bound all layers and
-  captured none (``capture == 0``: vLLM ran without ``enable_return_routed_experts``).
+  (``replayed_calls.megatron == 0``); every model-building vLLM process bound all layers.
+  ``capture`` is recorded, not gated: vLLM gives every router a ``capture_fn`` attribute (None
+  until it installs a capturer), so the bind-time count is ``--layers`` with R3 on or off. That R3
+  was off in vLLM is shown by ``routes`` (no replay) and by Megatron replaying nothing.
 
 Recorded, not gated: per-layer and total agreement between the replayed ids and the layer's
 own route on the training inputs (``agreement``), and the logp-diff statistics.
@@ -181,9 +186,7 @@ def check(run: Path, arm: str, layers: int, min_steps: int, r3: str = "on") -> d
         builders = [m for m in marks if m["bound"]]
         gates["vllm_strict"] = {
             "ok": bool(builders)
-            and all(
-                m["bound"] == layers and m["capture"] == (layers if on else 0) for m in builders
-            )
+            and all(m["bound"] == layers and (m["capture"] == layers or not on) for m in builders)
             and all(all(m["rl_engine_from_rlk"]) for m in builders),
             "processes": marks,
         }
