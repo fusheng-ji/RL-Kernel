@@ -6,14 +6,19 @@
 #   RLK=<RLK> OUT=<OUT> TAG=<tag> bash <RLK>/h100-handoff/vs3-rows-30-37-20261215/scripts/stage.sh r30
 #   RLK=<RLK> OUT=<OUT> TAG=<tag> [GPUS=0,1] bash <RLK>/h100-handoff/vs3-rows-30-37-20261215/scripts/stage.sh r37
 #
+# w30: no GPU. Fetch the weights of the row 30 real arms (VS3_T5_ENCODER = gated google/t5gemma-9b-9b-prefixlm-it
+#      encoder half, ~18 GB, needs HF_TOKEN; VS3_WEIGHTS = two public Vidu S3 shards for the real y_proj, ~15 GB).
 # r30: 1 GPU. PR #1167 head (row 30, T5Gemma caption contract): pytest, then the gate in two separate
-#      processes (tiny random-weight encoder placement / cache arms + random 3584 -> 4096 projection) and a digest compare.
+#      processes (tiny random-weight encoder placement / cache arms + 3584 -> 4096 projection, and with the weights
+#      present the real T5Gemma 9B encoder arm + real y_proj) and a digest compare. Real arm missing: rc marker
+#      real_encoder rc=5, verdict STAGE r30 INCOMPLETE, exit 5 (VS3_TINY_ONLY=1 makes that exit 0, verdict still INCOMPLETE).
 # r37: 1 or 2 GPUs. PR #1164 head (row 37, quantized-collectives audit arm): CPU pytest, then the audit in two
 #      separate processes with one rank per GPU: GPUS=0,1 covers TP 1 and 2, GPUS=0 covers TP 1 only.
-# No weights, no network except the git fetch of a missing PR commit. Exit codes: 0 stage ran (verdict in
-# <run>/verdict.txt), 2 usage, 4 run dir exists, 7 PR commit not available, 96 GPUs busy/missing.
+# r37 reads no weights. Network: w30 only (and the git fetch of a missing PR commit). Exit codes: 0 stage ran (verdict in
+# <run>/verdict.txt), 2 usage, 4 run dir exists, 5 r30 real arm not run, 6 w30 download failed, 7 PR commit not
+# available, 96 GPUs busy/missing. Weight dirs must be outside the checkout and OUT.
 set -u
-STAGE=${1:?r30 or r37}
+STAGE=${1:?w30, r30 or r37}
 : "${RLK:?}" "${OUT:?}" "${TAG:?}"
 THIS=$RLK/h100-handoff/vs3-rows-30-37-20261215
 export RLK
@@ -23,23 +28,40 @@ FORK=${VS3_FORK_URL:-https://github.com/fusheng-ji/RL-Kernel.git}
 UPSTREAM=${VS3_UPSTREAM_URL:-https://github.com/RL-Align/RL-Kernel.git}
 case $STAGE in
   r30) SHA=$R30_SHA; BRANCH=feat/vidu-s3-row30-t5gemma-caption; PR=1167; GPUS=${GPUS:-0} ;;
+  w30) SHA=none; BRANCH=none; PR=0; GPUS=0 ;;
   r37) SHA=$R37_SHA; BRANCH=feat/vidu-s3-row37-qcoll; PR=1164; GPUS=${GPUS:-0,1} ;;
   *) echo "unknown stage $STAGE"; exit 2 ;;
 esac
 NGPU=$(tr ',' '\n' <<< "$GPUS" | sort -u | wc -l)
 case $NGPU in 1|2) ;; *) echo "GPUS must name 1 or 2 GPUs"; exit 2 ;; esac
 [ "$STAGE" = r30 ] && [ "$NGPU" != 1 ] && { echo "r30 uses exactly 1 GPU"; exit 2; }
+ENC=${VS3_T5_ENCODER:-}; W=${VS3_WEIGHTS:-}
+for d in "$ENC" "$W"; do
+  [ -n "$d" ] && case $(realpath -m "$d")/ in "$(realpath "$RLK")"/*|"$(realpath -m "$OUT")"/*)
+    echo "weight dirs must be outside the checkout and outside OUT"; exit 2 ;; esac
+done
 RUN=$OUT/$STAGE-$TAG
 [ -e "$RUN" ] && { echo "$RUN exists: use a new TAG"; exit 4; }
 mkdir -p "$RUN"
 exec > >(tee "$RUN/stage.log") 2>&1
 { hostname; hostname -s; echo "${SLURM_JOB_USER:-}" "${USER:-}" "${LOGNAME:-}"; echo "${SLURM_JOB_ID:-}"; \
-  echo "${SLURMD_NODENAME:-}" "${SLURM_NODELIST:-}"; echo "$HOME"; } > "$RUN/.private"
+  echo "${SLURMD_NODENAME:-}" "${SLURM_NODELIST:-}"; echo "$HOME"; [ -n "$ENC" ] && echo "$ENC"; [ -n "$W" ] && echo "$W"; } > "$RUN/.private"
 cd "$RLK"
 G="git -c safe.directory=$RLK"
 $G status --porcelain --untracked-files=no > "$RUN/tree_before.txt"
 $G rev-parse HEAD > "$RUN/scripts_head.txt"
 date -u +%FT%TZ > "$RUN/start.txt"
+
+if [ "$STAGE" = w30 ]; then
+  [ -n "$ENC" ] && [ -n "$W" ] || { echo "w30 needs VS3_T5_ENCODER and VS3_WEIGHTS"; exit 2; }
+  python "$THIS/scripts/fetch_weights.py" encoder "$ENC" > "$RUN/fetch_encoder.log" 2>&1
+  echo "encoder rc=$?" | tee -a "$RUN/rc.txt"
+  python "$THIS/scripts/fetch_weights.py" yproj "$W" > "$RUN/fetch_yproj.log" 2>&1
+  echo "yproj rc=$?" | tee -a "$RUN/rc.txt"
+  date -u +%FT%TZ > "$RUN/end.txt"
+  python "$THIS/scripts/check.py" w30 "$RUN" --reference "$THIS/reference/b200-reference.json" | tee "$RUN/verdict.txt"
+  exit 0
+fi
 
 # the public PR commit: present already, else fetched by branch name from the fork, else by PR ref from upstream
 if ! $G cat-file -e "$SHA^{commit}" 2>/dev/null; then
@@ -85,8 +107,18 @@ case $STAGE in
 r30)
   t pytest python -m pytest -p no:cacheprovider -q -rfEs tests/models/vidu_s3/test_vs3_t5gemma_caption.py
   G30=benchmarks/vidu_s3/row30_t5gemma_caption_gate.py
-  t gate_a python $G30 --device cuda --out "$RUN/gate_a.json"
-  t gate_b python $G30 --device cuda --out "$RUN/gate_b.json"
+  REAL=(); STATE=""
+  if [ -n "$ENC" ] && [ -f "$ENC/config.json" ] && [ -f "$ENC/model.safetensors.index.json" ]; then
+    REAL+=(--encoder "$ENC"); STATE="encoder=present"
+  else STATE="encoder=absent"; fi
+  if [ -n "$W" ] && [ -f "$W/avatar-mini/backbone/bf16/model.safetensors.index.json" ]; then
+    REAL+=(--checkpoint "$W"); STATE="$STATE yproj=present"
+  else STATE="$STATE yproj=absent"; fi
+  echo "$STATE" > "$RUN/real.txt"
+  case $STATE in *absent*) echo "real_encoder rc=5 reason=weights_absent ($STATE)" | tee -a "$RUN/rc.txt"
+    echo "real-encoder arm not run (weights absent)" ;; esac
+  t gate_a python $G30 --device cuda --out "$RUN/gate_a.json" "${REAL[@]}"
+  t gate_b python $G30 --device cuda --out "$RUN/gate_b.json" "${REAL[@]}"
   t compare python $G30 --compare "$RUN/gate_a.json" "$RUN/gate_b.json"
   ;;
 r37)
@@ -105,3 +137,4 @@ $G status --porcelain --untracked-files=no > "$RUN/tree_after.txt"
 cmp -s "$RUN/tree_before.txt" "$RUN/tree_after.txt" || echo "WARNING: tracked files changed during the run"
 python "$THIS/scripts/check.py" "$STAGE" "$RUN" --reference "$THIS/reference/b200-reference.json" | tee "$RUN/verdict.txt"
 echo "stage $STAGE done: $RUN"
+if [ "$STAGE" = r30 ] && grep -q absent "$RUN/real.txt" && [ "${VS3_TINY_ONLY:-0}" != 1 ]; then exit 5; fi

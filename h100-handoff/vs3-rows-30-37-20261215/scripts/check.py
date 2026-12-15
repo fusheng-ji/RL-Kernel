@@ -88,7 +88,7 @@ def r30(run: Path, ref: dict[str, Any], lines: list[str]) -> bool:
     cache = all(checks.values())
     note = "" if sorted(checks) == ref["cache_checks"] else "  FINDING: check set differs from B200"
     lines.append(f"caption-state cache: {'PASS' if cache else 'FAIL'} ({len(checks)} checks){note}")
-    lines.append("real T5Gemma 9B encoder arm and real y_proj: not run (B200 only)")
+    real_ok = real_arm(run, a, ref, lines)
     # reported, not gated
     for arm, sets in a["tiny"].items():
         want = ref["tiny_invariance_reported"].get(arm, {})
@@ -101,7 +101,53 @@ def r30(run: Path, ref: dict[str, Any], lines: list[str]) -> bool:
                 f"(B200 {w.get('equal', '?')}/{w.get('placements', '?')})"
             )
         lines.append(f"  reported {arm}: " + "; ".join(parts))
-    return ok and gate_ok and same and proj and cache
+    return ok and gate_ok and same and proj and cache and real_ok
+
+
+def real_arm(run: Path, a: dict[str, Any], ref: dict[str, Any], lines: list[str]) -> bool:
+    """Real T5Gemma encoder arm and real y_proj. Missing weights are reported, not passed."""
+    state = read(run / "real.txt").strip()
+    if "absent" in state:
+        lines.append(f"real-encoder arm not run (weights absent): {state}")
+        lines.append("INCOMPLETE")
+        return False
+    n = len(a["digests"])
+    note = "" if n == ref["digest_keys_full"] else f"  FINDING: B200 {ref['digest_keys_full']}"
+    lines.append(f"digest keys with the real arms: {n}{note}")
+    ok = True
+    for arm, want in ref["real_tables_reported"].items():
+        doc = a.get(arm)
+        if not isinstance(doc, dict) or "fixture" not in doc:
+            lines.append(f"{arm}: FAIL (arm missing: {doc})")
+            ok = False
+            continue
+        rep = bool(doc["repeat_equal"])
+        ok = ok and rep
+        parts = []
+        for k in ("fixture", "max_length"):
+            s, w = doc[k], want[k]
+            parts.append(
+                f"{k} {s['equal']}/{s['placements']} equal, max abs diff {s['max_abs_diff']} "
+                f"(B200 {w['equal']}/{w['placements']}, {w['max_abs_diff']})"
+            )
+        lines.append(f"  reported {arm}: repeat_equal {rep}; " + "; ".join(parts))
+    for variant, want_n in ref["projection_real_cases"].items():
+        pr = a.get("projection_real", {}).get(variant)
+        good = bool(pr) and bool(pr["within_tolerance"]) and bool(pr["deterministic"])
+        n = len(pr["cases"]) if pr else 0
+        note = "" if n == want_n else f"  FINDING: B200 {want_n}"
+        lines.append(
+            f"real y_proj {variant}: {'PASS' if good else 'FAIL'} ({n} token counts){note}"
+        )
+        ok = ok and good
+    return ok
+
+
+def w30(run: Path, lines: list[str]) -> bool:
+    enc, yp = rc_ok(run, "encoder"), rc_ok(run, "yproj")
+    lines.append(f"encoder weights fetch {'PASS' if enc else 'FAIL'} (see fetch_encoder.log)")
+    lines.append(f"Vidu y_proj shards fetch {'PASS' if yp else 'FAIL'} (SHA-256 pinned)")
+    return enc and yp
 
 
 def r37(run: Path, ref: dict[str, Any], lines: list[str]) -> bool:
@@ -163,20 +209,26 @@ def r37(run: Path, ref: dict[str, Any], lines: list[str]) -> bool:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("r30", "r37"))
+    ap.add_argument("stage", choices=("w30", "r30", "r37"))
     ap.add_argument("run", type=Path)
     ap.add_argument("--reference", type=Path, required=True)
     args = ap.parse_args()
-    ref = json.loads(args.reference.read_text())[args.stage]
+    ref = json.loads(args.reference.read_text())[args.stage if args.stage != "w30" else "r30"]
     lines: list[str] = []
     try:
-        ok = (r30 if args.stage == "r30" else r37)(args.run, ref, lines)
+        if args.stage == "w30":
+            ok = w30(args.run, lines)
+        else:
+            ok = (r30 if args.stage == "r30" else r37)(args.run, ref, lines)
     except (KeyError, ValueError, TypeError) as exc:
         lines.append(f"FAIL: could not read the results ({type(exc).__name__}: {exc})")
         ok = False
+    incomplete = "INCOMPLETE" in lines and not any("FAIL" in x for x in lines)
+    lines[:] = [x for x in lines if x != "INCOMPLETE"]
+    verdict = "INCOMPLETE (real-encoder arm not run: weights absent)" if incomplete else None
     for line in lines:
         print(line)
-    print(f"STAGE {args.stage} {'PASS' if ok else 'FAIL'}")
+    print(f"STAGE {args.stage} {verdict or ('PASS' if ok else 'FAIL')}")
     return 0
 
 

@@ -1,5 +1,5 @@
 {
- "_note": "B200 results of PR #1167 (row 30, head 8232936a5) and PR #1164 (row 37, head a3d9b51b8, 4x B200). Counts and byte accounting only: digests and drift are never compared across GPU types. Row 30 numbers are the tiny-encoder, projection and cache arms (real-encoder digests dropped).",
+ "_note": "B200 results of PR #1167 (row 30, head 8232936a5) and PR #1164 (row 37, head a3d9b51b8, 4x B200). Counts and byte accounting only: digests and drift are never compared across GPU types. Row 30 numbers are the tiny-encoder, projection and cache arms (real-encoder digests dropped). Row 30 real-encoder tables and the real y_proj case counts come from the same B200 gate run with --encoder / --checkpoint (279 digest keys).",
  "r30": {
   "cache_checks": [
    "changed_prompt_changes_rollout",
@@ -11,6 +11,7 @@
    "warm_cache_no_encode_same_rollout"
   ],
   "digest_keys": 171,
+  "digest_keys_full": 279,
   "finding_reported": {
    "eager_invariant_fixture": false,
    "eager_invariant_max_length": true,
@@ -25,12 +26,44 @@
    "flash": "No available kernel. Aborting execution."
   },
   "gate_pass": true,
-  "not_run_on_h100": [
-   "real T5Gemma 9B encoder arm (B200 only)",
-   "real y_proj of the Avatar Mini / Pro checkpoints (B200 only)"
-  ],
   "projection_cases": 4,
+  "projection_real_cases": {
+   "avatar-mini": 4,
+   "avatar-pro": 4
+  },
   "pytest_passed": 20,
+  "real_tables_reported": {
+   "real_encoder": {
+    "fixture": {
+     "equal": 0,
+     "max_abs_diff": 0.125,
+     "placements": 42,
+     "unequal": 42
+    },
+    "max_length": {
+     "equal": 0,
+     "max_abs_diff": 0.5,
+     "placements": 12,
+     "unequal": 12
+    },
+    "repeat_equal": true
+   },
+   "real_encoder_math": {
+    "fixture": {
+     "equal": 20,
+     "max_abs_diff": 0.125,
+     "placements": 42,
+     "unequal": 22
+    },
+    "max_length": {
+     "equal": 6,
+     "max_abs_diff": 0.125,
+     "placements": 12,
+     "unequal": 6
+    },
+    "repeat_equal": true
+   }
+  },
   "snapshot": "8232936a57b8c8db5defffbc6b5ba8c1624fe2ad",
   "tiny_invariance_reported": {
    "eager": {

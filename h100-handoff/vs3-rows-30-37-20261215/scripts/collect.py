@@ -7,7 +7,8 @@ source / cache, Python env and home paths (as given and resolved) with placehold
 UUIDs, PCI ids, private IPv4 addresses and the ``host`` field, then refuses any file that still
 holds a value from <run>/.private (host, user, job id, node, home). Exit 3 means refused: fix and
 rerun, never copy
-by hand. This handoff runs no real weights, so there are no weight digests to mask.
+by hand. Real-weight results (real encoder, real y_proj) keep counts, tolerances and tables; their
+digests are masked and never leave the H100 side. Set VS3_T5_ENCODER and VS3_WEIGHTS as for the run.
 """
 
 from __future__ import annotations
@@ -18,8 +19,37 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 KEEP = (".json", ".log", ".txt")
+HEX = re.compile(r"\b[0-9a-f]{32,}\b")
+MASK = "<real-weight-digest>"
+
+
+def mask(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {k: mask(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [mask(v) for v in node]
+    if isinstance(node, str):
+        return HEX.sub(MASK, node)
+    return node
+
+
+def strip_real(node: Any) -> Any:
+    """Real-weight results carry counts and tolerances only: every hex digest under a ``real*``
+    section of a gate report, and every digest keyed ``real...``, becomes a mask."""
+    if not isinstance(node, dict):
+        return node
+    out = {}
+    for k, v in node.items():
+        if k.startswith("real") or k == "projection_real":
+            out[k] = mask(v)
+        elif k == "digests" and isinstance(v, dict):
+            out[k] = {dk: (mask(dv) if dk.startswith("real") else dv) for dk, dv in v.items()}
+        else:
+            out[k] = strip_real(v)
+    return out
 
 
 def main() -> int:
@@ -37,6 +67,8 @@ def main() -> int:
         (os.environ.get("RLK", ""), "<RLK>"),
         (str(args.run), "<RUN>"),
         (os.environ.get("OUT", ""), "<OUT>"),
+        (os.environ.get("VS3_T5_ENCODER", ""), "<ENCODER>"),
+        (os.environ.get("VS3_WEIGHTS", ""), "<WEIGHTS>"),
         (sys.prefix, "<ENV>"),
         (sys.base_prefix, "<ENV>"),
         (os.path.expanduser("~"), "<HOME>"),
@@ -44,9 +76,7 @@ def main() -> int:
     paths = args.run / ".paths"  # node-local source / cache dirs written by stage.sh
     if paths.exists():
         named += [
-            (line.strip(), "<SRC>")
-            for line in paths.read_text().splitlines()
-            if line.strip()
+            (line.strip(), "<SRC>") for line in paths.read_text().splitlines() if line.strip()
         ]
     # each path both as given and resolved (a symlinked checkout logs its real path)
     subs = sorted(
@@ -67,7 +97,12 @@ def main() -> int:
             continue
         text = src.read_text(errors="replace")
         if src.suffix == ".json":
-            text = json.dumps(json.loads(text), indent=2, sort_keys=True) + "\n"
+            text = json.dumps(strip_real(json.loads(text)), indent=2, sort_keys=True) + "\n"
+        elif src.suffix == ".log":
+            text = "".join(
+                HEX.sub(MASK, line) if "real" in line else line
+                for line in text.splitlines(keepends=True)
+            )
         for old, new in subs:
             text = text.replace(old, new)
         text = tmp.sub("<SRC>", text)
