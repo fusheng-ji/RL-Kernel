@@ -9,8 +9,11 @@ from one seeded full tensor, so TP1 is the oracle for every TP degree.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import socket
+import sys
+import traceback
 from datetime import timedelta
 
 import pytest
@@ -217,7 +220,7 @@ def _worker(rank: int, port: int) -> None:
         init_method=f"tcp://127.0.0.1:{port}",
         rank=rank,
         world_size=_WORLD,
-        timeout=timedelta(minutes=10),
+        timeout=timedelta(minutes=3),
     )
     try:
         groups = {tp: dist.new_group(ranks=list(range(tp))) for tp in _TP_SIZES}
@@ -225,9 +228,14 @@ def _worker(rank: int, port: int) -> None:
             if rank >= tp:
                 dist.barrier()
                 continue
-            with create_deterministic_collective(
-                group=group, device=device, max_size_bytes=64 * 1024 * 1024
-            ) as collective:
+            ctx = (
+                create_deterministic_collective(
+                    group=group, device=device, max_size_bytes=64 * 1024 * 1024
+                )
+                if tp > 1
+                else contextlib.nullcontext()
+            )
+            with ctx as collective:
                 coll = collective if tp > 1 else None
                 for t in _TOKENS:
                     for name, k, n in _ROW:
@@ -237,6 +245,10 @@ def _worker(rank: int, port: int) -> None:
                     _mlp_chain_case(t, tp, rank, coll, device)
                     _lm_head_case(t, tp, rank, group, coll, device)
             dist.barrier()
+    except BaseException:
+        traceback.print_exc()
+        sys.stderr.flush()
+        os._exit(1)
     finally:
         dist.destroy_process_group()
 
