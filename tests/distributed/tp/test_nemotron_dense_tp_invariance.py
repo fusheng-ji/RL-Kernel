@@ -24,6 +24,7 @@ import torch.distributed as dist
 import torch.multiprocessing as mp
 
 from rl_engine.backends.shared.triton.gemm.det_gemm import deterministic_gemm_triton
+from rl_engine.backends.cuda.embedding.embedding import _deterministic_embedding_grad_weight
 from rl_engine.contracts.operators.logprob import (
     LogprobContract,
     MaskSpec,
@@ -36,6 +37,7 @@ from rl_engine.distributed.algorithms.tp_linear import (
     column_parallel_linear,
     copy_to_tp_region,
     row_parallel_linear,
+    vocab_parallel_embedding,
 )
 from rl_engine.reference.logprob.vocab_parallel_logp import VocabParallelLogprobOp
 
@@ -45,6 +47,8 @@ _TOKENS = (1, 5, 32, 130)
 _HIDDEN = 2688
 _VOCAB = 131072
 _NUM_VOCAB_TILES = 64
+# RL_NEMOTRON_TP_GEMM=triton (default, any CUDA GPU) or det_gemm (SM90 strict kernel).
+_GEMM_NAME = os.environ.get("RL_NEMOTRON_TP_GEMM", "triton")
 _EXTERNAL_WORLD_SIZE = int(os.environ.get("WORLD_SIZE", "1"))
 
 # (name, K, N) for row-parallel (K sharded) and column-parallel (N sharded).
@@ -69,6 +73,16 @@ pytestmark = [
     ),
     pytest.mark.skipif(torch.cuda.device_count() < _WORLD, reason="requires eight CUDA GPUs"),
 ]
+
+
+def _gemm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    if _GEMM_NAME == "triton":
+        return deterministic_gemm_triton(a, b)
+    if _GEMM_NAME == "det_gemm":
+        from rl_engine.backends.cuda.gemm import deterministic_gemm
+
+        return deterministic_gemm(a, b)
+    raise ValueError(f"unknown RL_NEMOTRON_TP_GEMM={_GEMM_NAME!r}")
 
 
 def _randn(shape, seed: int, device, scale: float = 1.0) -> torch.Tensor:
@@ -96,14 +110,14 @@ def _row_case(name, k, n, t, tp, rank, collective, device):
     x = _randn((t, k), seed, device).requires_grad_()
     w = _randn((k, n), seed + 1, device, 0.05).requires_grad_()
     dy = _randn((t, n), seed + 2, device)
-    y_ref = deterministic_gemm_triton(x, w)
+    y_ref = _gemm(x, w)
     y_ref.backward(dy)
     dx_ref, dw_ref = x.grad.clone(), w.grad.clone()
 
     sl = _shard(k, tp, rank)
     xr = x.detach()[:, sl].contiguous().requires_grad_()
     wr = w.detach()[sl].contiguous().requires_grad_()
-    y = row_parallel_linear(xr, wr, deterministic_gemm_triton, collective)
+    y = row_parallel_linear(xr, wr, _gemm, collective)
     y.backward(dy)
     tag = f"{name} T={t} tp={tp}"
     _eq(f"{tag} fwd", y.detach(), y_ref.detach())
@@ -116,14 +130,14 @@ def _col_case(name, k, n, t, tp, rank, collective, device):
     x = _randn((t, k), seed, device).requires_grad_()
     w = _randn((k, n), seed + 1, device, 0.05).requires_grad_()
     dy = _randn((t, n), seed + 2, device)
-    y_ref = deterministic_gemm_triton(x, w)
+    y_ref = _gemm(x, w)
     y_ref.backward(dy)
     dx_ref, dw_ref = x.grad.clone(), w.grad.clone()
 
     sl = _shard(n, tp, rank)
     xr = x.detach().clone().requires_grad_()
     wr = w.detach()[:, sl].contiguous().requires_grad_()
-    y = column_parallel_linear(xr, wr, deterministic_gemm_triton, collective)
+    y = column_parallel_linear(xr, wr, _gemm, collective)
     y.backward(dy[:, sl].contiguous())
     tag = f"{name} T={t} tp={tp}"
     _eq(f"{tag} fwd", y.detach(), y_ref.detach()[:, sl])
@@ -141,9 +155,9 @@ def _mlp_chain_case(t, tp, rank, collective, device):
     dy = _randn((t, _HIDDEN), 14 + t, device)
 
     def run(xin, up, dn, coll):
-        h = column_parallel_linear(xin, up, deterministic_gemm_triton, coll)
+        h = column_parallel_linear(xin, up, _gemm, coll)
         a = torch.relu(h) ** 2
-        return row_parallel_linear(a, dn, deterministic_gemm_triton, coll)
+        return row_parallel_linear(a, dn, _gemm, coll)
 
     y_ref = run(x, w_up, w_dn, None)
     y_ref.backward(dy)
@@ -160,6 +174,34 @@ def _mlp_chain_case(t, tp, rank, collective, device):
     _eq(f"{tag} dx", xr.grad, refs[0])
     _eq(f"{tag} dW_up", up.grad, refs[1][:, sl])
     _eq(f"{tag} dW_dn", dn.grad, refs[2][sl])
+
+
+def _embedding_case(t, tp, rank, collective, device):
+    """Vocab-row-sharded embedding: lookup and deterministic weight gradient."""
+
+    gen = torch.Generator().manual_seed(31 + t)
+    width = _VOCAB // tp
+    ids = torch.randint(0, _VOCAB, (t,), generator=gen)
+    # repeated ids and ids on every shard edge exercise the per-row token fold
+    ids[: min(t, 4)] = torch.tensor([0, _VOCAB - 1, width - 1, width % _VOCAB][: min(t, 4)])
+    if t > 8:
+        ids[4:8] = ids[0]
+    ids = ids.to(device)
+    weight = _randn((_VOCAB, _HIDDEN), 32, device, 0.05)
+    dy = _randn((t, _HIDDEN), 33 + t, device)
+
+    ref = weight.index_select(0, ids)
+    ref_grad = _deterministic_embedding_grad_weight(
+        ids, dy.float(), weight_shape=tuple(weight.shape), weight_dtype=weight.dtype
+    )
+
+    sl = _shard(_VOCAB, tp, rank)
+    shard = weight[sl].contiguous().requires_grad_()
+    out = vocab_parallel_embedding(ids, shard, sl.start, collective)
+    out.backward(dy)
+    tag = f"embedding T={t} tp={tp}"
+    _eq(f"{tag} fwd", out.detach(), ref)
+    _eq(f"{tag} dW", shard.grad, ref_grad[sl])
 
 
 def _contract(t, tp, rank, device):
@@ -190,7 +232,7 @@ def _lm_head_case(t, tp, rank, group, collective, device):
     weights = torch.linspace(0.5, 1.5, t, device=device)
     op = VocabParallelLogprobOp()
 
-    logits = deterministic_gemm_triton(h, w).float()
+    logits = _gemm(h, w).float()
     logp_ref, lse_ref = op(
         logits, targets, contract=_contract(t, 1, 0, device), num_vocab_tiles=_NUM_VOCAB_TILES
     )
@@ -199,7 +241,7 @@ def _lm_head_case(t, tp, rank, group, collective, device):
 
     sl = _shard(_VOCAB, tp, rank)
     hr = h.detach().clone().requires_grad_()
-    local = column_parallel_linear(hr, w[:, sl].contiguous(), deterministic_gemm_triton, collective)
+    local = column_parallel_linear(hr, w[:, sl].contiguous(), _gemm, collective)
     logp, lse = op(
         local.float(),
         targets,
@@ -246,6 +288,7 @@ def _worker(rank: int, port: int) -> None:
                     for name, k, n in _COL:
                         _col_case(name, k, n, t, tp, rank, coll, device)
                     _mlp_chain_case(t, tp, rank, coll, device)
+                    _embedding_case(t, tp, rank, coll, device)
                     t1 = time.time()
                     _lm_head_case(t, tp, rank, group, coll, device)
                     if rank == 0:

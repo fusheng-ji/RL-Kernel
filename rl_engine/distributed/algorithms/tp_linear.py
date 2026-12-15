@@ -105,3 +105,48 @@ def row_parallel_linear(
     """``x[T,K/tp] @ W[K/tp,N]`` -> full output after the fixed-tree all-reduce."""
 
     return reduce_from_tp_region(gemm(x_shard, weight_shard), collective)
+
+
+class _VocabParallelEmbedding(torch.autograd.Function):
+    """Row-sharded embedding: masked local lookup, then fixed-tree all-reduce.
+
+    Exactly one rank owns each token row; the others contribute exact zeros, so the
+    forward sum is order independent. The weight gradient folds the tokens of each
+    owned row in stable token order, which depends only on that row's own tokens and
+    therefore matches the unsharded fold row for row.
+    """
+
+    @staticmethod
+    def forward(ctx, ids, weight_shard, vocab_start, collective):
+        rows = weight_shard.shape[0]
+        local = ids.reshape(-1).to(torch.long) - int(vocab_start)
+        owned = (local >= 0) & (local < rows)
+        local = torch.where(owned, local, torch.full_like(local, -1))
+        out = weight_shard.index_select(0, local.clamp(min=0))
+        out = out * owned.unsqueeze(1).to(out.dtype)
+        ctx.save_for_backward(local)
+        ctx.weight_shape = tuple(weight_shard.shape)
+        ctx.weight_dtype = weight_shard.dtype
+        out = out if collective is None else collective.all_reduce(out.contiguous())
+        return out.reshape(*ids.shape, weight_shard.shape[1])
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        from rl_engine.backends.cuda.embedding.embedding import (
+            _deterministic_embedding_grad_weight,
+        )
+
+        (local,) = ctx.saved_tensors
+        rows = grad_output.reshape(-1, ctx.weight_shape[1]).float().contiguous()
+        grad_weight = _deterministic_embedding_grad_weight(
+            local, rows, weight_shape=ctx.weight_shape, weight_dtype=ctx.weight_dtype
+        )
+        return None, grad_weight, None, None
+
+
+def vocab_parallel_embedding(
+    ids: torch.Tensor, weight_shard: torch.Tensor, vocab_start: int, collective: Any
+) -> torch.Tensor:
+    """Embedding lookup over a vocab-row shard ``[vocab_start, vocab_start + rows)``."""
+
+    return _VocabParallelEmbedding.apply(ids, weight_shard, vocab_start, collective)
