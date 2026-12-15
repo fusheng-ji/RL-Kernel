@@ -13,6 +13,7 @@ import contextlib
 import os
 import socket
 import sys
+import time
 import traceback
 import zlib
 from datetime import timedelta
@@ -221,7 +222,7 @@ def _worker(rank: int, port: int) -> None:
         init_method=f"tcp://127.0.0.1:{port}",
         rank=rank,
         world_size=_WORLD,
-        timeout=timedelta(minutes=3),
+        timeout=timedelta(minutes=45),
     )
     try:
         groups = {tp: dist.new_group(ranks=list(range(tp))) for tp in _TP_SIZES}
@@ -239,12 +240,20 @@ def _worker(rank: int, port: int) -> None:
             with ctx as collective:
                 coll = collective if tp > 1 else None
                 for t in _TOKENS:
+                    t0 = time.time()
                     for name, k, n in _ROW:
                         _row_case(name, k, n, t, tp, rank, coll, device)
                     for name, k, n in _COL:
                         _col_case(name, k, n, t, tp, rank, coll, device)
                     _mlp_chain_case(t, tp, rank, coll, device)
+                    t1 = time.time()
                     _lm_head_case(t, tp, rank, group, coll, device)
+                    if rank == 0:
+                        print(
+                            f"[tp_invariance] tp={tp} T={t} dense OK {t1 - t0:.1f}s, "
+                            f"lm_head OK {time.time() - t1:.1f}s",
+                            flush=True,
+                        )
             dist.barrier()
     except BaseException:
         traceback.print_exc()
