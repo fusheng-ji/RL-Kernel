@@ -10,7 +10,12 @@ tmp=$(mktemp -d)
 trap 'git -C "$repo" worktree remove --force "$tmp/src" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 git -C "$repo" worktree add -q --detach "$tmp/src" HEAD
 command -v nvidia-smi >/dev/null || { mkdir -p "$tmp/bin"; printf '#!/bin/sh\necho stub\n' > "$tmp/bin/nvidia-smi"; chmod +x "$tmp/bin/nvidia-smi"; export PATH="$tmp/bin:$PATH"; }
-py="$here/fake_python.py"
+# Call the fake trainer through a generated wrapper, so the test does not depend on the
+# execute bit of fake_python.py in the checkout.
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$here/fake_python.py" > "$tmp/bin/fake-python"
+chmod +x "$tmp/bin/fake-python"
+py="$tmp/bin/fake-python"
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
