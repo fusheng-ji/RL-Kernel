@@ -24,6 +24,12 @@ rerun them. This revision enables section E for **E3 only**: 100 Miles GRPO step
 trainer (`ARITH=v3`), paired with the native arm A H6 run. Code is unchanged (`rl_engine` / `tests` trees as below,
 = binding PR #1048 head `ab5314692`); only files under `scripts/e2e/` and this README changed.
 
+**Revision 2026-12-15 (arm C).** Code = E3's `df6261186` merged with `test-Inkling` `fbe9d799b` (#1088 merged: the
+SGLang strict package), as `47e92a249`; trees `rl_engine` `1d00b423ee9136dda2816454c2e957b25fb993db`, `tests`
+`1b58c4487a9de7a3eb07f7c23d6d5b71739d0991`. This enables section F only (arm C: strict trainer **and** strict
+SGLang rollout). **Do not run E3 from this revision**: with the SGLang package present the bootstrap turns the rollout
+strict too, so E3 (arm B, native rollout) must stay on `df6261186`. M0-M2 and E3 are done; do not rerun them.
+
 How strict is turned on (`rl_engine/integrations/common/inkling2_strict_env.py`): both arms run the unchanged
 Miles `scripts/run_inkling2_mini.py` with the same arguments; only the environment differs:
 `RL_KERNEL_INKLING2_STRICT=1`, `PYTHONPATH` = `<RLK>` and `<RLK>/rl_engine/integrations/orchestrators/miles/titan_bootstrap`
@@ -369,6 +375,72 @@ stamps and the epoch time stamps of the scrapes and readback on one clock; `repo
 Out of memory, a hang, or any red gate is a result: keep the run directory as it is, return it under
 `not-green-attempts/E3-$TAG/`, and do not rerun without a new `TAG` and the owner's word.
 
+## F. Arm C: strict trainer + strict SGLang rollout on 2 x 4 H100 (enabled 2026-12-15)
+
+#879's third arm: arm B's strict trainer (`ARITH=v3`) with the rollout also served by the RL-Kernel SGLang strict
+package (#1088), decode CUDA graphs on. Same recipe, image, weights, data and launch layer as arm A's H6 and E3; the
+only differences from E3 are the code (this revision) and `RL_KERNEL_INKLING2_SGLANG_DECODE_GRAPH=1`
+(`scripts/e2e/strictc_stage.sh`, which also refuses with exit 93 when `<RLK>` lacks the package). Here the per-token
+train/rollout bit mismatch is the gate: it must be **0 on every step**.
+
+**B200 result (2026-12-15, 8 x B200, one node).** 10-step smoke: 0 bit mismatches on 7,552,653 selected tokens,
+readback from `sglang` and `trainer`, all forwards 48 visits and `fallback_free`, `ARITH=v3` throughout,
+`train_rollout_logprob_abs_diff` 0.0 every step; the 100-step run follows. **Memory warning**: with strict SGLang and
+decode graphs the B200 peak was **176.5 GiB per GPU** (arm B 130.1 GiB). E3 on H100 already peaked at 95,296 of
+95,830 MiB, so arm C may not fit on H100. That is what C1 checks first.
+
+### Paths (all follow `TAG`)
+
+```bash
+export TAG=armc1215                      # fresh: must not appear under <WORK>/runs/ or <WORK>/ink56/
+export WORK=<WORK> ARITH=v3 NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0
+export EC=$WORK/ink56/ec-$TAG            # code for this run only
+export RLK=$EC/rlk                       # fresh clone of this branch at the handoff commit
+export NATIVE=$EC/native                 # fresh clone of handoff/h100-miles-inkling2-20261126 (f931a2b3e)
+export THIS=$NATIVE/h100-handoff/miles-inkling2-20261126
+# run directories: C1 = $WORK/runs/c1_smoke-$TAG, C2 = $WORK/runs/h6_strictc-$TAG
+```
+
+Before starting: the same five checks as E3 (section E, "Before starting"), with `rev-parse HEAD:rl_engine HEAD:tests`
+= the trees of this revision above, and also
+`ls $RLK/rl_engine/integrations/engines/rollout/sglang/inkling2_strict/__init__.py` must succeed. Do not set any
+`RL_KERNEL_INKLING2_*` variable in the launching shell.
+
+### C1. Smoke: 10 steps (about 2 h wall; ask `--time=03:00:00`)
+
+```bash
+$SB --export=ALL,WORK=$WORK,THIS=$THIS,TAG=$TAG,ARITH=$ARITH,NCCL_EXTRA=$NCCL_EXTRA --time=03:00:00 \
+    $THIS/scripts/run_stage.sbatch $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/c1_smoke.sh
+```
+
+(Inside an existing exclusive 2 x 4 allocation: `bash $THIS/scripts/run_stage.sbatch <same stage>` as in section E.)
+Writes `e3_gates.txt` / `e3_gates.json` (`e3c_gates.py`, `E3_STEPS=10`) and `reports/h100_strictC_10_{e2e,perf}.json`.
+
+**C1 is green when** all of these hold. Check them before starting C2:
+- `e3_gates.txt`: `all_gates True` (train, env, trainer readback, contract, `sglang_ok`);
+- `reports/h100_strictC_10_e2e.json`: every step has `bit_mismatches` 0, `readback_sides` `["sglang", "trainer"]`,
+  `fallback_free` true, `logical_visits` 48;
+- no OOM and no hang; record the peak memory per node (`e3_gates.json` `info.peak_mib`).
+
+Any red line or an out-of-memory error: stop, return C1 under `not-green-attempts/C1-$TAG/`, and do not start C2.
+The owner decides the next step.
+
+### C2. 100 steps (only after C1 is green; ask `--time=24:00:00`)
+
+```bash
+$SB --export=ALL,WORK=$WORK,THIS=$THIS,TAG=$TAG,ARITH=$ARITH,NCCL_EXTRA=$NCCL_EXTRA --time=24:00:00 \
+    $THIS/scripts/run_stage.sbatch $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/h6_strictc.sh
+```
+
+The same `TAG` is fine (C2's run directory has a different name). Time estimate: E3's H100 step was 402 s. On B200,
+arm C's 10-step smoke averaged 300 s per step against arm B's 178 s over the same first 10 steps (rollout 207 s vs 98 s).
+That gives about 1.5-1.7 x on H100, so **about 600-680 s per step and 17-19 h for 100 steps**, plus 30 min for setup,
+exports and reports. Progress checks as for E3 (`e3_eta.py` after steps 3 and 20, against arm A's H6 log and the job
+end). If "paired" says `over` at step 20, report it to the owner; do not stop the run on your own.
+
+C2 gates: as C1, over steps 0-99 (`e3c_gates.py`), and `reports/h100_strict_100_e2e.json` (= arm C, paired with arm A's
+`reports/h100_native_100_e2e.json`): `bit_mismatches` 0 on all 100 steps.
+
 ## Return
 
 Branch `handoff/h100-ink56-strict-results-20261204` (shared by the INK-56 handoffs), folder
@@ -383,6 +455,10 @@ Branch `handoff/h100-ink56-strict-results-20261204` (shared by the INK-56 handof
 empty), the job log renamed `job.out`, and the outputs of the two `e3_eta.py` checks (`eta_step3.txt`,
 `eta_step20.txt`). **Not sent:** `run/dump` (keep it on the cluster: about 4 GB, the reports are made from it),
 `run/hf`, `run/ckpt`, `run/out`, `ray_logs*/`, `triton/`, `tmp/`.
+
+**Arm C (this revision):** `results/miles-binding/C1-$TAG/` and `results/miles-binding/C2-$TAG/` (red:
+`not-green-attempts/C1-$TAG/` or `C2-$TAG/`), with the same file list as E3, plus `sglang_env.txt`, `c1_rc.txt` (C1),
+and the `sglang-gpu*` readback files (gzip each). C1 also sends `reports/view.log` and `reports/collect.log`.
 
 Other stages: the whole run directory except `triton/`, `tmp/`, `*/out/` and model weights; for M2 keep
 `*/dump/policy_loss_debug/` and `*/dump/rollout_data/`, `ray_logs*/`, `fr/`, `gpu_check_node*.txt`,
