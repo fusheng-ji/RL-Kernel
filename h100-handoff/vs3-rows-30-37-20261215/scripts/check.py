@@ -67,7 +67,9 @@ def r30(run: Path, ref: dict[str, Any], lines: list[str]) -> bool:
     )
     same = bool(cmp.get("identical"))
     n = len(a["digests"])
-    note = "" if n == ref["digest_keys"] else f"  FINDING: B200 {ref['digest_keys']}"
+    full = "absent" not in read(run / "real.txt")
+    want_keys = ref["digest_keys_full"] if full else ref["digest_keys"]
+    note = "" if n == want_keys else f"  FINDING: B200 {want_keys}"
     lines.append(
         f"two-process digests {'PASS' if same else 'FAIL'}: {n} keys identical={same}{note}"
     )

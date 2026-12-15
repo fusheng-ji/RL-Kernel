@@ -20,6 +20,13 @@ builds `_C` for sm_90 there and runs from it, so the checkout is never edited:
 needs no network. Row 30 reads the weights in the next section. The only other network use is a git fetch if a
 pinned commit is missing (exit 7 if that fails).
 
+Dry run on B200 (2 GPUs, one job, from the scripts at the commit before this README line): `r30` with both real arms PASS
+(20 tests, 279 digest keys identical across two processes, real y_proj Avatar Mini and Pro within tolerance, real encoder
+tables equal to the B200 reference), `r30` without weights ends `INCOMPLETE` with exit 5 and `real_encoder rc=5` in
+`rc.txt`, `r37` PASS at world 2 (TP 1 and 2 collective calls and payload bytes equal to B200). `collect.py` exit 0 on all
+three with no path, host, job id, private IP, GPU UUID or real-weight digest left. The gated encoder download (`w30`
+encoder part) could not be dry-run without a token and was not run; the Vidu part was verified against existing files.
+
 ## Weights for the row 30 real arms (full experiment)
 
 Row 30 runs the **real T5Gemma 9B encoder arm** and the **real `y_proj`** next to the tiny arms. Both need weights
