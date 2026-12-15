@@ -1,12 +1,15 @@
-# H100 results: #872 T25 vLLM R3 (handoff `81770b68a`), H12
+# H100 results: #872 T25 vLLM R3: H12 (handoff `81770b68a`) and H3X (handoff `620f5a906`)
 
 Run as the README's "Run on 4-GPU nodes": `stage.sh <RLK> <AREAL> <OUT> <MODEL> <GSM8K> H12 <CLUSTER_ENV>` in one step on node-a of a
 2 x 4 H100 allocation (the whole node, 4 GPUs; H1 on GPU 0, H2 on GPU 1), 2026-12-13 07:56-08:08 CET. Fresh checkouts, clean
 before and after (`rlk status after []`, `areal status after []`); nothing installed, no other variables set.
 
-**H3X is not in this commit.** It was not started at 07:55 CET (our own pre-check could not read the Ray worker step's cgroup
-memory.max), and at 16:28 CET it ended after 47 s with `H3-native exit=ray` / `H3-strict exit=ray` (`ray up: worker step
-exited`; the worker's `srun -w` got an empty host list). Reported separately; not rerun.
+**H3X** was run later, on 2026-12-13, on two 4-GPU nodes, and has its own sections below: two attempts that
+were not green because of our launch (an empty host list at 16:28 CET on `81770b68a`; an inherited `CUDA_HOME` that loaded
+libcudart 12 and 13 together, on `620f5a906`, 16:38-17:13 CET), and the green run on `620f5a906` with the job's node list
+set to both nodes and `CUDA_HOME` unset (17:16-17:41 CET, results commit `d86415972`). The two earlier attempts are not
+results of H3X; they are kept in `not-green-attempts/`. The H12 results in this file ran at `81770b68a`; the H3X green run
+ran at `620f5a906`.
 
 ## env.txt (H1; H2 the same lines, its last line `rlk status after []`)
 
