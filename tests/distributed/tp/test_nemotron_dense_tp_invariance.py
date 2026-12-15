@@ -14,6 +14,7 @@ import os
 import socket
 import sys
 import traceback
+import zlib
 from datetime import timedelta
 
 import pytest
@@ -90,7 +91,7 @@ def _shard(size: int, tp: int, rank: int) -> slice:
 
 
 def _row_case(name, k, n, t, tp, rank, collective, device):
-    seed = hash((name, t)) % (2**31)
+    seed = zlib.crc32(f"{name}:{t}".encode()) % (2**31)
     x = _randn((t, k), seed, device).requires_grad_()
     w = _randn((k, n), seed + 1, device, 0.05).requires_grad_()
     dy = _randn((t, n), seed + 2, device)
@@ -110,7 +111,7 @@ def _row_case(name, k, n, t, tp, rank, collective, device):
 
 
 def _col_case(name, k, n, t, tp, rank, collective, device):
-    seed = hash((name, t)) % (2**31)
+    seed = zlib.crc32(f"{name}:{t}".encode()) % (2**31)
     x = _randn((t, k), seed, device).requires_grad_()
     w = _randn((k, n), seed + 1, device, 0.05).requires_grad_()
     dy = _randn((t, n), seed + 2, device)
