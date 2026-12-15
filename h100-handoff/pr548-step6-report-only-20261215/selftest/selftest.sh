@@ -16,6 +16,9 @@ mkdir -p "$tmp/bin"
 printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$here/fake_python.py" > "$tmp/bin/fake-python"
 chmod +x "$tmp/bin/fake-python"
 py="$tmp/bin/fake-python"
+# The fake runs write a few KB, so the 150 GB disk guard of the real run would only measure
+# the free space of the temp disk. Case 7 sets its own MIN_FREE_GB to test the guard.
+export MIN_FREE_GB="${SELFTEST_MIN_FREE_GB:-1}"
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 

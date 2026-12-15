@@ -130,6 +130,8 @@ When the 20 h cap of step 3 is reached the runner stops before the next step
      (3 passed on B200) and
      `<trainer-python> -m pytest -rs -p no:cacheprovider tests/validation/models/ tests/integrations/engines/train/test_qwen3_ppo_checkpoint.py`.
    - `bash <handoff>/selftest/selftest.sh` must end with `PASS`.
+     It works in a temp directory and sets `MIN_FREE_GB=1` for its own runs, so a small
+     `/tmp` is fine. Do not export `MIN_FREE_GB` for step 3: the real run keeps 150.
    - **Any failure: stop and hand back.**
 
 3. **Step 6, report-only (one call, 20 h cap inside).**
