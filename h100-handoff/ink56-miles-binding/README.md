@@ -369,6 +369,77 @@ stamps and the epoch time stamps of the scrapes and readback on one clock; `repo
 Out of memory, a hang, or any red gate is a result: keep the run directory as it is, return it under
 `not-green-attempts/E3-$TAG/`, and do not rerun without a new `TAG` and the owner's word.
 
+## E-ladder. E3 at 1 and 10 steps (#879 arm B ladder, added 2026-12-16)
+
+The same strict arm B as E3, cut to 1 and to 10 GRPO steps, so #879 has strict runs at 1 / 10 / 100 steps (the 100-step
+rung is E3 `armb1211`). Same code (`rl_engine` / `tests` trees as in E3, step 2 of "Before starting"), same native
+launch layer, `<WORK>/h100.env` and `ARITH=v3`. The only change is the stage: `scripts/e2e/h6_short_strict.sh <N>`
+calls the native `lib_train.sh` `run_miles N` with `--dump-details` and no `--save` / `--save-hf` (the native
+`h6_run100.sh` fixes 100 steps, saves every 33 and exports 4 times). It keeps the `h6_` prefix, so `node_entry.sh`
+starts the same per-stage helpers; the live-checksum sidecar follows HF exports only and records no entry here. After
+the run (any exit code) it writes the gates with `E3_STEPS=N` and the strict collector report
+`reports/h100_strict_<N>_{perf,e2e}.json` (`scripts/e2e/e3_collect_steps.sh N`; no arm A report: the native H100
+short runs have no dump).
+
+**Paths.** As in section E, with one fresh `TAG` per rung (both must not appear under `<WORK>/runs/` or
+`<WORK>/ink56/`). One code clone may serve both rungs:
+
+```bash
+export WORK=<WORK> ARITH=v3 NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0
+export E3=$WORK/ink56/e3-ladder1216 RLK=$WORK/ink56/e3-ladder1216/rlk NATIVE=$WORK/ink56/e3-ladder1216/native
+export THIS=$NATIVE/h100-handoff/miles-inkling2-20261126
+```
+
+"Before starting" steps 1-2 and 5 of section E apply (`ls -d $E3` must fail; clone this branch at the handoff commit
+the coordinator sends and check the two trees; clone the native handoff at `f931a2b3e`; both nodes idle). Disk is
+small: the dump is about 40 MB per step, no checkpoints or exports.
+
+**Run.** N=1 and N=10, each in its own exclusive 2 x 4 allocation (they may run at the same time):
+
+```bash
+$SB --export=ALL,WORK=$WORK,THIS=$THIS,TAG=armb1s1216,ARITH=$ARITH,NCCL_EXTRA=$NCCL_EXTRA --time=01:30:00 \
+    $THIS/scripts/run_stage.sbatch $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/h6_short_strict.sh 1
+$SB --export=ALL,WORK=$WORK,THIS=$THIS,TAG=armb10s1216,ARITH=$ARITH,NCCL_EXTRA=$NCCL_EXTRA --time=03:30:00 \
+    $THIS/scripts/run_stage.sbatch $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/h6_short_strict.sh 10
+```
+
+The run directories are `$WORK/runs/h6_short_strict-armb1s1216` and `$WORK/runs/h6_short_strict-armb10s1216`
+(`RUN_DIR` below). Inside an existing allocation: `bash $THIS/scripts/run_stage.sbatch <stage> <N>` with `TAG` set, as
+in section E.
+
+**Time** (from E3 `armb1211`, same code and launch: launch to end of step 0 = 24.5 min, including model load and the
+first-step Triton compile; launch to end of step 9 = 1 h 49 min; steps 1-9 = 457-652 s each):
+
+| Rung | Run | Teardown, gates, report | Total wall | `--time` |
+|---|---|---|---|---|
+| N=1 | about 25 min | 5-10 min | **about 35 min** | `01:30:00` |
+| N=10 | about 1 h 50 min | 5-10 min | **about 2 h** | `03:30:00` |
+
+**Gates and report by hand** (on node 0 inside the container, with `WORK` set; the job already runs both, rerun only
+if they did not finish):
+
+```bash
+E3_STEPS=1  python3 $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/e3_gates.py $WORK/runs/h6_short_strict-armb1s1216
+E3_STEPS=10 python3 $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/e3_gates.py $WORK/runs/h6_short_strict-armb10s1216
+RUN=$WORK/runs/h6_short_strict-armb1s1216  bash $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/e3_collect_steps.sh 1
+RUN=$WORK/runs/h6_short_strict-armb10s1216 bash $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/e3_collect_steps.sh 10
+```
+
+**Expected.** `train_ok`, `env_ok`, `readback_ok`, `contract_ok` and `all_gates` True (trainer steps 0..N-1, every
+forward 48 visits and fallback-free, one contract). The train/rollout bit mismatches are not 0 (rollout is native
+SGLang, so `strict_zero_mismatch` is False for arm B by design). At N=1, `info.step_time_mean_1_on` is `None` (there
+is no step after the first) and the perf report has no samples (step 0 is the warm-up): not a failure. At N<=10 the
+first-10 and last-10 logprob gaps cover the same steps. `info.live_checksums` has no entry (no export). Any red gate,
+out of memory or hang: as in section E, keep the run and return it under `not-green-attempts/E3s-$TAG/`.
+
+**Return.** A local commit on a new results branch `handoff/h100-ink56-strict-results-ladder-20261216` (from the tip of
+`handoff/h100-ink56-strict-results-20261204`), folder `results/miles-binding/E3s-$TAG/`, with the files listed for E3
+under "Return" (`h6_rc.txt`, `e3_gates.{txt,json}`, `arith.txt`, `strict_launch_env.txt`, `e3_collect.log`,
+`reports/*.json`, `reports/view_strict/tz_offset.txt`, `readback/` gzipped, `run/train.log`, `run/h100_config.txt`,
+the per-node files, `job.out`; no `e3_eta.py` outputs) and the same exclusions (`run/dump` stays on the cluster).
+Redact as listed under "Return", with every path written as `<PATH>` (no `<HOME>`). Do not push: send the branch and
+commit to the coordinator.
+
 ## Return
 
 Branch `handoff/h100-ink56-strict-results-20261204` (shared by the INK-56 handoffs), folder
@@ -422,6 +493,8 @@ Before pushing:
 - `scripts/e2e/strict_stage.sh`: strict switch and provenance for one native stage (refuses without `ARITH` or on a used TAG).
 - `scripts/e2e/h6_strict.sh`: E3 = native `h6_run100.sh` + strict environment, then the gates and reports.
   `h3_strict.sh`, `h5_strict.sh`: the same for the native H3 / H5 stages (not part of this round).
+- `scripts/e2e/h6_short_strict.sh <N>`, `e3_collect_steps.sh <N>`: E-ladder (E3 at N steps, no checkpoints or
+  exports) and its strict collector report.
 - `scripts/e2e/e3_gates.py`, `e3_eta.py`, `e3_view.py`, `e3_collect.sh`: E3 gates, progress / projected end, one-clock
   view of a stage directory, and the #1048 collector reports for E3 and arm A.
 - `reference/b200-rollout0.pt`: rollout 0 of a B200 native Miles run (256 samples; prompts, responses, tokens,
