@@ -1,0 +1,23 @@
+# 2 x NVIDIA B200, torch 2.13.0+cu130, vLLM 0.30.0 (2026-11-23). Paths and process ids removed.
+
+== #747 at 5ed83bc8 (device guard), peer probe with main's _C (no guard)
+torch.AcceleratorError: CUDA error: an illegal memory access was encountered
+== #747 build at 5ed83bc8: build_rc=0
+== #747 peer probe with this branch's _C
+can_device_access_peer(0,1): True
+values equal: True
+rmsnorm kernel devices: [1]
+== #747 tests/ops/norm/test_rms_norm.py tests/runtime/test_kernel_registry.py
+72 passed, 72 skipped
+== #747 new test (launches_on_the_input_device) with main's _C
+E torch.AcceleratorError: CUDA error: an illegal memory access was encountered
+1 failed, 123 deselected
+
+== #751 at 7ae90772, -k "captured_full_support or sort_contract" + test_vllm_sort_top_k_top_p.py
+10 passed, 31 deselected
+== #751 tests/backends/cuda/test_decode_optimizations.py tests/integrations/engines/rollout/vllm
+3 failed, 80 passed, 27 skipped
+  (the 3 failures are test_strided_linear_forward_backward_matches_contiguous[*]; they fail the same way at main e9d52e95)
+
+== #749 at f7cd02f4, tests/ops/norm/test_reproducible_norm.py (single B200)
+18 passed, 1 skipped
