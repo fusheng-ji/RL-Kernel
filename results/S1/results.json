@@ -1,0 +1,114 @@
+{
+  "profile": "k31-sparse-attn-tree-fp32-v1",
+  "device": "NVIDIA H100",
+  "capability": "9.0",
+  "torch": "2.13.0+cu130",
+  "cuda": "13.0",
+  "python": "3.12.15",
+  "history": 8192,
+  "topk": 2048,
+  "layouts": {
+    "nonabsorbed": {
+      "heads": 16,
+      "hkv": 16,
+      "dq": 192,
+      "dv": 128
+    },
+    "absorbed": {
+      "heads": 16,
+      "hkv": 1,
+      "dq": 576,
+      "dv": 512
+    }
+  },
+  "consistency": {
+    "nonabsorbed": {
+      "strict": {
+        "bitwise_vs_golden_gpu": true,
+        "bitwise_vs_masked_reference": true,
+        "row_alone_vs_batch": true,
+        "shuffled_batch": true,
+        "doubled_batch": true,
+        "run_to_run": true,
+        "decode_equals_prefill": true,
+        "max_abs_err_vs_fp64": 3.168345577564402e-08
+      },
+      "native": {
+        "row_alone_vs_batch": false,
+        "shuffled_batch": true,
+        "doubled_batch": true,
+        "run_to_run": true,
+        "decode_equals_prefill": false,
+        "max_abs_err_vs_fp64": 0.0006182413920760021,
+        "bitwise_vs_strict": false
+      }
+    },
+    "absorbed": {
+      "strict": {
+        "bitwise_vs_golden_gpu": true,
+        "bitwise_vs_masked_reference": true,
+        "row_alone_vs_batch": true,
+        "shuffled_batch": true,
+        "doubled_batch": true,
+        "run_to_run": true,
+        "decode_equals_prefill": true,
+        "max_abs_err_vs_fp64": 2.5381340167281163e-07
+      },
+      "native": {
+        "row_alone_vs_batch": true,
+        "shuffled_batch": true,
+        "doubled_batch": true,
+        "run_to_run": true,
+        "decode_equals_prefill": true,
+        "max_abs_err_vs_fp64": 0.0017332229977321534,
+        "bitwise_vs_strict": false
+      }
+    }
+  },
+  "perf": {
+    "nonabsorbed": [
+      {
+        "tokens": 1,
+        "strict_ms": 0.41781794279813766,
+        "native_ms": 0.15179174952208996
+      },
+      {
+        "tokens": 16,
+        "strict_ms": 0.5955330445431173,
+        "native_ms": 0.4656241973862052
+      },
+      {
+        "tokens": 128,
+        "strict_ms": 1.7260534455999732,
+        "native_ms": 3.38896824978292
+      },
+      {
+        "tokens": 512,
+        "strict_ms": 6.684267893433571,
+        "native_ms": 13.40659010456875
+      }
+    ],
+    "absorbed": [
+      {
+        "tokens": 1,
+        "strict_ms": 0.08454760536551476,
+        "native_ms": 0.21338594378903508
+      },
+      {
+        "tokens": 16,
+        "strict_ms": 0.20501845283433795,
+        "native_ms": 0.33213135320693254
+      },
+      {
+        "tokens": 128,
+        "strict_ms": 1.4951981022022665,
+        "native_ms": 0.807548500597477
+      },
+      {
+        "tokens": 512,
+        "strict_ms": 5.5541989975608885,
+        "native_ms": 2.857336855959147
+      }
+    ]
+  }
+}
