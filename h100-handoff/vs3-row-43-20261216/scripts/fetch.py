@@ -3,10 +3,10 @@
 
     python fetch.py [--verify-only] --set vae <MODEL_ROOT>
 
-``reference/files.json`` pins every file by repo, commit, path, size and SHA-256: the Wan2.2 VAE, the
-LightVAE decoder and the audio VAE (about 3.6 GB, all public). Files already present with the right
-size and SHA-256 are kept; ``--verify-only`` never downloads. Exit 0 all verified, 5 hash/size mismatch
-or missing (verify-only), 6 download failed.
+``reference/files.json`` pins every file by repo, commit, path, size and SHA-256: the Wan2.2
+VAE, the LightVAE decoder and the audio VAE (about 3.6 GB, all public). Files already present
+with the right size and SHA-256 are kept; ``--verify-only`` never downloads. Exit 0 all
+verified, 5 hash/size mismatch or missing (verify-only), 6 download failed.
 """
 
 from __future__ import annotations
