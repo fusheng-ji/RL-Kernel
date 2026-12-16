@@ -1,0 +1,142 @@
+[tp_invariance] tp=1 T=1 dense OK 5.1s, lm_head OK 3.3s
+[tp_invariance] tp=1 T=5 dense OK 4.3s, lm_head OK 3.2s
+[tp_invariance] tp=1 T=32 dense OK 4.3s, lm_head OK 3.2s
+[tp_invariance] tp=1 T=130 dense OK 4.4s, lm_head OK 3.2s
+<PATH>/lib/python3.12/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[rank0]:[W1217 00:53:41.212575910 ProcessGroupNCCL.cpp:5276] Guessing device ID based on global rank. This can cause a hang if rank to GPU mapping is heterogeneous. You can specify device_id in init_process_group()
+Traceback (most recent call last):
+  File "<PATH>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 290, in _worker
+    _row_case(name, k, n, t, tp, rank, coll, device)
+  File "<PATH>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 127, in _row_case
+    _eq(f"{tag} dx", xr.grad, dx_ref[:, sl])
+  File "<PATH>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 100, in _eq
+    raise AssertionError(
+AssertionError: routed_expert_down T=1 tp=2 dx: not bitwise equal, 638/928 differ, max abs 9.375e-02
+Traceback (most recent call last):
+  File "<PATH>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 290, in _worker
+    _row_case(name, k, n, t, tp, rank, coll, device)
+  File "<PATH>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 127, in _row_case
+    _eq(f"{tag} dx", xr.grad, dx_ref[:, sl])
+  File "<PATH>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 100, in _eq
+    raise AssertionError(
+AssertionError: routed_expert_down T=1 tp=2 dx: not bitwise equal, 649/928 differ, max abs 6.250e-02
+W1217 00:53:46.110000 1771144 <PATH>:165] Terminating process 1771212 via signal SIGTERM
+W1217 00:53:46.112000 1771144 <PATH>:165] Terminating process 1771213 via signal SIGTERM
+W1217 00:53:46.112000 1771144 <PATH>:165] Terminating process 1771214 via signal SIGTERM
+F
+=================================== FAILURES ===================================
+_________________ test_nemotron_dense_layers_tp_invariant_cuda _________________
+
+    def test_nemotron_dense_layers_tp_invariant_cuda() -> None:
+>       mp.spawn(_worker, args=(_free_port(),), nprocs=_WORLD, join=True)
+
+tests/distributed/tp/test_nemotron_dense_tp_invariance.py:319: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+<PATH>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:340: in spawn
+    return start_processes(fn, args, nprocs, join, daemon, start_method="spawn")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<PATH>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:296: in start_processes
+    while not context.join():
+              ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <torch.multiprocessing.spawn.ProcessContext object at 0x76ed3ab90800>
+timeout = None, grace_period = None
+
+    def join(self, timeout: float | None = None, grace_period: float | None = None):
+        r"""Join one or more processes within spawn context.
+    
+        Attempt to join one or more processes in this spawn context.
+        If one of them exited with a non-zero exit status, this function
+        kills the remaining processes (optionally with a grace period)
+        and raises an exception with the cause of the first process exiting.
+    
+        Returns ``True`` if all processes have been joined successfully,
+        ``False`` if there are more processes that need to be joined.
+    
+        Args:
+            timeout (float): Wait this long (in seconds) before giving up on waiting.
+            grace_period (float): When any processes fail, wait this long (in seconds)
+                for others to shutdown gracefully before terminating them. If they
+                still don't exit, wait another grace period before killing them.
+        """
+        # Ensure this function can be called even when we're done.
+        if len(self.sentinels) == 0:
+            return True
+    
+        # Wait for any process to fail or all of them to succeed.
+        ready = multiprocessing.connection.wait(
+            self.sentinels.keys(),
+            timeout=timeout,
+        )
+    
+        error_index = None
+        for sentinel in ready:
+            index = self.sentinels.pop(sentinel)
+            process = self.processes[index]
+            process.join()
+            if process.exitcode != 0:
+                error_index = index
+                break
+    
+        # Return if there was no error.
+        if error_index is None:
+            # Return whether or not all processes have been joined.
+            return len(self.sentinels) == 0
+        # An error occurred. Clean-up all processes before returning.
+        # First, allow a grace period for processes to shutdown themselves.
+        if grace_period is not None:
+            self._join_procs_with_timeout(grace_period)
+        # Then, terminate processes that are still alive. Try SIGTERM first.
+        for process in self.processes:
+            if process.is_alive():
+                log.warning("Terminating process %s via signal SIGTERM", process.pid)
+                process.terminate()
+    
+        # Try SIGKILL if the process isn't going down after another grace_period.
+        # The reason is related to python signal handling is limited
+        # to main thread and if that is in c/c++ land and stuck it won't
+        # to handle it. We have seen processes getting stuck not handling
+        # SIGTERM for the above reason.
+        self._join_procs_with_timeout(30 if grace_period is None else grace_period)
+        for process in self.processes:
+            if process.is_alive():
+                log.warning(
+                    "Unable to shutdown process %s via SIGTERM , forcefully exiting via SIGKILL",
+                    process.pid,
+                )
+                process.kill()
+            process.join()
+    
+        # The file will only be created if the process crashed.
+        failed_process = self.processes[error_index]
+        if not os.access(self.error_files[error_index], os.R_OK):
+            exitcode = self.processes[error_index].exitcode
+            if exitcode < 0:
+                try:
+                    name = signal.Signals(-exitcode).name
+                except ValueError:
+                    name = f"<Unknown signal {-exitcode}>"
+                raise ProcessExitedException(
+                    f"process {error_index:d} terminated with signal {name}",
+                    error_index=error_index,
+                    error_pid=failed_process.pid,
+                    exit_code=exitcode,
+                    signal_name=name,
+                )
+            else:
+>               raise ProcessExitedException(
+                    f"process {error_index:d} terminated with exit code {exitcode:d}",
+                    error_index=error_index,
+                    error_pid=failed_process.pid,
+                    exit_code=exitcode,
+                )
+E               torch.multiprocessing.spawn.ProcessExitedException: process 0 terminated with exit code 1
+
+<PATH>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:200: ProcessExitedException
+------------------------------ Captured log call -------------------------------
+WARNING  torch.multiprocessing.spawn:spawn.py:165 Terminating process 1771212 via signal SIGTERM
+WARNING  torch.multiprocessing.spawn:spawn.py:165 Terminating process 1771213 via signal SIGTERM
+WARNING  torch.multiprocessing.spawn:spawn.py:165 Terminating process 1771214 via signal SIGTERM
+1 failed in 50.01s
