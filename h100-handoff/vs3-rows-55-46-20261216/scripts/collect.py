@@ -68,6 +68,7 @@ def main() -> int:
     if paths.exists():
         subs += [(line.strip(), "<SRC>") for line in paths.read_text().splitlines() if line.strip()]
         subs.sort(key=lambda s: -len(s[0]))
+    pyhome = re.compile(r"/\S*?/cpython-[\w.+-]+")  # uv-managed base interpreter, shown in tracebacks
     tmp = re.compile(r"/\S*?/vs3g-[\w.-]+")
     site = re.compile(r"(?<![\w.>-])/\S*?/(site|dist)-packages/")
     host = re.compile(r"^(\s*host\s*:\s*)\S+\s*$", re.M)
@@ -98,6 +99,7 @@ def main() -> int:
         for old, new in subs:
             text = text.replace(old, new)
         text = tmp.sub("<SRC>", text)
+        text = pyhome.sub("<PYTHON>", text)
         text = site.sub("<ENV>/site-packages/", text)
         text = host.sub(r"\1<HOST>", text)
         text = uuid.sub("<GPU-UUID>", text)
