@@ -28,9 +28,11 @@ Every strict function only runs once a Kimi-K3/K3.1 model module is loaded (``k3
 counts a visit in the trainer readback. Under ``v1``-``v3`` (or a ``native`` override) the native
 function runs and counts a ``native`` visit, so a run shows which seams it reached.
 
-Known limits (recorded in the readback under ``limits``): routed-expert LoRA deltas are not
-applied inside the strict MoE block (at step 0 every LoRA B is zero, so step 0 is exact), CP > 1
-is refused by the MLA block, and backward passes are autograd-correct but not strict.
+LoRA: the dense adapters (Miles' native LoRA: ``F.linear`` down / up, ``torch.add(alpha=s)``)
+already run on the strict ``gemm`` / ``tp_reduce`` seams; the routed-expert adapters are applied
+inside the strict MoE block (:func:`_expert_lora`) in the same order. The SGLang seams follow
+each layer's order (``full_seams``). Known limits: single-adapter only, no LoRA dropout, CP > 1 is
+refused by the MLA block, and backward passes are autograd-correct but not strict.
 """
 
 from __future__ import annotations
@@ -352,6 +354,32 @@ def _expert_weights(experts: Any, i: int) -> tuple[torch.Tensor, torch.Tensor, t
     return w13[:half], w13[half:], w2
 
 
+def _expert_lora(experts: Any, i: int) -> sm.ExpertLoRA | None:
+    """Local expert ``i``'s routed-expert LoRA from Miles' grouped adapters
+    (``lora_fc1_adapter``: shared ``w1_A / w3_A``, per-expert ``w1_B / w3_B``;
+    ``lora_fc2_adapter``: per-expert ``w2_A``, shared ``w2_B``), or ``None`` without adapters.
+    The strict block replaces the grouped linears' forwards, so it applies them itself."""
+    fc1 = getattr(experts, "lora_fc1_adapter", None)
+    fc2 = getattr(experts, "lora_fc2_adapter", None)
+    if fc1 is None and fc2 is None:
+        return None
+    for adapter in (fc1, fc2):
+        if adapter is None:
+            continue
+        if not hasattr(adapter, "context"):
+            raise RuntimeError("strict Kimi-K3.1 moe: multi-LoRA expert adapters are not supported")
+        if adapter.context.lora.dropout and experts.training:
+            raise RuntimeError("strict Kimi-K3.1 moe: LoRA dropout is not supported")
+    scale = float(next(a for a in (fc1, fc2) if a is not None).context.lora.scale)
+    lora = sm.ExpertLoRA(scale=scale)
+    if fc1 is not None:
+        lora.a13 = torch.cat([fc1.w1_A, fc1.w3_A], dim=0)
+        lora.b1, lora.b3 = fc1.w1_B[i], fc1.w3_B[i]
+    if fc2 is not None:
+        lora.a2, lora.b2 = fc2.w2_A[i], fc2.w2_B
+    return lora
+
+
 def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
     import torch.distributed as dist
     import torch.distributed.nn.functional as dnn
@@ -407,7 +435,10 @@ def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
         for e, tok, slot in sm.expert_plan(ids_all, lo, hi):
             w1, w3, w2 = _expert_weights(experts, e - lo)
             tok_d, slot_d = tok.to(x_all.device), slot.to(x_all.device)
-            o = sm.expert_mlp(x_all[tok_d], w1, w3, w2, sm.SITU_BETA, sm.SITU_LINEAR_BETA)
+            o = sm.expert_mlp(
+                x_all[tok_d], w1, w3, w2, sm.SITU_BETA, sm.SITU_LINEAR_BETA,
+                _expert_lora(experts, e - lo),
+            )  # fmt: skip
             out_local.index_put_((tok_d, slot_d), o)
         if ep > 1:
             recv = torch.empty_like(out_local)
@@ -427,7 +458,6 @@ def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
         shared = self.shared_experts_compute(hidden_states)
         out = up.reshape(shape) + shared.reshape(shape)
         _visit("moe", "MoELayer.forward")
-        st.readback.note_limit("moe: routed-expert LoRA deltas not applied (exact at step 0)")
         return out, None
 
     setattr(forward, _PATCHED, native)
