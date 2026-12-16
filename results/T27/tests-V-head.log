@@ -1,0 +1,987 @@
+........................................................................ [ 50%]
+........sssssssss...FFFFFFFFFFFF...F.F.F.F.F.F.F.F.F.F.FFF.............. [100%]
+=================================== FAILURES ===================================
+______ test_rhs_transposed_layout_matches_legacy_forward_bitwise[shape0] _______
+
+shape = (128, 128, 128)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (128, 128, 128),  # aligned SM90 path
+            (31, 128, 128),  # SM90 M padding
+            (31, 70, 65),  # scalar fallback
+        ],
+    )
+    def test_rhs_transposed_layout_matches_legacy_forward_bitwise(shape):
+        torch.manual_seed(20)
+        M, K, N = shape
+        a = _rand(M, K)
+        bt = _rand(N, K)
+    
+>       expected = _C.det_gemm_fwd(a, bt.t().contiguous())
+                   ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+tests/ops/gemm/test_det_gemm.py:323: AttributeError
+______ test_rhs_transposed_layout_matches_legacy_forward_bitwise[shape1] _______
+
+shape = (31, 128, 128)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (128, 128, 128),  # aligned SM90 path
+            (31, 128, 128),  # SM90 M padding
+            (31, 70, 65),  # scalar fallback
+        ],
+    )
+    def test_rhs_transposed_layout_matches_legacy_forward_bitwise(shape):
+        torch.manual_seed(20)
+        M, K, N = shape
+        a = _rand(M, K)
+        bt = _rand(N, K)
+    
+>       expected = _C.det_gemm_fwd(a, bt.t().contiguous())
+                   ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+tests/ops/gemm/test_det_gemm.py:323: AttributeError
+______ test_rhs_transposed_layout_matches_legacy_forward_bitwise[shape2] _______
+
+shape = (31, 70, 65)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (128, 128, 128),  # aligned SM90 path
+            (31, 128, 128),  # SM90 M padding
+            (31, 70, 65),  # scalar fallback
+        ],
+    )
+    def test_rhs_transposed_layout_matches_legacy_forward_bitwise(shape):
+        torch.manual_seed(20)
+        M, K, N = shape
+        a = _rand(M, K)
+        bt = _rand(N, K)
+    
+>       expected = _C.det_gemm_fwd(a, bt.t().contiguous())
+                   ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+tests/ops/gemm/test_det_gemm.py:323: AttributeError
+______ test_rhs_transposed_materializes_unaligned_contiguous_view_for_tma ______
+
+    def test_rhs_transposed_materializes_unaligned_contiguous_view_for_tma():
+        torch.manual_seed(23)
+        M, K, N = 128, 128, 128
+        a = _rand(M, K)
+        storage = _rand(N * K + 1)
+        bt = storage[1:].view(N, K)
+        assert bt.is_contiguous()
+        assert bt.data_ptr() % 16 != 0
+    
+>       expected = _C.det_gemm_fwd(a, bt.t().contiguous())
+                   ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+tests/ops/gemm/test_det_gemm.py:340: AttributeError
+________ test_transposed_db_is_bitwise_and_canonical_contiguous[shape0] ________
+
+shape = (1, 128, 128)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (1, 128, 128),  # short-K tiled backward path
+            (8, 128, 128),  # short-K tiled backward path
+            (128, 128, 128),  # aligned SM90 path
+            (128, 96, 64),  # SM90 logical-M padding and dim-1 crop
+            (31, 70, 65),  # scalar fallback
+        ],
+    )
+    def test_transposed_db_is_bitwise_and_canonical_contiguous(shape):
+        torch.manual_seed(21)
+        tokens, in_features, out_features = shape
+        a = _rand(tokens, in_features)
+        dc = _rand(tokens, out_features)
+    
+>       expected = _C.det_gemm_db(a, dc).t().contiguous()
+                   ^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_db'
+
+tests/ops/gemm/test_det_gemm.py:362: AttributeError
+________ test_transposed_db_is_bitwise_and_canonical_contiguous[shape1] ________
+
+shape = (8, 128, 128)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (1, 128, 128),  # short-K tiled backward path
+            (8, 128, 128),  # short-K tiled backward path
+            (128, 128, 128),  # aligned SM90 path
+            (128, 96, 64),  # SM90 logical-M padding and dim-1 crop
+            (31, 70, 65),  # scalar fallback
+        ],
+    )
+    def test_transposed_db_is_bitwise_and_canonical_contiguous(shape):
+        torch.manual_seed(21)
+        tokens, in_features, out_features = shape
+        a = _rand(tokens, in_features)
+        dc = _rand(tokens, out_features)
+    
+>       expected = _C.det_gemm_db(a, dc).t().contiguous()
+                   ^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_db'
+
+tests/ops/gemm/test_det_gemm.py:362: AttributeError
+________ test_transposed_db_is_bitwise_and_canonical_contiguous[shape2] ________
+
+shape = (128, 128, 128)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (1, 128, 128),  # short-K tiled backward path
+            (8, 128, 128),  # short-K tiled backward path
+            (128, 128, 128),  # aligned SM90 path
+            (128, 96, 64),  # SM90 logical-M padding and dim-1 crop
+            (31, 70, 65),  # scalar fallback
+        ],
+    )
+    def test_transposed_db_is_bitwise_and_canonical_contiguous(shape):
+        torch.manual_seed(21)
+        tokens, in_features, out_features = shape
+        a = _rand(tokens, in_features)
+        dc = _rand(tokens, out_features)
+    
+>       expected = _C.det_gemm_db(a, dc).t().contiguous()
+                   ^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_db'
+
+tests/ops/gemm/test_det_gemm.py:362: AttributeError
+________ test_transposed_db_is_bitwise_and_canonical_contiguous[shape3] ________
+
+shape = (128, 96, 64)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (1, 128, 128),  # short-K tiled backward path
+            (8, 128, 128),  # short-K tiled backward path
+            (128, 128, 128),  # aligned SM90 path
+            (128, 96, 64),  # SM90 logical-M padding and dim-1 crop
+            (31, 70, 65),  # scalar fallback
+        ],
+    )
+    def test_transposed_db_is_bitwise_and_canonical_contiguous(shape):
+        torch.manual_seed(21)
+        tokens, in_features, out_features = shape
+        a = _rand(tokens, in_features)
+        dc = _rand(tokens, out_features)
+    
+>       expected = _C.det_gemm_db(a, dc).t().contiguous()
+                   ^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_db'
+
+tests/ops/gemm/test_det_gemm.py:362: AttributeError
+________ test_transposed_db_is_bitwise_and_canonical_contiguous[shape4] ________
+
+shape = (31, 70, 65)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (1, 128, 128),  # short-K tiled backward path
+            (8, 128, 128),  # short-K tiled backward path
+            (128, 128, 128),  # aligned SM90 path
+            (128, 96, 64),  # SM90 logical-M padding and dim-1 crop
+            (31, 70, 65),  # scalar fallback
+        ],
+    )
+    def test_transposed_db_is_bitwise_and_canonical_contiguous(shape):
+        torch.manual_seed(21)
+        tokens, in_features, out_features = shape
+        a = _rand(tokens, in_features)
+        dc = _rand(tokens, out_features)
+    
+>       expected = _C.det_gemm_db(a, dc).t().contiguous()
+                   ^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_db'
+
+tests/ops/gemm/test_det_gemm.py:362: AttributeError
+___ test_da_physical_transpose_contract_matches_legacy_path_bitwise[shape0] ____
+
+shape = (128, 128, 128)
+
+    @pytest.mark.parametrize("shape", [(128, 128, 128), (31, 70, 65)])
+    def test_da_physical_transpose_contract_matches_legacy_path_bitwise(shape):
+        torch.manual_seed(22)
+        M, K, N = shape
+        dc = _rand(M, N)
+        b = _rand(K, N)
+    
+>       expected = _C.det_gemm_fwd(dc, b.t().contiguous())
+                   ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+tests/ops/gemm/test_det_gemm.py:378: AttributeError
+___ test_da_physical_transpose_contract_matches_legacy_path_bitwise[shape1] ____
+
+shape = (31, 70, 65)
+
+    @pytest.mark.parametrize("shape", [(128, 128, 128), (31, 70, 65)])
+    def test_da_physical_transpose_contract_matches_legacy_path_bitwise(shape):
+        torch.manual_seed(22)
+        M, K, N = shape
+        dc = _rand(M, N)
+        b = _rand(K, N)
+    
+>       expected = _C.det_gemm_fwd(dc, b.t().contiguous())
+                   ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+tests/ops/gemm/test_det_gemm.py:378: AttributeError
+____________ test_forward_batch_invariance[cuda-deterministic_gemm] ____________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    def test_forward_batch_invariance(name, gemm):
+        # A row's output must not change when other rows join the batch.
+        torch.manual_seed(0)
+        K, N = 4096, 4096
+        b = _rand(K, N)
+        row = _rand(1, K)
+>       out1 = gemm(row, b)
+               ^^^^^^^^^^^^
+
+tests/ops/gemm/test_det_gemm.py:391: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52a350>
+a = tensor([[ 0.5898,  0.8945, -0.2139,  ..., -0.3203, -0.4082, -0.7148]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[-0.9258, -0.4258, -2.6406,  ...,  1.6016, -1.0703,  1.6016],
+        [ 2.2969,  0.1514,  2.0625,  ..., -0.433...],
+        [-0.2617, -0.0938,  0.6992,  ...,  0.0923, -1.3047, -0.3203]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+____________ test_forward_chunked_prefill[cuda-deterministic_gemm] _____________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    def test_forward_chunked_prefill(name, gemm):
+        # Splitting M then concatenating must match the full GEMM bitwise.
+        torch.manual_seed(1)
+        M, K, N = 256, 4096, 4096
+        a, b = _rand(M, K), _rand(K, N)
+>       full = gemm(a, b)
+               ^^^^^^^^^^
+
+tests/ops/gemm/test_det_gemm.py:425: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52aa50>
+a = tensor([[-0.2969,  2.6719, -0.1406,  ..., -0.2256,  0.2090, -0.1387],
+        [ 0.9492,  0.5156,  1.9297,  ...,  1.789...],
+        [ 1.6484, -0.9766,  0.5742,  ..., -0.0679, -0.8633,  0.5586]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[-0.6328, -0.6445, -0.6406,  ..., -0.1650,  0.4199,  0.2559],
+        [-1.2891, -0.1738,  0.2031,  ...,  0.726...],
+        [-0.2559,  0.0674, -0.3066,  ...,  1.1953, -0.7344,  0.7500]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+___________ test_forward_padding_invariance[cuda-deterministic_gemm] ___________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    def test_forward_padding_invariance(name, gemm):
+        # Padding rows must not affect valid rows' output.
+        torch.manual_seed(2)
+        M, K, N = 100, 4096, 4096
+        a, b = _rand(M, K), _rand(K, N)
+>       base = gemm(a, b)
+               ^^^^^^^^^^
+
+tests/ops/gemm/test_det_gemm.py:436: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52a450>
+a = tensor([[ 0.0223, -0.5781,  0.7070,  ..., -1.6406,  1.5312,  0.9961],
+        [-0.1973, -1.1797,  1.3984,  ..., -0.400...],
+        [ 1.4375,  0.1572, -0.3359,  ..., -0.3828,  1.0156, -0.6719]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[ 2.2656,  1.3516, -1.4453,  ...,  0.2266,  0.3262,  0.2119],
+        [ 1.3672, -0.0242,  0.3496,  ..., -0.020...],
+        [-0.9570, -0.2949, -0.3926,  ..., -0.9688,  0.3340, -0.6875]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+______________ test_forward_correctness[cuda-deterministic_gemm] _______________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    def test_forward_correctness(name, gemm):
+        torch.manual_seed(3)
+        M, K, N = 128, 2048, 2048
+        a, b = _rand(M, K), _rand(K, N)
+>       out = gemm(a, b).float()
+              ^^^^^^^^^^
+
+tests/ops/gemm/test_det_gemm.py:447: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52af50>
+a = tensor([[ 0.4258, -0.7500, -1.1875,  ..., -0.3555, -0.1768, -0.3984],
+        [-0.8164,  0.0270, -0.8242,  ...,  0.800...],
+        [ 0.5469, -0.2695,  0.4668,  ...,  0.7656, -0.3555, -0.3086]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[-0.5156, -0.2217, -0.5586,  ...,  2.0156,  0.2656,  0.3242],
+        [-0.6172,  0.8125, -0.0444,  ..., -0.906...],
+        [-0.1807, -0.8047, -0.2812,  ..., -0.0605,  1.6250,  0.5000]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+___________ test_backward_batch_invariance[cuda-deterministic_gemm] ____________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    def test_backward_batch_invariance(name, gemm):
+        # dA for a row must be invariant to the surrounding batch.
+        torch.manual_seed(4)
+        K, N = 2048, 2048
+        b = _rand(K, N)
+        row = _rand(1, K).requires_grad_(True)
+>       gemm(row, b).sum().backward()
+        ^^^^^^^^^^^^
+
+tests/ops/gemm/test_det_gemm.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52b550>
+a = tensor([[ 0.4648,  0.6797, -0.5859,  ...,  1.2969, -0.9688,  0.2812]],
+       device='cuda:0', dtype=torch.bfloat16, requires_grad=True)
+b = tensor([[-1.9531, -0.0605, -0.3398,  ...,  0.8867, -0.6875,  0.9219],
+        [-0.3203,  0.7773,  0.8789,  ..., -0.765...],
+        [-0.5391, -1.5078, -0.4473,  ..., -0.5859,  0.2295,  1.2188]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+______________ test_backward_correctness[cuda-deterministic_gemm] ______________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    def test_backward_correctness(name, gemm):
+        torch.manual_seed(5)
+        M, K, N = 64, 1024, 1024
+        a = _rand(M, K).requires_grad_(True)
+        b = _rand(K, N).requires_grad_(True)
+        g = _rand(M, N)
+>       gemm(a, b).backward(g)
+        ^^^^^^^^^^
+
+tests/ops/gemm/test_det_gemm.py:477: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52aa50>
+a = tensor([[ 0.3105,  1.2188,  0.7734,  ..., -1.1172, -0.5664, -0.3984],
+        [-0.6406, -0.9531,  0.2988,  ...,  0.539...  0.0309,  0.0781,  ...,  0.9062, -0.1953, -0.3594]],
+       device='cuda:0', dtype=torch.bfloat16, requires_grad=True)
+b = tensor([[ 1.2109, -0.6133,  1.4844,  ...,  0.4414, -0.8281,  0.7539],
+        [-1.4922, -0.6758, -2.8125,  ..., -1.414... -0.8945, -0.4531,  ...,  0.9766,  0.2070,  0.4199]],
+       device='cuda:0', dtype=torch.bfloat16, requires_grad=True)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+________ test_target_shapes_invariance[shape0-cuda-deterministic_gemm] _________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+shape = (4096, 4096, 12288)
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (4096, 4096, 12288),  # qkv
+            (4096, 4096, 4096),  # o_proj
+            (4096, 4096, 14336),  # mlp_up
+            (4096, 14336, 4096),  # mlp_dn
+            (4096, 4096, 32000),  # lm_head
+        ],
+    )
+    def test_target_shapes_invariance(name, gemm, shape):
+        # Standard-Transformer projection shapes stay batch-invariant.
+        torch.manual_seed(6)
+        M, K, N = shape
+        b = _rand(K, N)
+        row = _rand(1, K)
+        big = _rand(64, K)
+        big[0] = row[0]
+        assert torch.equal(
+>           gemm(row, b)[0], gemm(big, b)[0]
+            ^^^^^^^^^^^^
+        ), f"{name}: batch-invariance broken at shape {shape}"
+
+tests/ops/gemm/test_det_gemm.py:516: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d386250>
+a = tensor([[-0.1875, -0.5078, -0.7500,  ...,  0.3379, -0.0500,  2.3906]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[ 0.4316, -0.4434,  0.0811,  ..., -0.7188, -0.3770,  0.4199],
+        [ 0.7578,  0.1523,  3.0625,  ..., -0.562...],
+        [-0.4043,  0.8359, -1.6719,  ...,  0.1787, -1.4688, -1.1953]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+________ test_target_shapes_invariance[shape1-cuda-deterministic_gemm] _________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+shape = (4096, 4096, 4096)
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (4096, 4096, 12288),  # qkv
+            (4096, 4096, 4096),  # o_proj
+            (4096, 4096, 14336),  # mlp_up
+            (4096, 14336, 4096),  # mlp_dn
+            (4096, 4096, 32000),  # lm_head
+        ],
+    )
+    def test_target_shapes_invariance(name, gemm, shape):
+        # Standard-Transformer projection shapes stay batch-invariant.
+        torch.manual_seed(6)
+        M, K, N = shape
+        b = _rand(K, N)
+        row = _rand(1, K)
+        big = _rand(64, K)
+        big[0] = row[0]
+        assert torch.equal(
+>           gemm(row, b)[0], gemm(big, b)[0]
+            ^^^^^^^^^^^^
+        ), f"{name}: batch-invariance broken at shape {shape}"
+
+tests/ops/gemm/test_det_gemm.py:516: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52aa50>
+a = tensor([[ 1.8281, -0.8242, -1.8047,  ...,  0.3711, -0.0457, -0.6562]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[ 4.3164e-01, -4.4336e-01,  8.1055e-02,  ...,  3.6523e-01,
+         -1.9219e+00,  7.5781e-01],
+        [ 1.421...2.8906e-01,  2.0117e-01,  ...,  1.5000e+00,
+          1.7812e+00,  2.3926e-01]], device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+________ test_target_shapes_invariance[shape2-cuda-deterministic_gemm] _________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+shape = (4096, 4096, 14336)
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (4096, 4096, 12288),  # qkv
+            (4096, 4096, 4096),  # o_proj
+            (4096, 4096, 14336),  # mlp_up
+            (4096, 14336, 4096),  # mlp_dn
+            (4096, 4096, 32000),  # lm_head
+        ],
+    )
+    def test_target_shapes_invariance(name, gemm, shape):
+        # Standard-Transformer projection shapes stay batch-invariant.
+        torch.manual_seed(6)
+        M, K, N = shape
+        b = _rand(K, N)
+        row = _rand(1, K)
+        big = _rand(64, K)
+        big[0] = row[0]
+        assert torch.equal(
+>           gemm(row, b)[0], gemm(big, b)[0]
+            ^^^^^^^^^^^^
+        ), f"{name}: batch-invariance broken at shape {shape}"
+
+tests/ops/gemm/test_det_gemm.py:516: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d385d50>
+a = tensor([[-1.5625, -1.7344, -1.0312,  ..., -1.1953, -0.2852, -0.8867]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[ 0.4316, -0.4434,  0.0811,  ...,  1.0938, -1.5078,  1.1250],
+        [ 0.6758, -2.2812,  0.2393,  ...,  0.114...],
+        [ 0.2422,  1.0469,  0.7578,  ...,  1.4297,  0.7969, -2.1406]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+________ test_target_shapes_invariance[shape3-cuda-deterministic_gemm] _________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+shape = (4096, 14336, 4096)
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (4096, 4096, 12288),  # qkv
+            (4096, 4096, 4096),  # o_proj
+            (4096, 4096, 14336),  # mlp_up
+            (4096, 14336, 4096),  # mlp_dn
+            (4096, 4096, 32000),  # lm_head
+        ],
+    )
+    def test_target_shapes_invariance(name, gemm, shape):
+        # Standard-Transformer projection shapes stay batch-invariant.
+        torch.manual_seed(6)
+        M, K, N = shape
+        b = _rand(K, N)
+        row = _rand(1, K)
+        big = _rand(64, K)
+        big[0] = row[0]
+        assert torch.equal(
+>           gemm(row, b)[0], gemm(big, b)[0]
+            ^^^^^^^^^^^^
+        ), f"{name}: batch-invariance broken at shape {shape}"
+
+tests/ops/gemm/test_det_gemm.py:516: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d384850>
+a = tensor([[-1.5625, -1.7344, -1.0312,  ..., -1.8203,  0.0154, -0.3242]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[ 0.4316, -0.4434,  0.0811,  ...,  0.3652, -1.9219,  0.7578],
+        [ 1.4219, -1.8672,  0.7578,  ...,  0.063...],
+        [-0.7930, -0.1826,  0.8711,  ...,  1.4297,  0.7969, -2.1406]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+________ test_target_shapes_invariance[shape4-cuda-deterministic_gemm] _________
+
+name = 'cuda', gemm = <function deterministic_gemm at 0x758f8bbeb560>
+shape = (4096, 4096, 32000)
+
+    @pytest.mark.parametrize("name,gemm", _BACKENDS)
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (4096, 4096, 12288),  # qkv
+            (4096, 4096, 4096),  # o_proj
+            (4096, 4096, 14336),  # mlp_up
+            (4096, 14336, 4096),  # mlp_dn
+            (4096, 4096, 32000),  # lm_head
+        ],
+    )
+    def test_target_shapes_invariance(name, gemm, shape):
+        # Standard-Transformer projection shapes stay batch-invariant.
+        torch.manual_seed(6)
+        M, K, N = shape
+        b = _rand(K, N)
+        row = _rand(1, K)
+        big = _rand(64, K)
+        big[0] = row[0]
+        assert torch.equal(
+>           gemm(row, b)[0], gemm(big, b)[0]
+            ^^^^^^^^^^^^
+        ), f"{name}: batch-invariance broken at shape {shape}"
+
+tests/ops/gemm/test_det_gemm.py:516: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52b550>
+a = tensor([[ 0.5703, -0.2373, -1.4219,  ..., -1.8203,  0.4219, -0.3047]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[ 0.4316, -0.4434,  0.0811,  ...,  1.2734, -0.8555,  1.4297],
+        [-1.9062, -0.1846, -0.4922,  ..., -0.124...],
+        [-1.3984,  0.4453, -0.2676,  ...,  0.0410,  0.6523,  1.0469]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+_____________________ test_cuda_scalar_tree_handles_deep_k _____________________
+
+    @pytest.mark.cuda_only
+    def test_cuda_scalar_tree_handles_deep_k():
+        """K=14336 used to overflow the 1 KB device stack of the recursive tree."""
+        torch.manual_seed(11)
+        # N=65 fails the SM90 N%BN == 0 gate, so the scalar tree runs on every
+        # build; the SM90 path deliberately uses 32-wide leaves and is only
+        # compared against itself by the batch-invariance suites.
+        M, K, N = 1, 14336, 65
+        a = _rand(M, K)
+        b = _rand(K, N)
+>       out = deterministic_gemm(a, b)
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/gemm/test_det_gemm.py:530: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52b650>
+a = tensor([[-0.1201, -0.7109, -0.6055,  ...,  0.1113,  1.6641,  1.3047]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[-1.2734,  0.3438,  0.5820,  ...,  1.2266, -0.1787, -0.9805],
+        [ 0.0518, -2.7812, -0.3906,  ...,  0.929...],
+        [ 0.3398, -0.6719,  0.4004,  ..., -1.0000,  0.9766, -0.3750]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+_________________ test_cuda_scalar_tree_handles_vocab_sized_k __________________
+
+    @pytest.mark.cuda_only
+    def test_cuda_scalar_tree_handles_vocab_sized_k():
+        """K=262144 (Gemma 4 vocab) is the deepest tree any model reaches."""
+        torch.manual_seed(12)
+        M, K, N = 64, 262144, 8
+        b = _rand(K, N)
+        row = _rand(1, K)
+        big = _rand(M, K)
+        big[0] = row[0]
+>       out = deterministic_gemm(row, b)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/gemm/test_det_gemm.py:546: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d52ab50>
+a = tensor([[-0.4238, -1.4062,  0.2891,  ...,  1.2969, -0.0297, -0.1367]],
+       device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[-0.5625, -2.8906,  0.1436,  ...,  1.3516,  0.4238,  1.2344],
+        [ 1.4609,  0.1904,  1.5078,  ..., -0.304...],
+        [ 1.7812,  0.2559,  1.2188,  ..., -1.1016,  0.0991, -0.6016]],
+       device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+________________ test_cuda_scalar_tree_uses_64bit_operand_index ________________
+
+    @pytest.mark.cuda_only
+    def test_cuda_scalar_tree_uses_64bit_operand_index():
+        """M*K above INT_MAX used to wrap the linear operand index."""
+        M, K, N = 65537, 32800, 1  # 65537 * 32800 = 2_149_613_600 > 2**31 - 1
+        required = M * K * torch.bfloat16.itemsize + 512 * 2**20
+        free, _ = torch.cuda.mem_get_info()
+        if free < required:
+            pytest.skip(f"needs {required / 2**30:.1f} GiB free for an operand with M*K > 2**31")
+        torch.manual_seed(13)
+        a = _rand(M, K)
+        b = _rand(K, N)
+>       out = deterministic_gemm(a, b)
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/gemm/test_det_gemm.py:567: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/backends/cuda/gemm/det_gemm.py:406: in deterministic_gemm
+    return _DetGemmFn.apply(a, b, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/autograd/function.py:625: in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ctx = <torch.autograd.function._DetGemmFnBackward object at 0x758d7d384550>
+a = tensor([[ 4.4531e-01, -4.7461e-01,  5.1172e-01,  ..., -2.9688e-01,
+          1.2500e+00, -1.7188e+00],
+        [-6.054...5.0000e-01, -1.1797e+00,  ...,  2.0938e+00,
+          8.0859e-01, -4.1992e-01]], device='cuda:0', dtype=torch.bfloat16)
+b = tensor([[ 0.9180],
+        [ 1.8906],
+        [ 1.9453],
+        ...,
+        [-0.9609],
+        [-0.5898],
+        [ 1.5625]], device='cuda:0', dtype=torch.bfloat16)
+output_fp32 = False
+
+    @staticmethod
+    def forward(ctx, a, b, output_fp32=False):
+        ctx.save_for_backward(a, b)
+        if output_fp32:
+            if not hasattr(_C, "det_gemm_fwd_fp32"):
+                raise RuntimeError("FP32 deterministic GEMM output requires the rebuilt extension")
+            return _C.det_gemm_fwd_fp32(a, b)
+>       return _C.det_gemm_fwd(a, b)
+               ^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'det_gemm_fwd'
+
+rl_engine/backends/cuda/gemm/det_gemm.py:220: AttributeError
+=========================== short test summary info ============================
+FAILED tests/ops/gemm/test_det_gemm.py::test_rhs_transposed_layout_matches_legacy_forward_bitwise[shape0]
+FAILED tests/ops/gemm/test_det_gemm.py::test_rhs_transposed_layout_matches_legacy_forward_bitwise[shape1]
+FAILED tests/ops/gemm/test_det_gemm.py::test_rhs_transposed_layout_matches_legacy_forward_bitwise[shape2]
+FAILED tests/ops/gemm/test_det_gemm.py::test_rhs_transposed_materializes_unaligned_contiguous_view_for_tma
+FAILED tests/ops/gemm/test_det_gemm.py::test_transposed_db_is_bitwise_and_canonical_contiguous[shape0]
+FAILED tests/ops/gemm/test_det_gemm.py::test_transposed_db_is_bitwise_and_canonical_contiguous[shape1]
+FAILED tests/ops/gemm/test_det_gemm.py::test_transposed_db_is_bitwise_and_canonical_contiguous[shape2]
+FAILED tests/ops/gemm/test_det_gemm.py::test_transposed_db_is_bitwise_and_canonical_contiguous[shape3]
+FAILED tests/ops/gemm/test_det_gemm.py::test_transposed_db_is_bitwise_and_canonical_contiguous[shape4]
+FAILED tests/ops/gemm/test_det_gemm.py::test_da_physical_transpose_contract_matches_legacy_path_bitwise[shape0]
+FAILED tests/ops/gemm/test_det_gemm.py::test_da_physical_transpose_contract_matches_legacy_path_bitwise[shape1]
+FAILED tests/ops/gemm/test_det_gemm.py::test_forward_batch_invariance[cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_forward_chunked_prefill[cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_forward_padding_invariance[cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_forward_correctness[cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_backward_batch_invariance[cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_backward_correctness[cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_target_shapes_invariance[shape0-cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_target_shapes_invariance[shape1-cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_target_shapes_invariance[shape2-cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_target_shapes_invariance[shape3-cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_target_shapes_invariance[shape4-cuda-deterministic_gemm]
+FAILED tests/ops/gemm/test_det_gemm.py::test_cuda_scalar_tree_handles_deep_k
+FAILED tests/ops/gemm/test_det_gemm.py::test_cuda_scalar_tree_handles_vocab_sized_k
+FAILED tests/ops/gemm/test_det_gemm.py::test_cuda_scalar_tree_uses_64bit_operand_index
+25 failed, 110 passed, 9 skipped in 202.52s (0:03:22)

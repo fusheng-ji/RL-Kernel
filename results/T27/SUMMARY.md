@@ -1,0 +1,1 @@
+- **T27** (H100, sm_90, #1176): `ok: true`, 12/12 gates true; `a_V_base_equals_head` and `a_VO_base_equals_head` true (16 entries each); GEMM test failures 25 at base and 25 at head for both V and VO, no new failure, no fingerprint failure; `V_vs_VO_outputs` 16 equal, 0 differ; 1115 s on one H100 (driver 580.178.04).
