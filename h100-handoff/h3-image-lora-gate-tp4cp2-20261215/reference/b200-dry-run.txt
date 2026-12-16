@@ -1,0 +1,43 @@
+B200 dry run of run_tc.sh at a1ca4b230, one job of two nodes x 4 B200 (2026-12-16), TAG=TC-b200,
+CANONICAL = the B200 one-GPU canonical run of #882 (sha256 74590e6f56d4b7be...), so the canonical-sha and
+environment gates fail by design here; every other gate passes. Job wall time 12 min (build 2 min with ninja,
+capture 4 min, TC load 81 s + 8 steps). Summary: reference/b200/tp4-cp2-ring-2x4/summary.json.
+
+Two earlier attempts of the same script, fixed before this commit:
+- `env` on the compute nodes' PATH was not an executable: the launch now calls /usr/bin/env.
+- the two-node NCCL bring-up failed with "No route to host" (NCCL picked an interface the other node cannot
+  reach): this run set NCCL_SOCKET_IFNAME / GLOO_SOCKET_IFNAME to the nodes' interconnect interface, as the
+  README's exception says. Step f then started after that bring-up failure and hung at its own bring-up; step f
+  now runs only when the grid finished and differs.
+
+check.txt of this run:
+PASS  build exit=0
+PASS  ext.txt: both nodes 'True h3-cuda-strict-v1 3.7.1'
+PASS  status-before.txt empty
+PASS  status-after.txt empty
+PASS  layout.txt: ranks 0-3 node 0, 4-7 node 1, local = rank % 4
+FAIL  canonical used = LG's canonical.json (sha256)  [74590e6f56d4b7be]
+PASS  capture exit=0
+PASS  inputs/t2i_upscaled.inputs.json equals LG's
+PASS  inputs/edit_two_refs.inputs.json equals LG's
+PASS  tp4-cp2-ring exit=0
+PASS  tp4-cp2-ring: ok
+PASS  tp4-cp2-ring: grid tp4 cp2 ring
+PASS  tp4-cp2-ring: 8 steps x 8 ranks x 8 flags = 512 rank checks true
+PASS  tp4-cp2-ring: first_differing empty
+FAIL  tp4-cp2-ring: environment equals LG's (but world_size)  [{"gpu": "NVIDIA B200", "compute_capability": [10, 0], "torch": "2.13.0+cu130", "cuda": "13.0", "diffusers": "0.42.0.dev0", "triton": "3.7.1", "python": "3.12.14", "extension_in_checkout": true}]
+
+tp4-cp2-ring: t2i_upscaled.0 seconds 10.1 peak_gib(rank 0) 65.7
+tp4-cp2-ring: t2i_upscaled.1 seconds 6.9 peak_gib(rank 0) 65.7
+tp4-cp2-ring: t2i_upscaled.2 seconds 6.9 peak_gib(rank 0) 65.7
+tp4-cp2-ring: t2i_upscaled.3 seconds 7.0 peak_gib(rank 0) 65.7
+tp4-cp2-ring: t2i_upscaled.4 seconds 7.6 peak_gib(rank 0) 65.7
+tp4-cp2-ring: t2i_upscaled.5 seconds 6.9 peak_gib(rank 0) 65.7
+tp4-cp2-ring: edit_two_refs.0 seconds 85.8 peak_gib(rank 0) 73.7
+tp4-cp2-ring: edit_two_refs.5 seconds 86.2 peak_gib(rank 0) 73.7
+tp4-cp2-ring: SM90 rows in readback.kernels: o_gemm=False, gate_up_gemm=False, down_gemm=False
+tp4-cp2-ring: tp_collective {"backend": "cuda_ipc_fixed_tree", "class": "DeterministicCollective", "world_size": 4, "local_size": null, "groups": null}
+tp4-cp2-ring: load_seconds 81.1
+B200 tp4-cp2-ring t2i_upscaled.5 seconds 6.3 peak_gib 65.7
+B200 tp4-cp2-ring edit_two_refs.5 seconds 82.6 peak_gib 73.7
+check exit=1
