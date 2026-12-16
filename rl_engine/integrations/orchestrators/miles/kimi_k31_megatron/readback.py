@@ -144,7 +144,7 @@ class Readback:
                 slot["max_abs"] = max(float(slot["max_abs"]), float(stats["max_abs"]))
 
     def note_limit(self, text: str) -> None:
-        """Record a known limit of a bound seam once (e.g. a path the strict seam does not cover)."""
+        """Record a known limit of a bound seam once (a path the strict seam does not cover)."""
         with self._lock:
             if text not in self._limits:
                 self._limits.append(text)

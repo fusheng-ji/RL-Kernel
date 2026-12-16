@@ -101,7 +101,9 @@ def test_mxfp4_dequant_values():
     w = sm.dequant_mxfp4(packed, scale, 32)
     assert w.dtype == torch.bfloat16 and w.shape == (2, 32)
     assert w[0, 0] == 0.5 and w[0, 1] == 1.0 and w[1, 0] == 1.0 and w[1, 1] == 2.0
-    neg = sm.dequant_mxfp4(torch.full((1, 16), 0x9F, dtype=torch.uint8), torch.tensor([[127]], dtype=torch.uint8), 32)
+    neg = sm.dequant_mxfp4(
+        torch.full((1, 16), 0x9F, dtype=torch.uint8), torch.tensor([[127]], dtype=torch.uint8), 32
+    )
     assert neg[0, 0] == -6.0 and neg[0, 1] == -0.5
 
 
@@ -139,5 +141,10 @@ def test_det_tree_linear_is_row_invariant_and_tp_subtree_consistent():
     full = sm.det_tree_linear(x, w)
     assert torch.equal(_bits(sm.det_tree_linear(x[5:6], w)[0]), _bits(full[5]))
     # TP8 row-parallel: K slices of 384 are subtrees of the 96-leaf midpoint tree
-    parts = [sm.det_tree_linear(x[:, i * 384 : (i + 1) * 384].contiguous(), w[:, i * 384 : (i + 1) * 384].contiguous()) for i in range(8)]
+    parts = [
+        sm.det_tree_linear(
+            x[:, i * 384 : (i + 1) * 384].contiguous(), w[:, i * 384 : (i + 1) * 384].contiguous()
+        )
+        for i in range(8)
+    ]
     assert torch.equal(_bits(sm.fixed_tree(parts)), _bits(full))

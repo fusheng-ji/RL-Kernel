@@ -56,6 +56,10 @@ CANONICAL_TP = 8
 FP8_MAX = 448.0
 #: K3.1 SiTU-GLU constants (``activation_situ_beta`` / ``activation_situ_linear_beta``)
 SITU_BETA = 4.0
+#: K3.1 ``rms_norm_eps`` (MLA q/kv latent norms, routed-expert norm) and the indexer key
+#: LayerNorm eps, pinned by the profile on both sides
+RMS_EPS = 1e-5
+INDEXER_K_NORM_EPS = 1e-6
 SITU_LINEAR_BETA = 25.0
 
 # --------------------------------------------------------------------------- reductions
@@ -145,7 +149,7 @@ class _StrictLinearFn(torch.autograd.Function):
         return y.reshape(*shape[:-1], w.shape[0])
 
     @staticmethod
-    def backward(ctx, dy: Tensor):
+    def backward(ctx, dy: Tensor):  # type: ignore[override]
         x, w = ctx.saved_tensors
         dx = dw = None
         dy2 = dy.reshape(-1, dy.shape[-1]).to(w.dtype)
@@ -179,7 +183,7 @@ def strict_linear(x: Tensor, w: Tensor, bias: Optional[Tensor] = None) -> Tensor
 def _gather_rank_ordered(t: Tensor, group: Any) -> Tensor:
     world = dist.get_world_size(group)
     out = t.new_empty((world, *t.shape))
-    dist.all_gather_into_tensor(out, t.contiguous(), group=group)
+    dist.all_gather_into_tensor(out, t.contiguous(), group=group)  # type: ignore[attr-defined]
     return out
 
 
@@ -214,7 +218,7 @@ class _TreeAllReduceFn(torch.autograd.Function):
         return tp_tree_all_reduce(partial, group)
 
     @staticmethod
-    def backward(ctx, dy: Tensor):
+    def backward(ctx, dy: Tensor):  # type: ignore[override]
         return dy, None
 
 
@@ -237,7 +241,7 @@ class _TreeReduceScatterFn(torch.autograd.Function):
         return full[rank * n : (rank + 1) * n].contiguous()
 
     @staticmethod
-    def backward(ctx, dy: Tensor):
+    def backward(ctx, dy: Tensor):  # type: ignore[override]
         g = _gather_rank_ordered(dy, ctx.group)
         return g.reshape(-1, *dy.shape[1:]), None
 
@@ -266,7 +270,7 @@ class _CanonicalRMSNormFn(torch.autograd.Function):
         return y.reshape(shape)
 
     @staticmethod
-    def backward(ctx, dy: Tensor):
+    def backward(ctx, dy: Tensor):  # type: ignore[override]
         from rl_engine.backends.extension import _C
 
         x2, w, rstd = ctx.saved_tensors
@@ -304,7 +308,8 @@ def indexer_quantize_k(k: Tensor) -> tuple[Tensor, Tensor]:
     kf = k.float()
     amax = kf.abs().amax(-1, keepdim=True).clamp(min=1e-4)
     scale = torch.exp2(torch.ceil(torch.log2(amax / FP8_MAX)))
-    return (kf / scale).to(torch.float8_e4m3fn).contiguous(), scale.squeeze(-1).contiguous()
+    fp8 = torch.float8_e4m3fn  # type: ignore[attr-defined]
+    return (kf / scale).to(fp8).contiguous(), scale.squeeze(-1).contiguous()
 
 
 def indexer_quantize_q(q: Tensor, w: Tensor) -> tuple[Tensor, Tensor]:
@@ -312,7 +317,8 @@ def indexer_quantize_q(q: Tensor, w: Tensor) -> tuple[Tensor, Tensor]:
     qf = q.float()
     amax = qf.abs().amax((-1, -2), keepdim=True).clamp(min=1e-4)
     scale = torch.exp2(torch.ceil(torch.log2(amax / FP8_MAX)))
-    return (qf / scale).to(torch.float8_e4m3fn).contiguous(), (w * scale[:, :, 0]).contiguous()
+    fp8 = torch.float8_e4m3fn  # type: ignore[attr-defined]
+    return (qf / scale).to(fp8).contiguous(), (w * scale[:, :, 0]).contiguous()
 
 
 def indexer_logits_tree(
@@ -367,8 +373,10 @@ def dsa_topk(scores: Tensor, starts: Tensor, ends: Tensor, top_k: int) -> Tensor
     contract = _TOPK_CONTRACTS.get(top_k)
     if contract is None:
         contract = _TOPK_CONTRACTS[top_k] = DSATopKContract(top_k=int(top_k))
+    # the CUDA kernel and the PyTorch golden select the same ids (#932); CPU is for host tests
+    impl = "cuda" if scores.is_cuda else "golden"
     return dsa_topk_select(
-        scores, starts.to(torch.int32), ends.to(torch.int32), contract=contract, impl="cuda"
+        scores, starts.to(torch.int32), ends.to(torch.int32), contract=contract, impl=impl
     )
 
 
@@ -466,7 +474,7 @@ class MLADims:
         idx_dim: int,
         topk: int,
         eps: float,
-        idx_eps: float = 1e-6,
+        idx_eps: float = INDEXER_K_NORM_EPS,
     ) -> None:
         self.local_heads = local_heads
         self.qk_nope = qk_nope
@@ -641,7 +649,8 @@ def route(x: Tensor, gate_w: Tensor, bias: Tensor, scaling: float) -> tuple[Tens
 
 
 def weights_for_ids(logits: Tensor, ids: Tensor, scaling: float) -> Tensor:
-    """Router weights of replayed ids (R3), from this run's logits (#960 ``strict_weights_for_ids``)."""
+    """Router weights of replayed ids (R3) from this run's logits (#960
+    ``strict_weights_for_ids``)."""
     from rl_engine.ops.moe.k31_moe_layer import strict_weights_for_ids
 
     return strict_weights_for_ids(logits, ids, scaling)

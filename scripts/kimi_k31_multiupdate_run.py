@@ -89,6 +89,10 @@ def recipe_args(a: argparse.Namespace) -> str:
     if a.sglang_mem_fraction_static is not None:
         # argparse keeps the last value, so this overrides the launcher's own flag
         s += f"--sglang-mem-fraction-static {a.sglang_mem_fraction_static} "
+    if a.arm == "strict" and a.arith == "v4":
+        # the v4 MLA / MoE / TP-reduce seams are eager code; SGLang's K3 all-reduce
+        # fusion must stay off (the launcher's env sets SGLANG_K3_AR_FUSION=0)
+        s += "--sglang-disable-cuda-graph "
     return s
 
 
@@ -104,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--arith",
         default=None,
-        help="strict arm: RL_KERNEL_KIMI_K31_ARITH (v1/v2/v3); default: the bindings' own default",
+        help="strict arm: RL_KERNEL_KIMI_K31_ARITH (v1-v4); default: the bindings' own default",
     )
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--nodes", type=int, default=1)
@@ -167,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
         env.update({f"{PREFIX}STRICT": "1", f"{PREFIX}MODE": "strict"})
         if a.arith:
             env[f"{PREFIX}ARITH"] = a.arith
+        if a.arith == "v4":
+            env["SGLANG_K3_AR_FUSION"] = "0"
     for k in list(os.environ):
         if k.startswith(PREFIX):
             del os.environ[k]

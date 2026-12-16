@@ -1,0 +1,524 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 RL-Kernel Contributors
+"""ARITH ``v4`` rollout seams: the SGLang call sites ``v3`` leaves native.
+
+Each seam computes what the trainer seam of the same group computes
+(:mod:`rl_engine.integrations.orchestrators.miles.kimi_k31_megatron.strict_full`), on the
+same shared math (:mod:`rl_engine.integrations.common.kimi_k31_strict_math`):
+
+``gemm``
+    ``UnquantizedLinearMethod.apply`` / ``apply_into`` / ``apply_with_addend`` (every BF16
+    dense / LoRA-base projection reaches them, LoRA wrappers included) and
+    ``kimi_k3_tiny_gemm`` (the KDA ``[f_a | b]`` side GEMMs): det-GEMM forward.
+``tp_reduce``
+    ``GroupCoordinator.all_reduce`` of the TP group (layer boundary, MoE latent / shared
+    reductions): NCCL all-gather + the rank-ordered fixed tree, written back in place.
+``mla``
+    ``KimiK3MLAAttention.forward`` of the DSA layers as one unit: non-absorbed MLA, FP8
+    indexer payload, stable top-2048 over the request's keys, FP32 tree sparse attention,
+    ``sigmoid(g)`` gate, ``o_proj``. Per-request latent and index-key caches live beside
+    SGLang's pools (indexed by request slot and position), so a decode row reads the same
+    rows the trainer's packed prefill reads.
+``moe``
+    ``mlp.experts.forward`` of the latent-MoE layers: the raw MXFP4 bytes (kept before the
+    Marlin repack), exact LUT dequant, det-GEMM experts on this rank's intermediate shard,
+    per-slot fixed-tree TP reduction, FP32 slot-order combine. ``_reduce_latent`` then only
+    applies the latent norm (the routed sum is already complete).
+``lm_head``
+    ``LogitsProcessor._compute_lm_head``: det-GEMM logits of this rank's vocab shard.
+
+Needs ``--disable-cuda-graph`` (the MLA and MoE seams are eager, data-dependent code) and
+``SGLANG_K3_AR_FUSION=0``.
+"""
+
+from __future__ import annotations
+
+import functools
+import logging
+from typing import Any, Callable
+
+import torch
+
+from rl_engine.integrations.common import kimi_k31_strict_math as sm
+
+logger = logging.getLogger(__name__)
+
+V4_SEAMS = ("gemm", "tp_reduce", "mla", "moe", "lm_head")
+_PATCHED = "_rlk_v4_native"
+
+_CTX: Any = None
+
+
+def activate(ctx: Any) -> None:
+    global _CTX
+    _CTX = ctx
+
+
+def _on(seam: str) -> bool:
+    ctx = _CTX
+    return ctx is not None and ctx.strict and seam in ctx.impls
+
+
+def _bump(seam: str) -> None:
+    ctx = _CTX
+    if ctx is not None and seam in ctx.impls:
+        ctx.ledger.bump(seam, ctx.path())
+
+
+def _patch(owner: Any, name: str, make: Callable[[Callable[..., Any]], Callable[..., Any]]) -> None:
+    native = getattr(owner, name)
+    if hasattr(native, _PATCHED):
+        return
+    new = make(native)
+    setattr(new, _PATCHED, native)
+    setattr(owner, name, new)
+
+
+def _bf16_2d(x: torch.Tensor, w: Any) -> bool:
+    return (
+        isinstance(w, torch.Tensor)
+        and x.is_cuda
+        and x.dtype == torch.bfloat16
+        and w.dtype == torch.bfloat16
+        and w.dim() == 2
+    )
+
+
+# ------------------------------------------------------------------------------ gemm
+
+
+def _install_gemm() -> None:
+    from sglang.srt.layers.quantization.unquant import UnquantizedLinearMethod
+
+    def make_apply(native):
+        @functools.wraps(native)
+        def apply(self, layer, x, bias=None):
+            w = getattr(layer, "weight", None)
+            if _on("gemm") and _bf16_2d(x, w):
+                _bump("gemm")
+                return sm.strict_linear(x, w, bias)
+            return native(self, layer, x, bias)
+
+        return apply
+
+    def make_apply_into(native):
+        @functools.wraps(native)
+        def apply_into(self, layer, x, output, bias=None):
+            w = getattr(layer, "weight", None)
+            if _on("gemm") and _bf16_2d(x, w):
+                _bump("gemm")
+                output.copy_(sm.strict_linear(x, w, bias).view_as(output))
+                return output
+            return native(self, layer, x, output, bias)
+
+        return apply_into
+
+    def make_apply_with_addend(native):
+        @functools.wraps(native)
+        def apply_with_addend(self, layer, x, addend, bias=None):
+            w = getattr(layer, "weight", None)
+            if _on("gemm") and _bf16_2d(x, w):
+                _bump("gemm")
+                # GEMM rounded to BF16, then one BF16 add (the trainer's two steps)
+                return sm.strict_linear(x, w, bias) + addend
+            return native(self, layer, x, addend, bias)
+
+        return apply_with_addend
+
+    _patch(UnquantizedLinearMethod, "apply", make_apply)
+    _patch(UnquantizedLinearMethod, "apply_into", make_apply_into)
+    _patch(UnquantizedLinearMethod, "apply_with_addend", make_apply_with_addend)
+
+    import sglang.kernels.ops.gemm as gemm_ops
+
+    if hasattr(gemm_ops, "kimi_k3_tiny_gemm"):
+
+        def make_tiny(native):
+            @functools.wraps(native)
+            def kimi_k3_tiny_gemm(x, w, *args, **kwargs):
+                if _on("gemm") and _bf16_2d(x, w) and not args and not kwargs:
+                    _bump("gemm")
+                    return sm.strict_linear(x, w)
+                return native(x, w, *args, **kwargs)
+
+            return kimi_k3_tiny_gemm
+
+        _patch(gemm_ops, "kimi_k3_tiny_gemm", make_tiny)
+
+
+# ------------------------------------------------------------------------- tp_reduce
+
+
+def _install_tp_reduce() -> int:
+    """Patch ``all_reduce`` on every distinct TP-like coordinator (attn-TP is the TP group
+    when ``attn_tp == tp``; the MoE-TP group under ``ep 1`` too)."""
+    from sglang.srt.distributed import parallel_state as ps
+
+    coords: list[Any] = []
+    for getter in ("get_tp_group", "get_attn_tp_group", "get_moe_tp_group"):
+        fn = getattr(ps, getter, None)
+        if fn is None:
+            continue
+        try:
+            c = fn()
+        except Exception:  # not initialised in this deployment
+            continue
+        if c is not None and c.world_size > 1 and all(c is not o for o in coords):
+            coords.append(c)
+    for coord in coords:
+        native = coord.all_reduce
+        if hasattr(native, _PATCHED):
+            continue
+
+        def make(native, coord=coord):
+            @functools.wraps(native)
+            def all_reduce(input_: torch.Tensor) -> torch.Tensor:
+                if _on("tp_reduce") and input_.is_cuda and input_.dtype == torch.bfloat16:
+                    if torch.cuda.is_current_stream_capturing():
+                        raise RuntimeError("strict v4 tp_reduce runs eagerly: --disable-cuda-graph")
+                    _bump("tp_reduce")
+                    out = sm.tp_tree_all_reduce(input_.contiguous(), coord.device_group)
+                    # callers use the return value or rely on in-place: serve both
+                    input_.copy_(out.view_as(input_))
+                    return input_
+                return native(input_)
+
+            return all_reduce
+
+        new = make(native)
+        setattr(new, _PATCHED, native)
+        coord.all_reduce = new
+    return len(coords)
+
+
+def _check_ar_fusion_off() -> None:
+    try:
+        from sglang.srt.layers.communication import k3_ar_fusion
+    except ImportError:
+        return
+    if k3_ar_fusion.enabled():
+        raise RuntimeError("strict v4 tp_reduce needs SGLANG_K3_AR_FUSION=0")
+
+
+# --------------------------------------------------------------------------- lm_head
+
+
+def _install_lm_head() -> None:
+    from sglang.srt.layers.logits_processor import LogitsProcessor
+
+    def make(native):
+        @functools.wraps(native)
+        def _compute_lm_head(self, hidden_states, lm_head, embedding_bias=None, *, out=None):
+            w = getattr(lm_head, "weight", None)
+            if (
+                _on("lm_head")
+                and not (hasattr(lm_head, "set_lora") and hasattr(lm_head, "apply_lora"))
+                and _bf16_2d(hidden_states, w)
+            ):
+                _bump("lm_head")
+                logits = sm.strict_linear(hidden_states, w, embedding_bias)
+                if out is not None and out.shape == logits.shape:
+                    out.copy_(logits)
+                    return out
+                return logits
+            return native(self, hidden_states, lm_head, embedding_bias, out=out)
+
+        return _compute_lm_head
+
+    _patch(LogitsProcessor, "_compute_lm_head", make)
+
+
+# ------------------------------------------------------------------- moe: raw MXFP4
+
+
+def _install_mxfp4_raw_keep() -> None:
+    """Keep the checkpoint MXFP4 bytes before ``prepare_moe_mxfp4_layer_for_marlin`` repacks
+    them (the repack allocates new tensors; the raw ones are only referenced here)."""
+    from sglang.srt.layers.quantization.compressed_tensors.schemes import (
+        compressed_tensors_w4a16_mxfp4_moe as mod,
+    )
+
+    cls = next(
+        v
+        for k, v in vars(mod).items()
+        if isinstance(v, type)
+        and hasattr(v, "process_weights_after_loading")
+        and "MXFP4" in k.upper()
+    )
+
+    def make(native):
+        @functools.wraps(native)
+        def process_weights_after_loading(self, layer):
+            raw = None
+            if _on("moe"):
+                raw = (
+                    layer.w13_weight_packed.data,
+                    layer.w13_weight_scale.data,
+                    layer.w2_weight_packed.data,
+                    layer.w2_weight_scale.data,
+                )
+            native(self, layer)
+            if raw is not None:
+                for r in raw:
+                    for name in ("w13_weight", "w2_weight", "w13_weight_scale", "w2_weight_scale"):
+                        t = getattr(layer, name, None)
+                        if isinstance(t, torch.Tensor) and t.data_ptr() == r.data_ptr():
+                            # repacked in place: the raw bytes are gone
+                            raw = None
+                            break
+                    if raw is None:
+                        break
+            if raw is None and _on("moe"):
+                raise RuntimeError("strict v4 moe: MXFP4 bytes repacked in place")
+            layer._rlk_mxfp4_raw = raw
+
+        return process_weights_after_loading
+
+    _patch(cls, "process_weights_after_loading", make)
+
+
+# ------------------------------------------------------------------------- moe block
+
+
+def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
+    from sglang.srt.distributed import get_tp_group
+
+    def forward(hidden_states: torch.Tensor, topk_output: Any, *args: Any, **kwargs: Any):
+        if not _on("moe"):
+            return native(hidden_states, topk_output, *args, **kwargs)
+        raw = getattr(experts, "_rlk_mxfp4_raw", None)
+        if raw is None:
+            raise RuntimeError("strict v4 moe: no raw MXFP4 bytes kept for this layer")
+        w13, s13, w2, s2 = raw
+        x = hidden_states
+        t = x.shape[0]
+        ids = topk_output.topk_ids
+        w = topk_output.topk_weights.float()
+        latent = x.shape[1]
+        inter = w2.shape[2] * 2  # this rank's intermediate shard
+        out = x.new_zeros((t, ids.shape[1], w2.shape[1]))
+        for e, tok, slot in sm.expert_plan(ids.long(), 0, w13.shape[0]):
+            tok_d, slot_d = tok.to(x.device), slot.to(x.device)
+            w13e = sm.dequant_mxfp4(w13[e], s13[e], latent)
+            w2e = sm.dequant_mxfp4(w2[e], s2[e], inter)
+            half = w13e.shape[0] // 2
+            o = sm.expert_mlp(
+                x[tok_d], w13e[:half], w13e[half:], w2e, sm.SITU_BETA, sm.SITU_LINEAR_BETA
+            )
+            out.index_put_((tok_d, slot_d), o)
+        group = get_tp_group()
+        if group.world_size > 1:
+            # per-slot K-slice partials -> the full-K expert outputs (subtree-aligned)
+            out = sm.tp_tree_all_reduce(out, group.device_group)
+        comb = sm.combine_slots(out, w)
+        _bump("moe")
+        return comb
+
+    return forward
+
+
+def _install_moe_block(mlp: Any) -> bool:
+    experts = getattr(mlp, "experts", None)
+    if experts is None or not getattr(mlp, "use_latent_moe", False):
+        return False
+    if not hasattr(experts.forward, _PATCHED):
+        native = experts.forward
+        fwd = _moe_experts_forward(mlp, experts, native)
+        setattr(fwd, _PATCHED, native)
+        experts.forward = fwd
+    if not hasattr(mlp._reduce_latent, _PATCHED):
+        native_reduce = mlp._reduce_latent
+
+        def _reduce_latent(latent: torch.Tensor) -> torch.Tensor:
+            if _on("moe"):
+                return mlp._latent_norm(latent)
+            return native_reduce(latent)
+
+        setattr(_reduce_latent, _PATCHED, native_reduce)
+        mlp._reduce_latent = _reduce_latent
+    return True
+
+
+# ------------------------------------------------------------------------- mla block
+
+
+class _RequestCaches:
+    """Per DSA layer: cached latent ``[slots, ctx, 576]`` and FP8 index keys, by request
+    slot and position (prefix caching is off in the strict recipe)."""
+
+    def __init__(self) -> None:
+        self.layers: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
+
+    def get(self, layer_id: int, pool: torch.Tensor, latent_dim: int, idx_dim: int,
+            k8_dtype: torch.dtype, device: torch.device):  # fmt: skip
+        entry = self.layers.get(layer_id)
+        slots, ctx = pool.shape
+        if entry is None or entry[0].shape[:2] != (slots, ctx):
+            entry = (
+                torch.zeros(slots, ctx, latent_dim, dtype=torch.bfloat16, device=device),
+                torch.zeros(slots, ctx, idx_dim, dtype=k8_dtype, device=device),
+                torch.zeros(slots, ctx, dtype=torch.float32, device=device),
+            )
+            self.layers[layer_id] = entry
+        return entry
+
+
+_CACHES = _RequestCaches()
+
+
+def _rollout_mla_dims(attn: Any) -> sm.MLADims:
+    ind = attn.indexer
+    return sm.MLADims(
+        local_heads=attn.num_local_heads,
+        qk_nope=attn.qk_nope_head_dim,
+        qk_extra=attn.qk_rope_head_dim,
+        v_head=attn.v_head_dim,
+        kv_lora=attn.kv_lora_rank,
+        idx_heads=ind.n_heads,
+        idx_dim=ind.head_dim,
+        topk=ind.index_topk,
+        eps=sm.RMS_EPS,
+        idx_eps=sm.INDEXER_K_NORM_EPS,
+    )
+
+
+def _indexer_weights(ind: Any, idx_dim: int):
+    if hasattr(ind, "wk_weights_proj"):
+        fused = ind.wk_weights_proj.weight
+        return fused[:idx_dim], fused[idx_dim:]
+    return ind.wk.weight, ind.weights_proj.weight
+
+
+def _token_requests(fb: Any, t: int) -> list[tuple[int, int, int]]:
+    """``(batch row, first token, token count)`` per request in batch order."""
+    if fb.forward_mode.is_decode():
+        return [(b, b, 1) for b in range(t)]
+    lens = fb.extend_seq_lens_cpu
+    lens = lens.tolist() if isinstance(lens, torch.Tensor) else list(lens)
+    rows, start = [], 0
+    for b, n in enumerate(lens):
+        rows.append((b, start, int(n)))
+        start += int(n)
+    assert start == t, (start, t)
+    return rows
+
+
+def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
+    def forward(positions, hidden_states, forward_batch, zero_allocator=None, **kwargs):
+        if not _on("mla"):
+            return native(positions, hidden_states, forward_batch, zero_allocator, **kwargs)
+        if torch.cuda.is_current_stream_capturing():
+            raise RuntimeError("strict v4 mla runs eagerly: --disable-cuda-graph")
+        nst = getattr(attn, "next_skip_topk", None)
+        if nst:
+            raise RuntimeError("strict v4 mla: next_skip_topk (top-k reuse) is not supported")
+        attn._gate_hidden_states = None  # the gate is applied here, not in o_proj's wrapper
+        x = hidden_states
+        t = x.shape[0]
+        if t == 0:
+            out, _ = attn.o_proj(x.new_zeros((0, attn.num_local_heads * attn.v_head_dim)))
+            return out
+        d = _rollout_mla_dims(attn)
+        qkv_a, _ = attn.fused_qkv_a_proj_with_mqa(x)
+        q_lora = attn.q_lora_rank
+        q_an, q4 = sm.mla_queries(
+            x,
+            lambda _v: qkv_a[:, :q_lora].contiguous(),
+            attn.q_a_layernorm.weight,
+            lambda v: attn.q_b_proj(v)[0],
+            d,
+        )
+        latent = sm.mla_latent(
+            x, lambda _v: qkv_a[:, q_lora:].contiguous(), attn.kv_a_layernorm.weight, d
+        )
+        ind = attn.indexer
+        wk, wproj = _indexer_weights(ind, d.idx_dim)
+        q8, w_eff, k8, ksc = sm.indexer_payload(
+            q_an, x, ind.wq_b.weight, wk, ind.k_norm.weight, ind.k_norm.bias, wproj, d
+        )
+        fb = forward_batch
+        pool = fb.req_to_token_pool.req_to_token
+        lat_c, k8_c, ksc_c = _CACHES.get(
+            attn.layer_id, pool, latent.shape[1], k8.shape[1], k8.dtype, x.device
+        )
+        slots = fb.req_pool_indices.tolist()
+        pos = positions.long()
+        o = q4.new_empty((t, d.local_heads, d.v_head))
+        for b, r0, n in _token_requests(fb, t):
+            slot = int(slots[b])
+            p = pos[r0 : r0 + n]
+            lat_c[slot, p] = latent[r0 : r0 + n]
+            k8_c[slot, p] = k8[r0 : r0 + n]
+            ksc_c[slot, p] = ksc[r0 : r0 + n]
+            s = int(p[-1].item()) + 1
+            k_tab, v_tab = sm.mla_expand_kv(lat_c[slot, :s], lambda v: attn.kv_b_proj(v)[0], d)
+            starts = torch.zeros(n, dtype=torch.int64, device=x.device)
+            idx = sm.select_topk(
+                q8[r0 : r0 + n],
+                w_eff[r0 : r0 + n],
+                k8_c[slot, :s],
+                ksc_c[slot, :s],
+                starts,
+                p + 1,
+                d.topk,
+            )
+            o[r0 : r0 + n] = sm.sparse_attention(q4[r0 : r0 + n], k_tab, v_tab, idx, scale=d.scale)
+        gp, _ = attn.g_proj(x)
+        gated = sm.mla_gated_output(o, gp, d)
+        out, _ = attn.o_proj(gated)
+        _bump("mla")
+        if nst is None:
+            return out
+        return out, None
+
+    return forward
+
+
+def _install_mla(model: torch.nn.Module) -> int:
+    from sglang.srt.models.kimi_k3 import KimiK3MLAAttention
+
+    n = 0
+    for module in model.modules():
+        if isinstance(module, KimiK3MLAAttention) and getattr(module, "indexer", None) is not None:
+            if not hasattr(module.forward, _PATCHED):
+                native = module.forward
+                fwd = _strict_mla_forward(module, native)
+                setattr(fwd, _PATCHED, native)
+                module.forward = fwd
+            n += 1
+    return n
+
+
+# --------------------------------------------------------------------------- install
+
+
+def install_class_hooks(ctx: Any, seams: tuple[str, ...]) -> None:
+    """Before weights load: class-level patches and the raw-MXFP4 keep."""
+    activate(ctx)
+    if "gemm" in seams:
+        _install_gemm()
+    if "lm_head" in seams:
+        _install_lm_head()
+    if "moe" in seams:
+        _install_mxfp4_raw_keep()
+    if "tp_reduce" in seams or "moe" in seams:
+        _check_ar_fusion_off()
+
+
+def install_model_seams(model: torch.nn.Module, ctx: Any, seams: tuple[str, ...]) -> dict[str, int]:
+    """After weights load: instance patches (idempotent)."""
+    counts: dict[str, int] = {}
+    if "tp_reduce" in seams:
+        counts["tp_reduce"] = _install_tp_reduce()
+    if "mla" in seams:
+        counts["mla"] = _install_mla(model)
+    if "moe" in seams:
+        counts["moe"] = sum(
+            _install_moe_block(m) for m in model.modules() if hasattr(m, "_reduce_latent")
+        )
+    for seam, n in counts.items():
+        ctx.ledger.installed[seam] = n
+    return counts
+
+
+__all__ = ["V4_SEAMS", "activate", "install_class_hooks", "install_model_seams"]

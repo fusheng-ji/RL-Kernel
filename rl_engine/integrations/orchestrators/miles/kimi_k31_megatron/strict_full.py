@@ -121,7 +121,9 @@ def _strict_te_linear_forward(native: Callable[..., Any]) -> Callable[..., Any]:
         group = _tp_group(self)
         tp = group.size() if group is not None else 1
         if mode == "column" and sp and tp > 1:
-            x = gather_from_sequence_parallel_region(x, tensor_parallel_output_grad=True, group=group)
+            x = gather_from_sequence_parallel_region(
+                x, tensor_parallel_output_grad=True, group=group
+            )
         y = sm.strict_linear(x, weight)
         if mode == "row" and tp > 1:
             if _active("tp_reduce"):
@@ -246,8 +248,8 @@ def _mla_dims(attn: Any) -> sm.MLADims:
         idx_heads=ind.num_heads,
         idx_dim=ind.head_dim,
         topk=attn.index_topk,
-        eps=float(attn.q_a_layernorm.eps),
-        idx_eps=float(ind.eps),
+        eps=sm.RMS_EPS,
+        idx_eps=sm.INDEXER_K_NORM_EPS,
     )
 
 
@@ -261,7 +263,6 @@ def make_forward_mla(native: Callable[..., Any]) -> Callable[..., Any]:
     """
 
     from megatron.core.tensor_parallel.mappings import copy_to_tensor_model_parallel_region
-
     from miles_plugins.models.kimi_k3.layers import _linear
 
     @functools.wraps(native)
@@ -283,7 +284,9 @@ def make_forward_mla(native: Callable[..., Any]) -> Callable[..., Any]:
             lambda v: _linear(self.q_b_proj, v),
             d,
         )
-        latent = sm.mla_latent(x, lambda v: _linear(self.kv_a_proj_with_mqa, v), self.kv_a_layernorm.weight, d)
+        latent = sm.mla_latent(
+            x, lambda v: _linear(self.kv_a_proj_with_mqa, v), self.kv_a_layernorm.weight, d
+        )
         # the latent bypasses kv_b_proj's input copy: sum its gradient over TP (as Miles does)
         latent = copy_to_tensor_model_parallel_region(latent, group=self.tp_group)
         k_tab, v_tab = sm.mla_expand_kv(latent, lambda v: _linear(self.kv_b_proj, v), d)
@@ -318,31 +321,28 @@ def make_forward_mla(native: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def hook_k31_model(module: Any) -> None:
-    cls = module.KimiK31DSAAttention
-    if not hasattr(cls._forward_mla, _PATCHED):
+    cls = getattr(module, "KimiK31DSAAttention", None)
+    if cls is not None and not hasattr(cls._forward_mla, _PATCHED):
         cls._forward_mla = make_forward_mla(cls._forward_mla)
 
 
 # ------------------------------------------------------------------ moe: latent-MoE block
 
 
-def _expert_weights(experts: Any, i: int, cache: dict) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """BF16 ``(w1, w3, w2)`` of local expert ``i`` from the TE grouped linears (MXFP4 packed
-    ``[rows, cols/2 | cols/32]`` bytes or BF16), dequantized with the shared LUT."""
+def _expert_weights(experts: Any, i: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """BF16 ``(w1, w3, w2)`` of local expert ``i`` from Miles' frozen MXFP4 grouped linears
+    (``weight{i}`` = ``[rows, cols/2 packed | cols/32 E8M0]`` uint8) or BF16 weights."""
 
-    def weight(linear: Any, cols: int) -> torch.Tensor:
+    def weight(linear: Any) -> torch.Tensor:
         w = getattr(linear, f"weight{i}")
         if w.dtype == torch.uint8:
+            cols = w.shape[1] * 32 // 17
             half = cols // 2
             return sm.dequant_mxfp4(w[:, :half], w[:, half : half + cols // 32], cols)
         return w.detach().to(torch.bfloat16)
 
-    fc1 = experts.linear_fc1
-    fc2 = experts.linear_fc2
-    latent = fc1.in_features
-    inter = fc2.in_features
-    w13 = weight(fc1, latent)
-    w2 = weight(fc2, inter)
+    w13 = weight(experts.linear_fc1)
+    w2 = weight(experts.linear_fc2)
     half = w13.shape[0] // 2
     return w13[:half], w13[half:], w2
 
@@ -374,7 +374,9 @@ def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
                 kwargs.get("packed_seq_params"),
             )
         with torch.no_grad():
-            w, ids, _logits = sm.route(x.detach(), router.weight.detach(), router.expert_bias, scaling)
+            w, ids, _logits = sm.route(
+                x.detach(), router.weight.detach(), router.expert_bias, scaling
+            )
             own = torch.zeros_like(native_map, dtype=torch.bool).reshape(t, -1)
             own.scatter_(1, ids.long(), True)
             differ = int((own != native_map.reshape(t, -1)).any(-1).sum())
@@ -397,9 +399,8 @@ def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
             x_all, ids_all = x_lat, ids
         out_local = x_all.new_zeros((ids_all.shape[0], ids_all.shape[1], x_all.shape[1]))
         experts = self.experts
-        cache: dict = {}
         for e, tok, slot in sm.expert_plan(ids_all, lo, hi):
-            w1, w3, w2 = _expert_weights(experts, e - lo, cache)
+            w1, w3, w2 = _expert_weights(experts, e - lo)
             tok_d, slot_d = tok.to(x_all.device), slot.to(x_all.device)
             o = sm.expert_mlp(x_all[tok_d], w1, w3, w2, sm.SITU_BETA, sm.SITU_LINEAR_BETA)
             out_local.index_put_((tok_d, slot_d), o)
@@ -408,13 +409,15 @@ def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
             recv = dnn.all_to_all_single(recv, out_local.contiguous(), group=group)
             recv = recv.view(ep, t, ids.shape[1], -1)
             owner = (ids.long() // per).clamp(max=ep - 1)
-            mine = recv.permute(1, 2, 0, 3).gather(
-                2, owner[:, :, None, None].expand(-1, -1, 1, recv.shape[-1])
-            ).squeeze(2)
+            mine = (
+                recv.permute(1, 2, 0, 3)
+                .gather(2, owner[:, :, None, None].expand(-1, -1, 1, recv.shape[-1]))
+                .squeeze(2)
+            )
         else:
             mine = out_local
         comb = sm.combine_slots(mine, w)
-        rn = sm.canonical_rmsnorm(comb, self.routed_expert_norm.weight, float(self.routed_expert_norm.eps))
+        rn = sm.canonical_rmsnorm(comb, self.routed_expert_norm.weight, sm.RMS_EPS)
         up, _ = self.fc2_latent_proj(rn)
         shared = self.shared_experts_compute(hidden_states)
         out = up.reshape(shape) + shared.reshape(shape)
@@ -444,11 +447,15 @@ def _hook_lm_head(module: Any) -> None:
         return
 
     @functools.wraps(native)
-    def forward(self, input_, weight=None, runtime_gather_output=None, output_cross_entropy_loss=False, **kw):
+    def forward(
+        self, input_, weight=None, runtime_gather_output=None, output_cross_entropy_loss=False, **kw
+    ):
         if output_cross_entropy_loss or not _active("lm_head"):
             if _binding().state().k31_active:
                 _visit("lm_head", "LinearCrossEntropyModule", native=True)
-            return native(self, input_, weight, runtime_gather_output, output_cross_entropy_loss, **kw)
+            return native(
+                self, input_, weight, runtime_gather_output, output_cross_entropy_loss, **kw
+            )
         w = self.weight if weight is None else weight
         gather = self.gather_output if runtime_gather_output is None else runtime_gather_output
         if gather:
@@ -456,7 +463,9 @@ def _hook_lm_head(module: Any) -> None:
         x = input_
         group = self.tp_group
         if self.sequence_parallel and group.size() > 1:
-            x = gather_from_sequence_parallel_region(x, tensor_parallel_output_grad=True, group=group)
+            x = gather_from_sequence_parallel_region(
+                x, tensor_parallel_output_grad=True, group=group
+            )
         elif group.size() > 1:
             from megatron.core.tensor_parallel.mappings import copy_to_tensor_model_parallel_region
 
