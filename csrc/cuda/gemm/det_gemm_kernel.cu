@@ -213,10 +213,10 @@ constexpr int M_TILES = WARP_M / MMA_M;   // 2
 constexpr int N_TILES = BN / MMA_N;       // 8
 constexpr int K_TILES = BK / MMA_K;       // 2
 constexpr int KK_GROUPS = BK / 32;        // 1
-// Online mid-tree reduction needs ceil(log2(K / BK)) live levels.  The
-// training contract caps a rank's GEMM K at 32768, so ten levels cover every
-// configured shape while avoiding six never-addressed per-thread stack slots.
-constexpr int TREE_DEPTH = 10;
+// Online mid-tree reduction needs ceil(log2(K / BK)) live levels.  Twelve levels
+// cover K <= 131072, e.g. the dX reduction of an LM head over a 131072 vocabulary.
+// launch_sm90 rejects a larger K, which then takes the naive fallback.
+constexpr int TREE_DEPTH = 12;
 
 __device__ __forceinline__ int mid_tree_merge_count(int leaf, int n) {
   int lo = 0, hi = n, count = 0;
