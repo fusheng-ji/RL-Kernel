@@ -1,0 +1,17 @@
+GPUS=0,1,2,3 idle
+gate rc=0 seconds=572
+gate process PASS
+  [PASS] sage_ref_repeats_bitwise
+  [PASS] same_engine_call_sequence
+  [PASS] all_finite
+  [PASS] sage_ref_attention_distance_to_native_within_bound
+  [PASS] drift_series_complete
+  [PASS] drift_finite
+device NVIDIA H100 cc [9, 0]; native attention: sageattn_qk_int8_pv_fp8_cuda_sm90 (B200 flash_attn_func (BF16, causal=False))
+attention distance to the native kernel, worst of 9 engine calls: rel L2 0.0162, max abs 1.62, min bitwise-equal fraction 0.252 (B200 0.0774, 3.32, 0.11)
+  native_vs_golden: backbone rel L2 mean 0.179 / max 0.283; refiner mean 0.209 / max 0.287; min PSNR 24.5 dB (B200 {'backbone_mean_rel_l2': 0.146, 'min_psnr_db': 25.7, 'refiner_mean_rel_l2': 0.175})
+  sage_ref_vs_golden: backbone rel L2 mean 0.161 / max 0.395; refiner mean 0.194 / max 0.406; min PSNR 22.2 dB (B200 {'backbone_mean_rel_l2': 0.207, 'min_psnr_db': 22.2, 'refiner_mean_rel_l2': 0.245})
+  steady backbone p50 native 0.784 s, golden 0.968 s, sage_ref 1.65 s
+digests and drift magnitudes are not compared with B200
+STAGE g46 PASS
+stage g46 done: <RUN>

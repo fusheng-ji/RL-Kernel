@@ -1,0 +1,268 @@
+{
+ "schema": "vidu_s3.row55_e2e.v1",
+ "gate": "vidu_s3.row55_e2e_native_vs_rlkernel (RFC #1015 row 55)",
+ "pass": true,
+ "checks": [
+  {
+   "name": "native_repeats_bitwise",
+   "pass": true
+  },
+  {
+   "name": "rlkernel_repeats_bitwise",
+   "pass": true
+  },
+  {
+   "name": "rlkernel_attention_ran_on_every_rank",
+   "pass": true,
+   "calls": [
+    1047,
+    1047,
+    1047,
+    1047
+   ]
+  },
+  {
+   "name": "native_arm_is_native",
+   "pass": true
+  },
+  {
+   "name": "same_engine_call_sequence",
+   "pass": true,
+   "outputs": {
+    "backbone": {
+     "calls": 9
+    },
+    "refiner": {
+     "calls": 8
+    },
+    "decode": {
+     "calls": 8
+    },
+    "backbone_latent": {
+     "dtype": "torch.bfloat16",
+     "shape": [
+      1,
+      48,
+      1,
+      43,
+      24
+     ]
+    },
+    "refiner_latent": {
+     "dtype": "torch.float32",
+     "shape": [
+      1,
+      48,
+      4,
+      86,
+      48
+     ]
+    },
+    "decoded_frames": {
+     "dtype": "torch.float32",
+     "shape": [
+      13,
+      3,
+      1376,
+      768
+     ]
+    }
+   }
+  },
+  {
+   "name": "all_finite",
+   "pass": true
+  },
+  {
+   "name": "attention_distance_to_native_within_bound",
+   "pass": true,
+   "worst_max_rel_l2": 0.07491879998799883,
+   "bound": 0.25
+  }
+ ],
+ "env": {
+  "torch": "2.11.0+cu130",
+  "gpu": "NVIDIA H100",
+  "capability": [
+   9,
+   0
+  ],
+  "attention_path": "sageattn_qk_int8_pv_fp8_cuda_sm90"
+ },
+ "rlkernel_arm": {
+  "patched": [
+   "dense.sage_attention",
+   "dense.flash_attn_func",
+   "moe.sage_attention",
+   "moe.flash_attn_func"
+  ],
+  "attention": "rl_engine golden, fp32 math"
+ },
+ "latency_steady_seconds": {
+  "backbone": {
+   "native_p50": 0.7912754060234874,
+   "rlkernel_p50": 0.965231595095247,
+   "native_p90": 1.3349424567539248,
+   "rlkernel_p90": 1.23293421943672,
+   "ratio_p50": 1.2198427851384477
+  },
+  "refiner": {
+   "native_p50": 0.39046189398504794,
+   "rlkernel_p50": 0.39143420837353915,
+   "native_p90": 0.39172034757211804,
+   "rlkernel_p90": 0.3940660359803587,
+   "ratio_p50": 1.0024901646062507
+  },
+  "decode": {
+   "native_p50": 0.07329494750592858,
+   "rlkernel_p50": 0.07238500146195292,
+   "native_p90": 0.07360485149547458,
+   "rlkernel_p90": 0.07300940353889018,
+   "ratio_p50": 0.9875851463854033
+  }
+ },
+ "throughput": {
+  "native": {
+   "backbone_p50_seconds": 0.7912754060234874,
+   "video_seconds_per_second": 0.6318912431674371
+  },
+  "rlkernel": {
+   "backbone_p50_seconds": 0.965231595095247,
+   "video_seconds_per_second": 0.5180103951639307
+  }
+ },
+ "first_ledger_divergence": {
+  "rank": 0,
+  "chunk": 1,
+  "step": -1,
+  "layer": -1,
+  "stream": "video",
+  "name": "backbone_latent",
+  "reason": "bytes differ",
+  "rank0_equal_by_name": {
+   "audio_ref": {
+    "compared": 1,
+    "equal": 1
+   },
+   "backbone_latent": {
+    "compared": 9,
+    "equal": 1
+   },
+   "decoded_frames": {
+    "compared": 8,
+    "equal": 0
+   },
+   "hidden": {
+    "compared": 2,
+    "equal": 2
+   },
+   "hr_reference": {
+    "compared": 1,
+    "equal": 1
+   },
+   "mask": {
+    "compared": 2,
+    "equal": 2
+   },
+   "refiner_latent": {
+    "compared": 8,
+    "equal": 0
+   },
+   "source_latent": {
+    "compared": 1,
+    "equal": 1
+   },
+   "speech_cond": {
+    "compared": 1,
+    "equal": 1
+   }
+  }
+ },
+ "consistency_per_engine_call": [
+  {
+   "role": "backbone",
+   "index": 0,
+   "calls": 284,
+   "max_abs": 1.5,
+   "max_rel_l2": 0.03806628985363044,
+   "mean_rel_l2": 0.02180603504415356,
+   "mean_equal_fraction": 0.1014857506248313
+  },
+  {
+   "role": "backbone",
+   "index": 1,
+   "calls": 572,
+   "max_abs": 1.93359375,
+   "max_rel_l2": 0.061406094278932254,
+   "mean_rel_l2": 0.02290417145668024,
+   "mean_equal_fraction": 0.09714473075383193
+  },
+  {
+   "role": "backbone",
+   "index": 2,
+   "calls": 476,
+   "max_abs": 1.9453125,
+   "max_rel_l2": 0.06646105428903219,
+   "mean_rel_l2": 0.022973356733633554,
+   "mean_equal_fraction": 0.09803857986165695
+  },
+  {
+   "role": "backbone",
+   "index": 3,
+   "calls": 476,
+   "max_abs": 1.34375,
+   "max_rel_l2": 0.056538785222303024,
+   "mean_rel_l2": 0.022763677906801144,
+   "mean_equal_fraction": 0.10014471803017023
+  },
+  {
+   "role": "backbone",
+   "index": 4,
+   "calls": 476,
+   "max_abs": 1.625,
+   "max_rel_l2": 0.05108263022167066,
+   "mean_rel_l2": 0.022284647709741076,
+   "mean_equal_fraction": 0.10229260652881711
+  },
+  {
+   "role": "backbone",
+   "index": 5,
+   "calls": 476,
+   "max_abs": 3.640625,
+   "max_rel_l2": 0.07491879998799883,
+   "mean_rel_l2": 0.022841775569945714,
+   "mean_equal_fraction": 0.10279005243122077
+  },
+  {
+   "role": "backbone",
+   "index": 6,
+   "calls": 476,
+   "max_abs": 2.3046875,
+   "max_rel_l2": 0.06535300562036411,
+   "mean_rel_l2": 0.022437290593180476,
+   "mean_equal_fraction": 0.1040342995787368
+  },
+  {
+   "role": "backbone",
+   "index": 7,
+   "calls": 476,
+   "max_abs": 1.375,
+   "max_rel_l2": 0.06591311291255103,
+   "mean_rel_l2": 0.022578150748565062,
+   "mean_equal_fraction": 0.104006432278567
+  },
+  {
+   "role": "backbone",
+   "index": 8,
+   "calls": 476,
+   "max_abs": 1.98828125,
+   "max_rel_l2": 0.05433411217893494,
+   "mean_rel_l2": 0.0222338012621995,
+   "mean_equal_fraction": 0.10452573342608805
+  }
+ ],
+ "not_covered": [
+  "reward curves (reward models stay outside RL-Kernel, row 43)",
+  "BF16 GEMM / MoE / norm / RoPE kernels inside the engine (attention only)"
+ ]
+}

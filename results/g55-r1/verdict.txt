@@ -1,0 +1,17 @@
+gate process PASS
+  [reported] native_repeats_bitwise
+  [PASS] rlkernel_repeats_bitwise
+  [PASS] rlkernel_attention_ran_on_every_rank
+  [PASS] native_arm_is_native
+  [PASS] same_engine_call_sequence
+  [PASS] all_finite
+  [PASS] attention_distance_to_native_within_bound
+device NVIDIA H100 cc [9, 0]; native attention: sageattn_qk_int8_pv_fp8_cuda_sm90 (B200 flash_attn_func (BF16, causal=False))
+attention distance to the native kernel, worst of 61 engine calls: rel L2 0.0907, max abs 2.83, min bitwise-equal fraction 0.0973 (B200 0.00197, 0.25, 0.837)
+  steady backbone p50 native 0.294 s, RL-Kernel 1.23 s (x4.17; B200 x3.19)
+  steady refiner p50 native 0.39 s, RL-Kernel 0.39 s (x1; B200 x1.0)
+  steady decode p50 native 0.0727 s, RL-Kernel 0.0722 s (x0.994; B200 x0.997)
+  backbone throughput native 1.7, RL-Kernel 0.408 video s per s (B200 {'native': 1.86, 'rlkernel': 0.585})
+  first differing ledger entry: (0, 1, 'backbone_latent') (B200 [0, 1, 'backbone_latent'])
+digests and drift magnitudes are not compared with B200
+STAGE g55 PASS
