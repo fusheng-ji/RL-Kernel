@@ -130,6 +130,11 @@ def _install_forward_context(monkeypatch):
     for name in ("sglang", "sglang.srt", "sglang.srt.model_executor"):
         monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
     monkeypatch.setitem(sys.modules, "sglang.srt.model_executor.forward_context", fc)
+    # ``from pkg import mod`` reads the package attribute first: with the real SGLang loaded
+    # (the image), the attribute still points at the real module, so replace it too.
+    monkeypatch.setattr(
+        sys.modules["sglang.srt.model_executor"], "forward_context", fc, raising=False
+    )
 
 
 def _batch(mode: str, slots: list[int], lens: list[int] | None, pool: torch.Tensor):
