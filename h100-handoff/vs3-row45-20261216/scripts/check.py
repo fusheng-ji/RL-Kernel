@@ -161,7 +161,7 @@ def r45(run: Path, ref: dict[str, Any], lines: list[str]) -> bool:
         f"device {a['device']} cc {a['capability']}; attention {a['strict']['backend']} / "
         f"{a['strict']['contract']} (B200 {ref['strict']['backend']} / {ref['strict']['contract']}); "
         f"seconds a={a['seconds']} b={b['seconds']} (B200 {ref['b200_seconds']['proc1']}-"
-        f"{ref['b200_seconds']['proc2']} s per process incl. build-free runtime)"
+        f"{ref['b200_seconds']['proc2']} s per process)"
     )
     fx_ok = True
     names = [f["fixture"] for f in a["fixtures"]]

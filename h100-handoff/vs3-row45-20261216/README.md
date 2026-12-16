@@ -23,12 +23,18 @@ only network use is a git fetch if the pinned commit is missing (exit 7 if that 
 
 | Step | What | B200 time |
 |---|---|---|
-| build | `setup.py build_ext --inplace` in the node-local export | about 1 min |
+| build | `setup.py build_ext --inplace` in the node-local export | 121 s |
 | pytest | `tests/models/vidu_s3/test_vs3_row45_long_stream.py` (22 tests) | 53 s |
 | gate, process 1 and 2 | `benchmarks/vidu_s3/long_stream_drift_gate.py`: 104 body chunks (105 with the head), sink + rolling window cycling, prompt updates at chunks 30 / 71, reference updates at 50 / 90; streaming rollout vs windowed replay (13 windows of 8, prefix KV recomputed); fixtures `avatar-mini-released` and `avatar-pro-tiny`; arms `strict` (FA4 joint attention) and `golden` (eager); report-only arms that must differ (reordered fp32 accumulation, cache window one chunk short, eager instead of FA4); cache-rebuild checks; digest over all ledgers | 234 s and 236 s |
 
-Whole stage on B200: about 9 min of run time plus the build. **Hardware: 1 idle H100. Time cap: 45 min**
+Whole stage on B200: about 12 min including the build. **Hardware: 1 idle H100. Time cap: 45 min**
 (B200 time with margin for the cold FA4 / CUTLASS JIT compile on sm_90 and a slower card).
+
+Dry run on B200 (1 GPU, one job, from a job-local clone of this branch): `STAGE r45 PASS`: 22 tests, gate in two
+separate processes (240 s and 241 s) with equal digests, 104/104 chunks bitwise equal and 13/13 replay windows in
+every fixture and arm, 98 evictions, all report-only arms differ, cache rebuilds at the expected chunks (Pro caption
+0/30/71, reference 0/50/90); every count equal to the B200 reference. `collect.py` exit 0, no path, host, job id,
+GPU UUID or private IP left.
 
 ## Run
 
