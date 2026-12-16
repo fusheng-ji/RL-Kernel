@@ -1,0 +1,425 @@
+Traceback (most recent call last):
+  File "<RLK>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 296, in _worker
+    _lm_head_case(t, tp, rank, group, coll, device)
+  File "<RLK>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 248, in _lm_head_case
+    logp, lse = op(
+                ^^^
+  File "<RLK>/rl_engine/reference/logprob/vocab_parallel_logp.py", line 648, in __call__
+    return self.apply(
+           ^^^^^^^^^^^
+  File "<RLK>/rl_engine/reference/logprob/vocab_parallel_logp.py", line 669, in apply
+    selected_logp, lse, _ = self._apply(
+                            ^^^^^^^^^^^^
+  File "<RLK>/rl_engine/reference/logprob/vocab_parallel_logp.py", line 745, in _apply
+    active_mask = torch.tensor(
+                  ^^^^^^^^^^^^^
+torch.AcceleratorError: CUDA error: an illegal memory access was encountered
+Search for `cudaErrorIllegalAddress' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+
+[rank1]:[W1216 01:38:27.045798857 TCPStore.cpp:138] [c10d] recvValueWithTimeout failed on SocketImpl(fd=74, addr=[localhost]:59158, remote=[localhost]:48451): Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:787 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x796460763bfd in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x796460764bd2 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x796460765092 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x66ad16d (0x7963c9cf916d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #4: <unknown function> + 0x66ae15b (0x7963c9cfa15b in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::TCPStore::doWait(c10::ArrayRef<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::chrono::duration<long, std::ratio<1l, 1000l> >) + 0xc5 (0x7963c9cf3625 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #6: c10d::TCPStore::doGet(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x2a (0x7963c9cf41fa in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #7: c10d::TCPStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x8e (0x7963c9cf430e in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #8: c10d::PrefixStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x36e (0x7963c9c814ae in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #9: c10d::ProcessGroupNCCL::broadcastUniqueNCCLID(ncclUniqueId*, bool, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int) + 0x684 (0x7963abc644b4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #10: c10d::ProcessGroupNCCL::initNCCLComm(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, c10::Device&, c10d::OpType, int, bool) + 0x828 (0x7963abc661e8 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #11: <unknown function> + 0xf6d93c (0x7963abc6c93c in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #12: c10d::ProcessGroupNCCL::allreduce_impl(at::Tensor&, char const*, c10d::AllreduceOptions const&) + 0xf2 (0x7963abc6d0d2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #13: c10d::ProcessGroupNCCL::barrier(c10d::BarrierOptions const&) + 0x547 (0x7963abc7c537 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #14: <unknown function> + 0x6623cee (0x7963c9c6fcee in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #15: <unknown function> + 0x662e697 (0x7963c9c7a697 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #16: <unknown function> + 0x5b88da4 (0x7963c91d4da4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #17: <unknown function> + 0x6647d71 (0x7963c9c93d71 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #18: <unknown function> + 0x664b226 (0x7963c9c97226 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #19: <unknown function> + 0xf86b02 (0x7963d93dbb02 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #20: <unknown function> + 0x3f2bb2 (0x7963d8847bb2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #21: <unknown function> + 0x21494b (0x588a11b1a94b in <ENV>/bin/python)
+frame #22: PyObject_Vectorcall + 0x2e (0x588a11b1a81e in <ENV>/bin/python)
+frame #23: _PyEval_EvalFrameDefault + 0xa45 (0x588a11b05455 in <ENV>/bin/python)
+frame #24: PyEval_EvalCode + 0x9d (0x588a11bbd5bd in <ENV>/bin/python)
+frame #25: <unknown function> + 0x2f339a (0x588a11bf939a in <ENV>/bin/python)
+frame #26: <unknown function> + 0x2edfc5 (0x588a11bf3fc5 in <ENV>/bin/python)
+frame #27: PyRun_StringFlags + 0x62 (0x588a11bf00c2 in <ENV>/bin/python)
+frame #28: PyRun_SimpleStringFlags + 0x3c (0x588a11beff9c in <ENV>/bin/python)
+frame #29: Py_RunMain + 0x462 (0x588a11bed282 in <ENV>/bin/python)
+frame #30: Py_BytesMain + 0x37 (0x588a11ba56b7 in <ENV>/bin/python)
+frame #31: <unknown function> + 0x29d90 (0x796461a29d90 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #32: __libc_start_main + 0x80 (0x796461a29e40 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #33: _start + 0x2e (0x588a11ba552e in <ENV>/bin/python)
+
+[rank3]:[W1216 01:38:27.045805647 TCPStore.cpp:138] [c10d] recvValueWithTimeout failed on SocketImpl(fd=74, addr=[localhost]:59180, remote=[localhost]:48451): Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:787 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x78b8df563bfd in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x78b8df564bd2 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x78b8df565092 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x66ad16d (0x78b8486f916d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #4: <unknown function> + 0x66ae15b (0x78b8486fa15b in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::TCPStore::doWait(c10::ArrayRef<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::chrono::duration<long, std::ratio<1l, 1000l> >) + 0xc5 (0x78b8486f3625 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #6: c10d::TCPStore::doGet(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x2a (0x78b8486f41fa in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #7: c10d::TCPStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x8e (0x78b8486f430e in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #8: c10d::PrefixStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x36e (0x78b8486814ae in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #9: c10d::ProcessGroupNCCL::broadcastUniqueNCCLID(ncclUniqueId*, bool, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int) + 0x684 (0x78b82a6644b4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #10: c10d::ProcessGroupNCCL::initNCCLComm(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, c10::Device&, c10d::OpType, int, bool) + 0x828 (0x78b82a6661e8 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #11: <unknown function> + 0xf6d93c (0x78b82a66c93c in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #12: c10d::ProcessGroupNCCL::allreduce_impl(at::Tensor&, char const*, c10d::AllreduceOptions const&) + 0xf2 (0x78b82a66d0d2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #13: c10d::ProcessGroupNCCL::barrier(c10d::BarrierOptions const&) + 0x547 (0x78b82a67c537 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #14: <unknown function> + 0x6623cee (0x78b84866fcee in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #15: <unknown function> + 0x662e697 (0x78b84867a697 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #16: <unknown function> + 0x5b88da4 (0x78b847bd4da4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #17: <unknown function> + 0x6647d71 (0x78b848693d71 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #18: <unknown function> + 0x664b226 (0x78b848697226 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #19: <unknown function> + 0xf86b02 (0x78b857ddbb02 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #20: <unknown function> + 0x3f2bb2 (0x78b857247bb2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #21: <unknown function> + 0x21494b (0x57dcc8a5f94b in <ENV>/bin/python)
+frame #22: PyObject_Vectorcall + 0x2e (0x57dcc8a5f81e in <ENV>/bin/python)
+frame #23: _PyEval_EvalFrameDefault + 0xa45 (0x57dcc8a4a455 in <ENV>/bin/python)
+frame #24: PyEval_EvalCode + 0x9d (0x57dcc8b025bd in <ENV>/bin/python)
+frame #25: <unknown function> + 0x2f339a (0x57dcc8b3e39a in <ENV>/bin/python)
+frame #26: <unknown function> + 0x2edfc5 (0x57dcc8b38fc5 in <ENV>/bin/python)
+frame #27: PyRun_StringFlags + 0x62 (0x57dcc8b350c2 in <ENV>/bin/python)
+frame #28: PyRun_SimpleStringFlags + 0x3c (0x57dcc8b34f9c in <ENV>/bin/python)
+frame #29: Py_RunMain + 0x462 (0x57dcc8b32282 in <ENV>/bin/python)
+frame #30: Py_BytesMain + 0x37 (0x57dcc8aea6b7 in <ENV>/bin/python)
+frame #31: <unknown function> + 0x29d90 (0x78b8e0629d90 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #32: __libc_start_main + 0x80 (0x78b8e0629e40 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #33: _start + 0x2e (0x57dcc8aea52e in <ENV>/bin/python)
+
+[rank2]:[W1216 01:38:27.045814997 TCPStore.cpp:138] [c10d] recvValueWithTimeout failed on SocketImpl(fd=74, addr=[localhost]:59166, remote=[localhost]:48451): Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:787 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x72ab47163bfd in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x72ab47164bd2 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x72ab47165092 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x66ad16d (0x72aab06f916d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #4: <unknown function> + 0x66ae15b (0x72aab06fa15b in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::TCPStore::doWait(c10::ArrayRef<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::chrono::duration<long, std::ratio<1l, 1000l> >) + 0xc5 (0x72aab06f3625 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #6: c10d::TCPStore::doGet(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x2a (0x72aab06f41fa in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #7: c10d::TCPStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x8e (0x72aab06f430e in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #8: c10d::PrefixStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x36e (0x72aab06814ae in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #9: c10d::ProcessGroupNCCL::broadcastUniqueNCCLID(ncclUniqueId*, bool, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int) + 0x684 (0x72aa926644b4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #10: c10d::ProcessGroupNCCL::initNCCLComm(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, c10::Device&, c10d::OpType, int, bool) + 0x828 (0x72aa926661e8 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #11: <unknown function> + 0xf6d93c (0x72aa9266c93c in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #12: c10d::ProcessGroupNCCL::allreduce_impl(at::Tensor&, char const*, c10d::AllreduceOptions const&) + 0xf2 (0x72aa9266d0d2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #13: c10d::ProcessGroupNCCL::barrier(c10d::BarrierOptions const&) + 0x547 (0x72aa9267c537 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #14: <unknown function> + 0x6623cee (0x72aab066fcee in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #15: <unknown function> + 0x662e697 (0x72aab067a697 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #16: <unknown function> + 0x5b88da4 (0x72aaafbd4da4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #17: <unknown function> + 0x6647d71 (0x72aab0693d71 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #18: <unknown function> + 0x664b226 (0x72aab0697226 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #19: <unknown function> + 0xf86b02 (0x72aabfddbb02 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #20: <unknown function> + 0x3f2bb2 (0x72aabf247bb2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #21: <unknown function> + 0x21494b (0x5916e48c994b in <ENV>/bin/python)
+frame #22: PyObject_Vectorcall + 0x2e (0x5916e48c981e in <ENV>/bin/python)
+frame #23: _PyEval_EvalFrameDefault + 0xa45 (0x5916e48b4455 in <ENV>/bin/python)
+frame #24: PyEval_EvalCode + 0x9d (0x5916e496c5bd in <ENV>/bin/python)
+frame #25: <unknown function> + 0x2f339a (0x5916e49a839a in <ENV>/bin/python)
+frame #26: <unknown function> + 0x2edfc5 (0x5916e49a2fc5 in <ENV>/bin/python)
+frame #27: PyRun_StringFlags + 0x62 (0x5916e499f0c2 in <ENV>/bin/python)
+frame #28: PyRun_SimpleStringFlags + 0x3c (0x5916e499ef9c in <ENV>/bin/python)
+frame #29: Py_RunMain + 0x462 (0x5916e499c282 in <ENV>/bin/python)
+frame #30: Py_BytesMain + 0x37 (0x5916e49546b7 in <ENV>/bin/python)
+frame #31: <unknown function> + 0x29d90 (0x72ab48429d90 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #32: __libc_start_main + 0x80 (0x72ab48429e40 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #33: _start + 0x2e (0x5916e495452e in <ENV>/bin/python)
+
+Traceback (most recent call last):
+Traceback (most recent call last):
+[rank1]:[W1216 01:38:27.056720491 TCPStore.cpp:125] [c10d] recvValue failed on SocketImpl(fd=74, addr=[localhost]:59158, remote=[localhost]:48451): Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:787 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x796460763bfd in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x796460764bd2 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x796460765092 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x66acf0d (0x7963c9cf8f0d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #4: c10d::TCPStore::check(std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > const&) + 0x383 (0x7963c9cf23e3 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::ProcessGroupNCCL::HeartbeatMonitor::runLoop() + 0x43d (0x7963abc5319d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #6: <unknown function> + 0xdc253 (0x796430cdc253 in /lib/x86_64-linux-gnu/libstdc++.so.6)
+frame #7: <unknown function> + 0x949e3 (0x796461a949e3 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #8: <unknown function> + 0x126860 (0x796461b26860 in /lib/x86_64-linux-gnu/libc.so.6)
+
+[rank2]:[W1216 01:38:27.056739231 TCPStore.cpp:125] [c10d] recvValue failed on SocketImpl(fd=74, addr=[localhost]:59166, remote=[localhost]:48451): Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:787 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x72ab47163bfd in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x72ab47164bd2 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x72ab47165092 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x66acf0d (0x72aab06f8f0d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #4: c10d::TCPStore::check(std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > const&) + 0x383 (0x72aab06f23e3 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::ProcessGroupNCCL::HeartbeatMonitor::runLoop() + 0x43d (0x72aa9265319d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #6: <unknown function> + 0xdc253 (0x72ab176dc253 in /lib/x86_64-linux-gnu/libstdc++.so.6)
+frame #7: <unknown function> + 0x949e3 (0x72ab484949e3 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #8: <unknown function> + 0x126860 (0x72ab48526860 in /lib/x86_64-linux-gnu/libc.so.6)
+
+[rank3]:[W1216 01:38:27.056729971 TCPStore.cpp:125] [c10d] recvValue failed on SocketImpl(fd=74, addr=[localhost]:59180, remote=[localhost]:48451): Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:787 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x78b8df563bfd in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x78b8df564bd2 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x78b8df565092 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x66acf0d (0x78b8486f8f0d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #4: c10d::TCPStore::check(std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > const&) + 0x383 (0x78b8486f23e3 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::ProcessGroupNCCL::HeartbeatMonitor::runLoop() + 0x43d (0x78b82a65319d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #6: <unknown function> + 0xdc253 (0x78b8af6dc253 in /lib/x86_64-linux-gnu/libstdc++.so.6)
+frame #7: <unknown function> + 0x949e3 (0x78b8e06949e3 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #8: <unknown function> + 0x126860 (0x78b8e0726860 in /lib/x86_64-linux-gnu/libc.so.6)
+
+[rank1]:[W1216 01:38:27.059318189 ProcessGroupNCCL.cpp:1876] [PG ID 0 PG GUID 0(default_pg) Rank 1] Failed to check the "should dump" flag on TCPStore, (maybe TCPStore server has shut down too early), with error: Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+[rank2]:[W1216 01:38:27.059332729 ProcessGroupNCCL.cpp:1876] [PG ID 0 PG GUID 0(default_pg) Rank 2] Failed to check the "should dump" flag on TCPStore, (maybe TCPStore server has shut down too early), with error: Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+  File "<RLK>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 276, in _worker
+    dist.barrier()
+  File "<ENV>/lib/python3.12/site-packages/torch/distributed/c10d_logger.py", line 83, in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+[rank3]:[W1216 01:38:27.059366479 ProcessGroupNCCL.cpp:1876] [PG ID 0 PG GUID 0(default_pg) Rank 3] Failed to check the "should dump" flag on TCPStore, (maybe TCPStore server has shut down too early), with error: Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+  File "<ENV>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py", line 5349, in barrier
+    work = group.barrier(opts=opts)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+torch.distributed.DistBackendError: [2] is setting up NCCL communicator and retrieving ncclUniqueId from [0] via c10d key-value store by key '0', but store->get('0') got error: Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:787 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x72ab47163bfd in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x72ab47164bd2 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x72ab47165092 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x66ad16d (0x72aab06f916d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #4: <unknown function> + 0x66ae15b (0x72aab06fa15b in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::TCPStore::doWait(c10::ArrayRef<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::chrono::duration<long, std::ratio<1l, 1000l> >) + 0xc5 (0x72aab06f3625 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #6: c10d::TCPStore::doGet(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x2a (0x72aab06f41fa in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #7: c10d::TCPStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x8e (0x72aab06f430e in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #8: c10d::PrefixStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x36e (0x72aab06814ae in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #9: c10d::ProcessGroupNCCL::broadcastUniqueNCCLID(ncclUniqueId*, bool, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int) + 0x684 (0x72aa926644b4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #10: c10d::ProcessGroupNCCL::initNCCLComm(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, c10::Device&, c10d::OpType, int, bool) + 0x828 (0x72aa926661e8 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #11: <unknown function> + 0xf6d93c (0x72aa9266c93c in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #12: c10d::ProcessGroupNCCL::allreduce_impl(at::Tensor&, char const*, c10d::AllreduceOptions const&) + 0xf2 (0x72aa9266d0d2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #13: c10d::ProcessGroupNCCL::barrier(c10d::BarrierOptions const&) + 0x547 (0x72aa9267c537 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #14: <unknown function> + 0x6623cee (0x72aab066fcee in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #15: <unknown function> + 0x662e697 (0x72aab067a697 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #16: <unknown function> + 0x5b88da4 (0x72aaafbd4da4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #17: <unknown function> + 0x6647d71 (0x72aab0693d71 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #18: <unknown function> + 0x664b226 (0x72aab0697226 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #19: <unknown function> + 0xf86b02 (0x72aabfddbb02 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #20: <unknown function> + 0x3f2bb2 (0x72aabf247bb2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #21: <unknown function> + 0x21494b (0x5916e48c994b in <ENV>/bin/python)
+frame #22: PyObject_Vectorcall + 0x2e (0x5916e48c981e in <ENV>/bin/python)
+frame #23: _PyEval_EvalFrameDefault + 0xa45 (0x5916e48b4455 in <ENV>/bin/python)
+frame #24: PyEval_EvalCode + 0x9d (0x5916e496c5bd in <ENV>/bin/python)
+frame #25: <unknown function> + 0x2f339a (0x5916e49a839a in <ENV>/bin/python)
+frame #26: <unknown function> + 0x2edfc5 (0x5916e49a2fc5 in <ENV>/bin/python)
+frame #27: PyRun_StringFlags + 0x62 (0x5916e499f0c2 in <ENV>/bin/python)
+frame #28: PyRun_SimpleStringFlags + 0x3c (0x5916e499ef9c in <ENV>/bin/python)
+frame #29: Py_RunMain + 0x462 (0x5916e499c282 in <ENV>/bin/python)
+frame #30: Py_BytesMain + 0x37 (0x5916e49546b7 in <ENV>/bin/python)
+frame #31: <unknown function> + 0x29d90 (0x72ab48429d90 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #32: __libc_start_main + 0x80 (0x72ab48429e40 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #33: _start + 0x2e (0x5916e495452e in <ENV>/bin/python)
+. This may indicate a possible application crash on rank 0 or a network set up issue.
+  File "<RLK>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 276, in _worker
+    dist.barrier()
+  File "<ENV>/lib/python3.12/site-packages/torch/distributed/c10d_logger.py", line 83, in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "<ENV>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py", line 5349, in barrier
+    work = group.barrier(opts=opts)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+torch.distributed.DistBackendError: [1] is setting up NCCL communicator and retrieving ncclUniqueId from [0] via c10d key-value store by key '0', but store->get('0') got error: Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:787 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x796460763bfd in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x796460764bd2 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x796460765092 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x66ad16d (0x7963c9cf916d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #4: <unknown function> + 0x66ae15b (0x7963c9cfa15b in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::TCPStore::doWait(c10::ArrayRef<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::chrono::duration<long, std::ratio<1l, 1000l> >) + 0xc5 (0x7963c9cf3625 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #6: c10d::TCPStore::doGet(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x2a (0x7963c9cf41fa in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #7: c10d::TCPStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x8e (0x7963c9cf430e in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #8: c10d::PrefixStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x36e (0x7963c9c814ae in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #9: c10d::ProcessGroupNCCL::broadcastUniqueNCCLID(ncclUniqueId*, bool, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int) + 0x684 (0x7963abc644b4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #10: c10d::ProcessGroupNCCL::initNCCLComm(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, c10::Device&, c10d::OpType, int, bool) + 0x828 (0x7963abc661e8 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #11: <unknown function> + 0xf6d93c (0x7963abc6c93c in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #12: c10d::ProcessGroupNCCL::allreduce_impl(at::Tensor&, char const*, c10d::AllreduceOptions const&) + 0xf2 (0x7963abc6d0d2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #13: c10d::ProcessGroupNCCL::barrier(c10d::BarrierOptions const&) + 0x547 (0x7963abc7c537 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #14: <unknown function> + 0x6623cee (0x7963c9c6fcee in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #15: <unknown function> + 0x662e697 (0x7963c9c7a697 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #16: <unknown function> + 0x5b88da4 (0x7963c91d4da4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #17: <unknown function> + 0x6647d71 (0x7963c9c93d71 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #18: <unknown function> + 0x664b226 (0x7963c9c97226 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #19: <unknown function> + 0xf86b02 (0x7963d93dbb02 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #20: <unknown function> + 0x3f2bb2 (0x7963d8847bb2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #21: <unknown function> + 0x21494b (0x588a11b1a94b in <ENV>/bin/python)
+frame #22: PyObject_Vectorcall + 0x2e (0x588a11b1a81e in <ENV>/bin/python)
+frame #23: _PyEval_EvalFrameDefault + 0xa45 (0x588a11b05455 in <ENV>/bin/python)
+frame #24: PyEval_EvalCode + 0x9d (0x588a11bbd5bd in <ENV>/bin/python)
+frame #25: <unknown function> + 0x2f339a (0x588a11bf939a in <ENV>/bin/python)
+frame #26: <unknown function> + 0x2edfc5 (0x588a11bf3fc5 in <ENV>/bin/python)
+frame #27: PyRun_StringFlags + 0x62 (0x588a11bf00c2 in <ENV>/bin/python)
+frame #28: PyRun_SimpleStringFlags + 0x3c (0x588a11beff9c in <ENV>/bin/python)
+frame #29: Py_RunMain + 0x462 (0x588a11bed282 in <ENV>/bin/python)
+frame #30: Py_BytesMain + 0x37 (0x588a11ba56b7 in <ENV>/bin/python)
+frame #31: <unknown function> + 0x29d90 (0x796461a29d90 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #32: __libc_start_main + 0x80 (0x796461a29e40 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #33: _start + 0x2e (0x588a11ba552e in <ENV>/bin/python)
+. This may indicate a possible application crash on rank 0 or a network set up issue.
+Traceback (most recent call last):
+  File "<RLK>/tests/distributed/tp/test_nemotron_dense_tp_invariance.py", line 276, in _worker
+    dist.barrier()
+  File "<ENV>/lib/python3.12/site-packages/torch/distributed/c10d_logger.py", line 83, in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "<ENV>/lib/python3.12/site-packages/torch/distributed/distributed_c10d.py", line 5349, in barrier
+    work = group.barrier(opts=opts)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+torch.distributed.DistBackendError: [3] is setting up NCCL communicator and retrieving ncclUniqueId from [0] via c10d key-value store by key '0', but store->get('0') got error: Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:787 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x78b8df563bfd in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x78b8df564bd2 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x78b8df565092 in <ENV>/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x66ad16d (0x78b8486f916d in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #4: <unknown function> + 0x66ae15b (0x78b8486fa15b in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::TCPStore::doWait(c10::ArrayRef<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::chrono::duration<long, std::ratio<1l, 1000l> >) + 0xc5 (0x78b8486f3625 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #6: c10d::TCPStore::doGet(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x2a (0x78b8486f41fa in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #7: c10d::TCPStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x8e (0x78b8486f430e in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #8: c10d::PrefixStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x36e (0x78b8486814ae in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #9: c10d::ProcessGroupNCCL::broadcastUniqueNCCLID(ncclUniqueId*, bool, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int) + 0x684 (0x78b82a6644b4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #10: c10d::ProcessGroupNCCL::initNCCLComm(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, c10::Device&, c10d::OpType, int, bool) + 0x828 (0x78b82a6661e8 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #11: <unknown function> + 0xf6d93c (0x78b82a66c93c in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #12: c10d::ProcessGroupNCCL::allreduce_impl(at::Tensor&, char const*, c10d::AllreduceOptions const&) + 0xf2 (0x78b82a66d0d2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #13: c10d::ProcessGroupNCCL::barrier(c10d::BarrierOptions const&) + 0x547 (0x78b82a67c537 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #14: <unknown function> + 0x6623cee (0x78b84866fcee in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #15: <unknown function> + 0x662e697 (0x78b84867a697 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #16: <unknown function> + 0x5b88da4 (0x78b847bd4da4 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #17: <unknown function> + 0x6647d71 (0x78b848693d71 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #18: <unknown function> + 0x664b226 (0x78b848697226 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #19: <unknown function> + 0xf86b02 (0x78b857ddbb02 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #20: <unknown function> + 0x3f2bb2 (0x78b857247bb2 in <ENV>/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #21: <unknown function> + 0x21494b (0x57dcc8a5f94b in <ENV>/bin/python)
+frame #22: PyObject_Vectorcall + 0x2e (0x57dcc8a5f81e in <ENV>/bin/python)
+frame #23: _PyEval_EvalFrameDefault + 0xa45 (0x57dcc8a4a455 in <ENV>/bin/python)
+frame #24: PyEval_EvalCode + 0x9d (0x57dcc8b025bd in <ENV>/bin/python)
+frame #25: <unknown function> + 0x2f339a (0x57dcc8b3e39a in <ENV>/bin/python)
+frame #26: <unknown function> + 0x2edfc5 (0x57dcc8b38fc5 in <ENV>/bin/python)
+frame #27: PyRun_StringFlags + 0x62 (0x57dcc8b350c2 in <ENV>/bin/python)
+frame #28: PyRun_SimpleStringFlags + 0x3c (0x57dcc8b34f9c in <ENV>/bin/python)
+frame #29: Py_RunMain + 0x462 (0x57dcc8b32282 in <ENV>/bin/python)
+frame #30: Py_BytesMain + 0x37 (0x57dcc8aea6b7 in <ENV>/bin/python)
+frame #31: <unknown function> + 0x29d90 (0x78b8e0629d90 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #32: __libc_start_main + 0x80 (0x78b8e0629e40 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #33: _start + 0x2e (0x57dcc8aea52e in <ENV>/bin/python)
+. This may indicate a possible application crash on rank 0 or a network set up issue.
+W1216 01:38:28.362000 916456 <ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:165] Terminating process 916524 via signal SIGTERM
+W1216 01:38:28.365000 916456 <ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:165] Terminating process 916526 via signal SIGTERM
+F
+=================================== FAILURES ===================================
+_________________ test_nemotron_dense_layers_tp_invariant_cuda _________________
+
+    def test_nemotron_dense_layers_tp_invariant_cuda() -> None:
+>       mp.spawn(_worker, args=(_free_port(),), nprocs=_WORLD, join=True)
+
+tests/distributed/tp/test_nemotron_dense_tp_invariance.py:319: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+<ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:340: in spawn
+    return start_processes(fn, args, nprocs, join, daemon, start_method="spawn")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:296: in start_processes
+    while not context.join():
+              ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <torch.multiprocessing.spawn.ProcessContext object at 0x7b1bb8f33c80>
+timeout = None, grace_period = None
+
+    def join(self, timeout: float | None = None, grace_period: float | None = None):
+        r"""Join one or more processes within spawn context.
+    
+        Attempt to join one or more processes in this spawn context.
+        If one of them exited with a non-zero exit status, this function
+        kills the remaining processes (optionally with a grace period)
+        and raises an exception with the cause of the first process exiting.
+    
+        Returns ``True`` if all processes have been joined successfully,
+        ``False`` if there are more processes that need to be joined.
+    
+        Args:
+            timeout (float): Wait this long (in seconds) before giving up on waiting.
+            grace_period (float): When any processes fail, wait this long (in seconds)
+                for others to shutdown gracefully before terminating them. If they
+                still don't exit, wait another grace period before killing them.
+        """
+        # Ensure this function can be called even when we're done.
+        if len(self.sentinels) == 0:
+            return True
+    
+        # Wait for any process to fail or all of them to succeed.
+        ready = multiprocessing.connection.wait(
+            self.sentinels.keys(),
+            timeout=timeout,
+        )
+    
+        error_index = None
+        for sentinel in ready:
+            index = self.sentinels.pop(sentinel)
+            process = self.processes[index]
+            process.join()
+            if process.exitcode != 0:
+                error_index = index
+                break
+    
+        # Return if there was no error.
+        if error_index is None:
+            # Return whether or not all processes have been joined.
+            return len(self.sentinels) == 0
+        # An error occurred. Clean-up all processes before returning.
+        # First, allow a grace period for processes to shutdown themselves.
+        if grace_period is not None:
+            self._join_procs_with_timeout(grace_period)
+        # Then, terminate processes that are still alive. Try SIGTERM first.
+        for process in self.processes:
+            if process.is_alive():
+                log.warning("Terminating process %s via signal SIGTERM", process.pid)
+                process.terminate()
+    
+        # Try SIGKILL if the process isn't going down after another grace_period.
+        # The reason is related to python signal handling is limited
+        # to main thread and if that is in c/c++ land and stuck it won't
+        # to handle it. We have seen processes getting stuck not handling
+        # SIGTERM for the above reason.
+        self._join_procs_with_timeout(30 if grace_period is None else grace_period)
+        for process in self.processes:
+            if process.is_alive():
+                log.warning(
+                    "Unable to shutdown process %s via SIGTERM , forcefully exiting via SIGKILL",
+                    process.pid,
+                )
+                process.kill()
+            process.join()
+    
+        # The file will only be created if the process crashed.
+        failed_process = self.processes[error_index]
+        if not os.access(self.error_files[error_index], os.R_OK):
+            exitcode = self.processes[error_index].exitcode
+            if exitcode < 0:
+                try:
+                    name = signal.Signals(-exitcode).name
+                except ValueError:
+                    name = f"<Unknown signal {-exitcode}>"
+                raise ProcessExitedException(
+                    f"process {error_index:d} terminated with signal {name}",
+                    error_index=error_index,
+                    error_pid=failed_process.pid,
+                    exit_code=exitcode,
+                    signal_name=name,
+                )
+            else:
+>               raise ProcessExitedException(
+                    f"process {error_index:d} terminated with exit code {exitcode:d}",
+                    error_index=error_index,
+                    error_pid=failed_process.pid,
+                    exit_code=exitcode,
+                )
+E               torch.multiprocessing.spawn.ProcessExitedException: process 2 terminated with exit code 1
+
+<ENV>/lib/python3.12/site-packages/torch/multiprocessing/spawn.py:200: ProcessExitedException
+------------------------------ Captured log call -------------------------------
+WARNING  torch.multiprocessing.spawn:spawn.py:165 Terminating process 916524 via signal SIGTERM
+WARNING  torch.multiprocessing.spawn:spawn.py:165 Terminating process 916526 via signal SIGTERM
+1 failed in 23.41s
