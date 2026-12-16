@@ -102,6 +102,7 @@ def _tp_group(module: Any) -> Any:
 
 def _strict_te_linear_forward(native: Callable[..., Any]) -> Callable[..., Any]:
     from megatron.core.tensor_parallel.mappings import (
+        copy_to_tensor_model_parallel_region,
         gather_from_sequence_parallel_region,
         reduce_from_tensor_model_parallel_region,
         reduce_scatter_to_sequence_parallel_region,
@@ -120,10 +121,14 @@ def _strict_te_linear_forward(native: Callable[..., Any]) -> Callable[..., Any]:
         sp = bool(getattr(self, "sequence_parallel", False))
         group = _tp_group(self)
         tp = group.size() if group is not None else 1
-        if mode == "column" and sp and tp > 1:
-            x = gather_from_sequence_parallel_region(
-                x, tensor_parallel_output_grad=True, group=group
-            )
+        if mode == "column" and tp > 1:
+            # forward: SP gather or identity; backward: reduce-scatter or all-reduce (Megatron's)
+            if sp:
+                x = gather_from_sequence_parallel_region(
+                    x, tensor_parallel_output_grad=True, group=group
+                )
+            else:
+                x = copy_to_tensor_model_parallel_region(x, group=group)
         y = sm.strict_linear(x, weight)
         if mode == "row" and tp > 1:
             if _active("tp_reduce"):
