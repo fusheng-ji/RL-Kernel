@@ -25,7 +25,11 @@ so at the top of their `SUMMARY.md`:
 - **No stop at the first failure.** Every run and comparison of the matrix runs; each records
   its exit code. `qualify_candidate.sbatch` would stop at the first failing comparison.
 - The commands are otherwise those of `tools/validation/models/qwen3_ppo/qualify_candidate.sbatch`
-  at `c54fe2fb`, in the same order and with the same arguments. Its first command,
+  at `c54fe2fb`, in the same order and with the same arguments, with one exception: the
+  tiny-GPT regression runs without `--actor-tp 2`. `check_tp_ppo_rollout` at `c54fe2fb` has no
+  such flag (actor TP is fixed at 2, critic TP comes from `--critic-tp`), so the sbatch line
+  exits 2 with "unrecognized arguments" before any GPU work. This is a bug in the PR's sbatch,
+  to be fixed in the PR separately; the first H100 step-3 run hit it. Its first command,
   `verify_reference` over every reference file, is step 1 here, so that a missing or changed
   reference stops the task before any GPU work.
 - The PR body is not changed by this round; that is a separate step for the PR author.
@@ -148,6 +152,30 @@ When the 20 h cap of step 3 is reached the runner stops before the next step
    - Watch it from another shell: `tail -f <results>/candidate-report-only/steps.txt`.
 
 4. **Hand back.** See "Returning results".
+
+## Tiny-GPT rerun after the 2026-12-16 step-3 run (handoff bug, not a result)
+
+The first step-3 run used the runner of `b912aab8` or `92a8e681` (the same file). It passed
+`--actor-tp 2` to `check_tp_ppo_rollout`, which `c54fe2fb` does not define. Both tiny-GPT steps
+exited 2 in about 12 s, before any GPU work, so they are not results. This handoff commit drops
+that flag. The 13 runs, 13 comparisons and 5 TP comparisons of that run stand as they are and
+are not rerun.
+
+To rerun only the two tiny-GPT steps:
+
+1. Check out this handoff commit. Keep `<src>` at `c54fe2fb` and clean; `_C` needs no rebuild.
+2. In `<results>/candidate-report-only/`, move these into `not-green/` (create it if needed):
+   - for each of `megatron-tiny` and `deepspeed-tiny`: `<name>`, `<name>.log`, `<name>.rc` and
+     `<name>.seconds`, into `not-green/<name>-attempt1/`;
+   - `summary.md`, `summary.tsv`, `summary.json`, `summarize.log`, `status-after.txt` and
+     `DONE`, into `not-green/summary-attempt1/`.
+3. Run `bash <handoff>/selftest/selftest.sh` (must print `PASS`). Then run the same step-3
+   command with the same `<results>/candidate-report-only`. It logs `skip` for every finished
+   step, runs the two tiny-GPT steps (under 15 min each, 45 min cap), and writes a new
+   summary and `DONE`.
+4. In `SUMMARY.md`, say that the first tiny-GPT attempts failed on the handoff's argument bug
+   (quote the `unrecognized arguments: --actor-tp 2` line from `not-green/`). Name the
+   handoff commit that ran the rerun. Then hand back as in "Returning results".
 
 ## Bounded rerun (infrastructure failures only)
 

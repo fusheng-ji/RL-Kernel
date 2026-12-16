@@ -9,12 +9,16 @@
   every tensor at half its bound in T, or one tensor at twice its bound (exit 1) if O's run name is
   in $FAKE_FAIL_COMPARE; adds an `explained_updates` entry when $FAKE_EXPLAINED is set.
 - `<path>.py ...`: runs that script with this interpreter.
+Before any of the above, the flags given to the target module (the one after the last `-m`) are
+checked against the `add_argument` flags in that module's source under the current directory (the
+runner runs in <src>): an unknown flag exits 2 with argparse's message, as the real script would.
 $FAKE_SLEEP seconds are slept in every training run (to test the caps).
 """
 
 import hashlib
 import json
 import os
+import re
 import runpy
 import sys
 import time
@@ -30,10 +34,27 @@ def listed(env, name):
     return name in os.environ.get(env, "").split(",")
 
 
+def unknown_flags(a):
+    """Flags after the target module that its parser in the checkout does not define."""
+    if "-m" not in a:
+        return []
+    i = len(a) - 1 - a[::-1].index("-m")
+    source = Path(*a[i + 1].split(".")).with_suffix(".py")
+    if not source.is_file():
+        return []
+    known = set(re.findall(r"""add_argument\(\s*["'](--[\w-]+)["']""", source.read_text()))
+    given = [x.split("=")[0] for x in a[i + 2 :] if x.startswith("--")]
+    return [f for f in given if f not in known]
+
+
 def main():
     a = sys.argv[1:]
     if a[:2] == ["-m", "pip"]:
         return 0
+    bad = unknown_flags(a)
+    if bad:
+        print(f"fake_python: error: unrecognized arguments: {' '.join(bad)}", file=sys.stderr)
+        return 2
     if a and a[0].endswith(".py"):
         sys.argv = a
         runpy.run_path(a[0], run_name="__main__")

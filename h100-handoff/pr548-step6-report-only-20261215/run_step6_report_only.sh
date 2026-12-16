@@ -2,11 +2,13 @@
 # PR #548 step 6 in REPORT-ONLY mode (2026-12-15).
 #
 # Runs the same commands as tools/validation/models/qwen3_ppo/qualify_candidate.sbatch at the code
-# commit in <src>, in the same order, with three differences:
+# commit in <src>, in the same order, with four differences:
 #   1. no stop at the first failing comparison: every step runs, and its exit code is recorded;
 #   2. every step has a wall-time cap (`timeout`), and the whole run has one;
 #   3. steps that already have a `.rc` file are skipped, so after an infrastructure failure the
-#      script can be started again on the same result directory (README, "Bounded rerun").
+#      script can be started again on the same result directory (README, "Bounded rerun");
+#   4. the tiny-GPT regression drops `--actor-tp 2`: check_tp_ppo_rollout at c54fe2fb has no such
+#      flag (its actor TP is fixed at 2), so the sbatch line exits 2 before any GPU work.
 # Pass/fail is not decided here: summarize_report_only.py reads the outputs and judges every run
 # against the frozen bounds only.
 #
@@ -151,7 +153,7 @@ for engine in megatron deepspeed; do
   # The pretrained two-round vLLM topologies are not run (they need more than four 94 GB GPUs).
   run_step "$engine-tiny" "$CAP_TINY" \
     bash -c '"$0" -m torch.distributed.run --standalone --nproc_per_node=4 \
-      -m tests.distributed.tp.check_tp_ppo_rollout --framework "$1" --actor-tp 2 --critic-tp 1 \
+      -m tests.distributed.tp.check_tp_ppo_rollout --framework "$1" --critic-tp 1 \
       --vllm-python "$2" --gpu-layout dedicated --output "$3" > "$3.log" 2>&1' \
     "$python_bin" "$engine" "$vllm_python" "$result_dir/$engine-tiny"
 done
