@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 RL-Kernel Contributors
+"""ARITH v4 MLA seams: trainer packed prefill == rollout chunked prefill + decode, bitwise.
+
+The trainer seam (``strict_full.make_forward_mla``) runs two packed sequences in one forward;
+the rollout seam (``full_seams._strict_mla_forward``) serves the same two requests as an extend
+batch, a chunked-prefill continuation and decode steps, through its per-request caches. Every
+token's attention output must carry the same bits on both sides. The GEMM, RMSNorm and top-k
+kernels are replaced by row-invariant CPU references (the kernels' own invariances are covered by
+their CUDA tests); what is under test is the seams' indexing: packed causal ranges vs request-local
+positions, the caches, the top-k offsets and the gather.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+
+import pytest
+import torch
+
+from rl_engine.integrations.common import kimi_k31_strict_math as sm
+
+H, QL, KVL, NOPE, EXTRA, VH, HEADS = 16, 8, 8, 4, 2, 4, 2
+IDX_H, IDX_D, TOPK = 2, 8, 3
+
+
+def _row_linear(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    # FP64 per-element products, one fixed-length reduction per output: row-invariant
+    y = (x.double().unsqueeze(-2) * w.double()).sum(-1)
+    return y.to(torch.bfloat16)
+
+
+def _rmsnorm(x: torch.Tensor, w: torch.Tensor, eps: float) -> torch.Tensor:
+    xf = x.float()
+    y = xf * torch.rsqrt(xf.pow(2).mean(-1, keepdim=True) + eps)
+    return (y * w.float()).to(x.dtype)
+
+
+@pytest.fixture
+def cpu_kernels(monkeypatch):
+    monkeypatch.setattr(sm, "det_tree_linear", _row_linear)
+    monkeypatch.setattr(sm, "canonical_rmsnorm", _rmsnorm)
+
+
+class _Lin:
+    def __init__(self, w: torch.Tensor):
+        self.weight = w
+
+    def __call__(self, x: torch.Tensor):
+        return sm.strict_linear(x, self.weight), None
+
+
+def _weights(seed: int = 0) -> dict[str, torch.Tensor]:
+    g = torch.Generator().manual_seed(seed)
+
+    def r(*shape, s=0.3):
+        return (torch.randn(*shape, generator=g) * s).to(torch.bfloat16)
+
+    return {
+        "q_a": r(QL, H),
+        "q_b": r(HEADS * (NOPE + EXTRA), QL),
+        "kv_a": r(KVL + EXTRA, H),
+        "kv_b": r(HEADS * (NOPE + VH), KVL),
+        "g": r(HEADS * VH, H),
+        "o": r(H, HEADS * VH),
+        "q_a_norm": (1 + r(QL, s=0.1).float()).to(torch.bfloat16),
+        "kv_a_norm": (1 + r(KVL, s=0.1).float()).to(torch.bfloat16),
+        "wq_b": r(IDX_H * IDX_D, QL),
+        "wk": r(IDX_D, H),
+        "wproj": r(IDX_H, H),
+        "k_norm_w": torch.ones(IDX_D),
+        "k_norm_b": torch.zeros(IDX_D),
+    }
+
+
+def _ns(**kw):
+    return types.SimpleNamespace(**kw)
+
+
+def _trainer_attn(w):
+    ind = _ns(num_heads=IDX_H, head_dim=IDX_D, wq_b=_ns(weight=w["wq_b"]), wk=_ns(weight=w["wk"]),
+              k_norm=_ns(weight=w["k_norm_w"], bias=w["k_norm_b"]),
+              weights_proj=_ns(weight=w["wproj"]))  # fmt: skip
+    return _ns(
+        local_num_heads=HEADS, qk_nope_head_dim=NOPE, qk_extra_head_dim=EXTRA, v_head_dim=VH,
+        kv_lora_rank=KVL, indexer=ind, index_topk=TOPK, cp_size=1, tp_group=None,
+        q_a_proj=_Lin(w["q_a"]), q_b_proj=_Lin(w["q_b"]), kv_a_proj_with_mqa=_Lin(w["kv_a"]),
+        kv_b_proj=_Lin(w["kv_b"]), g_proj=_Lin(w["g"]), o_proj=_Lin(w["o"]),
+        q_a_layernorm=_ns(weight=w["q_a_norm"]), kv_a_layernorm=_ns(weight=w["kv_a_norm"]),
+    )  # fmt: skip
+
+
+def _rollout_attn(w):
+    ind = _ns(n_heads=IDX_H, head_dim=IDX_D, index_topk=TOPK, wq_b=_ns(weight=w["wq_b"]),
+              wk=_ns(weight=w["wk"]), weights_proj=_ns(weight=w["wproj"]),
+              k_norm=_ns(weight=w["k_norm_w"], bias=w["k_norm_b"]))  # fmt: skip
+    return _ns(
+        num_local_heads=HEADS, qk_nope_head_dim=NOPE, qk_rope_head_dim=EXTRA, v_head_dim=VH,
+        kv_lora_rank=KVL, q_lora_rank=QL, indexer=ind, layer_id=3, next_skip_topk=None,
+        fused_qkv_a_proj_with_mqa=_Lin(torch.cat([w["q_a"], w["kv_a"]])),
+        q_b_proj=_Lin(w["q_b"]), kv_b_proj=_Lin(w["kv_b"]), g_proj=_Lin(w["g"]),
+        o_proj=_Lin(w["o"]), q_a_layernorm=_ns(weight=w["q_a_norm"]),
+        kv_a_layernorm=_ns(weight=w["kv_a_norm"]),
+    )  # fmt: skip
+
+
+def _install_trainer_fakes(monkeypatch):
+    mappings = types.ModuleType("megatron.core.tensor_parallel.mappings")
+    mappings.copy_to_tensor_model_parallel_region = lambda x, group=None: x
+    layers = types.ModuleType("miles_plugins.models.kimi_k3.layers")
+    layers._linear = lambda module, x: module(x)[0]
+    parents = ("megatron", "megatron.core", "megatron.core.tensor_parallel", "miles_plugins",
+               "miles_plugins.models", "miles_plugins.models.kimi_k3")  # fmt: skip
+    for name in parents:
+        monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "megatron.core.tensor_parallel.mappings", mappings)
+    monkeypatch.setitem(sys.modules, "miles_plugins.models.kimi_k3.layers", layers)
+
+
+def _batch(mode: str, slots: list[int], lens: list[int] | None, pool: torch.Tensor):
+    return _ns(
+        forward_mode=_ns(is_decode=lambda: mode == "decode"),
+        extend_seq_lens_cpu=lens,
+        req_to_token_pool=_ns(req_to_token=pool),
+        req_pool_indices=torch.tensor(slots),
+    )
+
+
+def test_trainer_packed_equals_rollout_chunked_prefill_and_decode(cpu_kernels, monkeypatch):
+    from rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict import full_seams
+    from rl_engine.integrations.orchestrators.miles.kimi_k31_megatron import strict_full
+
+    _install_trainer_fakes(monkeypatch)
+    monkeypatch.setattr(strict_full, "_active", lambda op: True)
+    monkeypatch.setattr(strict_full, "_visit", lambda *a, **k: None)
+    monkeypatch.setattr(full_seams, "_on", lambda seam: True)
+    monkeypatch.setattr(full_seams, "_bump", lambda seam: None)
+    monkeypatch.setattr(full_seams, "_CACHES", full_seams._RequestCaches())
+
+    w = _weights()
+    g = torch.Generator().manual_seed(7)
+    la, lb = 6, 7
+    xa = (torch.randn(la, H, generator=g)).to(torch.bfloat16)
+    xb = (torch.randn(lb, H, generator=g)).to(torch.bfloat16)
+
+    # trainer: both sequences packed in one THD forward
+    tr = _trainer_attn(w)
+    fwd = strict_full.make_forward_mla(lambda *a: pytest.fail("native ran"))
+    packed = _ns(qkv_format="thd", cu_seqlens_q=torch.tensor([0, la, la + lb]))
+    want = fwd(tr, torch.cat([xa, xb]).unsqueeze(1), packed).squeeze(1)
+
+    # rollout: A prefill 3 + B chunk 4, then B chunk 3, then A decodes 3 steps
+    ro = _rollout_attn(w)
+    rfwd = full_seams._strict_mla_forward(ro, lambda *a, **k: pytest.fail("native ran"))
+    pool = torch.zeros(4, 16, dtype=torch.int32)  # slot A = 2, slot B = 1
+    got_a, got_b = [], []
+    out = rfwd(torch.tensor([0, 1, 2, 0, 1, 2, 3]), torch.cat([xa[:3], xb[:4]]),
+               _batch("extend", [2, 1], [3, 4], pool))  # fmt: skip
+    got_a.append(out[:3])
+    got_b.append(out[3:])
+    got_b.append(rfwd(torch.tensor([4, 5, 6]), xb[4:], _batch("extend", [1], [3], pool)))
+    for p in range(3, la):
+        got_a.append(rfwd(torch.tensor([p]), xa[p : p + 1], _batch("decode", [2], None, pool)))
+    got = torch.cat([torch.cat(got_a), torch.cat(got_b)])
+
+    assert got.dtype == want.dtype == torch.bfloat16
+    assert torch.equal(got.view(torch.int16), want.view(torch.int16))
+    # top-k is smaller than the later rows' key ranges, so selection is exercised
+    assert la > TOPK and lb > TOPK

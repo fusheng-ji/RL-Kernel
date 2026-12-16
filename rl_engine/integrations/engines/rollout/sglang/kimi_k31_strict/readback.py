@@ -18,7 +18,7 @@ from typing import Any
 from rl_engine.integrations.common import kimi_k31_strict_env as contract
 
 from . import rollout_env
-from .seams import PENDING_SEAMS
+from .seams import PENDING_GROUP, PENDING_SEAMS
 
 #: item 39's ``readback.SCHEMA``
 SCHEMA = "rlkernel.k31.miles_binding_readback.v1"
@@ -62,8 +62,10 @@ def contract_record(
     unbound = (
         [f"{op} (no SGLang seam yet)" for op in contract.OP_GROUPS if op not in seam_of]
         + [f"{op} (native in this contract or overridden)" for op in contract.OP_GROUPS
-           if op in seam_of and backends[op] == "native"]
-        + [f"{seam} ({why})" for seam, why in sorted(PENDING_SEAMS.items())]
+           if op in seam_of and backends[op] == "native" and op not in contract.FULL_GROUPS]
+        # the full-chain groups are reported by the SGLang call sites they leave native
+        + [f"{seam} ({why})" for seam, why in sorted(PENDING_SEAMS.items())
+           if backends.get(PENDING_GROUP[seam]) == "native"]
     )  # fmt: skip
     shared_mode = "strict" if mode in ("strict", "noop_control") else mode
     return {

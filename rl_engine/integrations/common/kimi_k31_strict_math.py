@@ -1,0 +1,704 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 RL-Kernel Contributors
+"""Kimi-K3.1 full-strict arithmetic shared by the Miles Megatron trainer and the SGLang rollout.
+
+ARITH ``v4`` binds the seams that ``v1``-``v3`` leave native on both sides: every dense / LoRA-base
+GEMM, the TP reductions, the MLA + DSA attention block (projections, indexer, top-2048, sparse
+attention, output gate), the latent-MoE block (router weights, MXFP4 experts, slot combine) and the
+LM-head GEMM. Both bindings call the functions below, so a trainer row and a rollout row run the
+same arithmetic by construction; nothing here depends on the framework.
+
+The operators are the ones the item 29 full-checkpoint chain (#1040, ``PortableStrictOps``) runs
+bitwise on Blackwell, copied here unchanged so that this module does not import validation code:
+
+* GEMM: ``_C.det_gemm_fwd_rhs_transposed``, the item 31 midpoint K-tree (32-wide FP32 leaves, BF16
+  tree nodes); ``K > 32768`` is split into the canonical power-of-two chunks and merged with the
+  fixed tree. Each output element depends only on its row and the weight (M-invariant), so a packed
+  trainer batch and a decode batch give the same row bits.
+* TP reduction: rank-ordered partials gathered by NCCL (exact transport) and summed with the item 31
+  fixed tree (FP32 add, BF16 rounding per node). It equals ``DeterministicCollective.all_reduce``
+  (item 31 checks the two bit for bit) and, for a row-parallel GEMM whose K slice is a subtree of
+  the midpoint tree, the TP1 GEMM.
+* DSA indexer: the DeepGEMM ``fp8_mqa_logits`` formula on the per-token FP8 payload, FP32 with fixed
+  trees; each ``(query, key)`` logit is a pure function of that query and that key.
+* Sparse attention: FP32, fixed slot order (the stable top-2048 order), fixed reduction trees, per
+  query row.
+* MoE: exact MXFP4 -> BF16 dequantization, det-GEMM expert MLP with the SiTU-GLU kernel, combine in
+  router slot order in FP32 with one BF16 rounding.
+
+Backward passes are autograd-correct but not strict: the trainer/rollout comparison is a forward
+of the same weights, and LoRA updates are synced to the rollout, so only the forward has to match.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Callable, Optional, Sequence
+
+import torch
+import torch.distributed as dist
+from torch import Tensor
+
+# --------------------------------------------------------------------------- identities
+
+GEMM_PROFILE = "k31-det-gemm-midpoint-ktree-v1+canonical-k-chunks"
+TP_REDUCE_PROFILE = "k31-tp-fixed-tree-bf16-v1"
+INDEXER_PROFILE = "k31-indexer-fp8-payload-tree-fp32-v1"
+SPARSE_ATTN_PROFILE = "k31-sparse-attn-tree-fp32-v1"
+MLA_PROFILE = "k31-mla-nonabsorbed-gated-v1"
+MOE_PROFILE = "k31-moe-mxfp4-lut-det-gemm-slot-combine-v1"
+
+#: det_gemm TMA kernel limits (item 31): 32-wide K leaves, tree depth 10.
+K_TREE_LEAF = 32
+DET_GEMM_TMA_MAX_K = K_TREE_LEAF * (1 << 10)
+#: finest TP the canonical K chunking supports
+CANONICAL_TP = 8
+FP8_MAX = 448.0
+#: K3.1 SiTU-GLU constants (``activation_situ_beta`` / ``activation_situ_linear_beta``)
+SITU_BETA = 4.0
+#: K3.1 ``rms_norm_eps`` (MLA q/kv latent norms, routed-expert norm) and the indexer key
+#: LayerNorm eps, pinned by the profile on both sides
+RMS_EPS = 1e-5
+INDEXER_K_NORM_EPS = 1e-6
+SITU_LINEAR_BETA = 25.0
+
+# --------------------------------------------------------------------------- reductions
+
+
+def tree_sum(x: Tensor, dim: int) -> Tensor:
+    """Sum over ``dim`` with a fixed pairwise tree (zero padded to a power of two).
+
+    Elementwise IEEE adds only: the result depends on the element order along ``dim``, never on
+    the batch size, chunking or launch shape (#961 / #1040 ``tree_sum``).
+    """
+    n = x.shape[dim]
+    m = 1 << max(0, (n - 1).bit_length())
+    if m != n:
+        pad = list(x.shape)
+        pad[dim] = m - n
+        x = torch.cat([x, x.new_zeros(pad)], dim=dim)
+    while m > 1:
+        m //= 2
+        x = x.narrow(dim, 0, m) + x.narrow(dim, m, m)
+    return x.squeeze(dim)
+
+
+def fixed_tree(parts: Sequence[Tensor]) -> Tensor:
+    """Rank-ordered balanced tree, FP32 add + output-dtype rounding at each node (item 31)."""
+    level = list(parts)
+    if len(level) & (len(level) - 1):
+        raise ValueError(f"fixed tree needs a power-of-two number of parts, got {len(level)}")
+    while len(level) > 1:
+        level = [
+            (level[i].float() + level[i + 1].float()).to(level[i].dtype)
+            for i in range(0, len(level), 2)
+        ]
+    return level[0]
+
+
+# --------------------------------------------------------------------------- GEMM
+
+
+def canonical_k_chunks(k: int) -> int:
+    """Fewest power-of-two K chunks that keep every chunk on the TMA route (item 31)."""
+    chunks = 1
+    while k // chunks > DET_GEMM_TMA_MAX_K:
+        chunks *= 2
+    if chunks > CANONICAL_TP or k % (chunks * K_TREE_LEAF):
+        raise ValueError(f"K={k} has no canonical chunking within {CANONICAL_TP}")
+    return chunks
+
+
+def det_tree_linear(x: Tensor, w: Tensor) -> Tensor:
+    """``x [M, K] @ w [N, K]^T`` (BF16 in, BF16 out) through the det_gemm K-tree."""
+    from rl_engine.backends.extension import _C
+
+    if x.dtype != torch.bfloat16 or w.dtype != torch.bfloat16:
+        raise TypeError(f"det_tree_linear takes BF16, got {x.dtype} x {w.dtype}")
+    x = x.contiguous()
+    w = w.contiguous()
+    if x.shape[0] == 0:
+        return x.new_empty((0, w.shape[0]))
+    if x.shape[1] % K_TREE_LEAF:
+        # odd K (none in K3.1's BF16 GEMMs): zero padding adds +0.0 leaves, same on both sides
+        pad = K_TREE_LEAF - x.shape[1] % K_TREE_LEAF
+        x = torch.nn.functional.pad(x, (0, pad))
+        w = torch.nn.functional.pad(w, (0, pad))
+    chunks = canonical_k_chunks(x.shape[1])
+    if chunks == 1:
+        return _C.det_gemm_fwd_rhs_transposed(x, w)
+    width = x.shape[1] // chunks
+    parts = [
+        _C.det_gemm_fwd_rhs_transposed(
+            x[:, i * width : (i + 1) * width].contiguous(),
+            w[:, i * width : (i + 1) * width].contiguous(),
+        )
+        for i in range(chunks)
+    ]
+    return fixed_tree(parts)
+
+
+class _StrictLinearFn(torch.autograd.Function):
+    """Forward: :func:`det_tree_linear`. Backward: plain autograd math (not strict)."""
+
+    @staticmethod
+    def forward(ctx, x: Tensor, w: Tensor) -> Tensor:
+        ctx.save_for_backward(x, w)
+        shape = x.shape
+        y = det_tree_linear(x.reshape(-1, shape[-1]), w)
+        return y.reshape(*shape[:-1], w.shape[0])
+
+    @staticmethod
+    def backward(ctx, dy: Tensor):  # type: ignore[override]
+        x, w = ctx.saved_tensors
+        dx = dw = None
+        dy2 = dy.reshape(-1, dy.shape[-1]).to(w.dtype)
+        if ctx.needs_input_grad[0]:
+            dx = (dy2 @ w).reshape(x.shape).to(x.dtype)
+        if ctx.needs_input_grad[1]:
+            dw = (dy2.t() @ x.reshape(-1, x.shape[-1]).to(w.dtype)).to(w.dtype)
+        return dx, dw
+
+
+def strict_linear(x: Tensor, w: Tensor, bias: Optional[Tensor] = None) -> Tensor:
+    """``F.linear`` with a det-GEMM forward on any leading shape (BF16)."""
+    x_dtype = x.dtype
+    if x.dtype != torch.bfloat16:
+        x = x.to(torch.bfloat16)
+    if w.dtype != torch.bfloat16:
+        w = w.to(torch.bfloat16)
+    if torch.is_grad_enabled() and (x.requires_grad or w.requires_grad):
+        y = _StrictLinearFn.apply(x, w)
+    else:
+        shape = x.shape
+        y = det_tree_linear(x.reshape(-1, shape[-1]), w).reshape(*shape[:-1], w.shape[0])
+    if bias is not None:
+        y = y + bias.to(y.dtype)
+    return y if x_dtype == torch.bfloat16 else y.to(x_dtype)
+
+
+# --------------------------------------------------------------------------- TP reduction
+
+
+def _gather_rank_ordered(t: Tensor, group: Any) -> Tensor:
+    world = dist.get_world_size(group)
+    out = t.new_empty((world, *t.shape))
+    dist.all_gather_into_tensor(out, t.contiguous(), group=group)  # type: ignore[attr-defined]
+    return out
+
+
+#: bound on the gathered bytes per call; rows are independent so chunking changes no bit
+TP_REDUCE_CHUNK_BYTES = 256 * 1024 * 1024
+
+
+def tp_tree_all_reduce(partial: Tensor, group: Any) -> Tensor:
+    """Sum of every TP rank's ``partial`` with the item 31 fixed tree (forward only)."""
+    if group is None or dist.get_world_size(group) == 1:
+        return partial
+    world = dist.get_world_size(group)
+    flat = partial.reshape(-1, partial.shape[-1]) if partial.dim() > 1 else partial.view(1, -1)
+    rows = flat.shape[0]
+    row_bytes = max(1, flat.shape[1] * flat.element_size() * world)
+    step = max(1, TP_REDUCE_CHUNK_BYTES // row_bytes)
+    out = torch.empty_like(flat)
+    for i in range(0, max(rows, 1), step):
+        j = min(rows, i + step)
+        if j <= i:
+            break
+        parts = _gather_rank_ordered(flat[i:j], group)
+        out[i:j] = fixed_tree(list(parts.unbind(0)))
+    return out.view(partial.shape)
+
+
+class _TreeAllReduceFn(torch.autograd.Function):
+    """All-reduce forward (fixed tree); backward is the identity, as for Megatron's all-reduce."""
+
+    @staticmethod
+    def forward(ctx, partial: Tensor, group: Any) -> Tensor:
+        return tp_tree_all_reduce(partial, group)
+
+    @staticmethod
+    def backward(ctx, dy: Tensor):  # type: ignore[override]
+        return dy, None
+
+
+def tp_all_reduce(partial: Tensor, group: Any) -> Tensor:
+    if torch.is_grad_enabled() and partial.requires_grad:
+        return _TreeAllReduceFn.apply(partial, group)
+    return tp_tree_all_reduce(partial, group)
+
+
+class _TreeReduceScatterFn(torch.autograd.Function):
+    """Sequence-parallel reduce-scatter along dim 0 with the same fixed tree as the all-reduce."""
+
+    @staticmethod
+    def forward(ctx, partial: Tensor, group: Any) -> Tensor:
+        ctx.group = group
+        full = tp_tree_all_reduce(partial, group)
+        world = dist.get_world_size(group)
+        rank = dist.get_rank(group)
+        n = full.shape[0] // world
+        return full[rank * n : (rank + 1) * n].contiguous()
+
+    @staticmethod
+    def backward(ctx, dy: Tensor):  # type: ignore[override]
+        g = _gather_rank_ordered(dy, ctx.group)
+        return g.reshape(-1, *dy.shape[1:]), None
+
+
+def tp_reduce_scatter(partial: Tensor, group: Any) -> Tensor:
+    if group is None or dist.get_world_size(group) == 1:
+        return partial
+    if partial.shape[0] % dist.get_world_size(group):
+        raise ValueError("sequence-parallel reduce-scatter needs rows divisible by TP")
+    return _TreeReduceScatterFn.apply(partial, group)
+
+
+# --------------------------------------------------------------------------- norms
+
+
+class _CanonicalRMSNormFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x: Tensor, w: Tensor, eps: float) -> Tensor:
+        from rl_engine.backends.extension import _C
+
+        shape = x.shape
+        x2 = x.reshape(-1, shape[-1]).contiguous()
+        y, rstd = _C.rmsnorm_forward(x2, w.contiguous(), float(eps))
+        ctx.save_for_backward(x2, w, rstd)
+        ctx.shape = shape
+        return y.reshape(shape)
+
+    @staticmethod
+    def backward(ctx, dy: Tensor):  # type: ignore[override]
+        from rl_engine.backends.extension import _C
+
+        x2, w, rstd = ctx.saved_tensors
+        dx = _C.rmsnorm_backward_dx(dy.reshape(x2.shape).contiguous(), x2, w, rstd)
+        return dx.reshape(ctx.shape), None, None
+
+
+def canonical_rmsnorm(x: Tensor, w: Tensor, eps: float) -> Tensor:
+    """``_C.rmsnorm_forward`` (``canonical-rms-norm``, the rmsnorm seam of both sides).
+
+    The weight is cast to the activation dtype first on both sides (exact: K3.1 norm weights are
+    BF16 in the checkpoint); its gradient is not produced (frozen in the LoRA recipe).
+    """
+    return _CanonicalRMSNormFn.apply(x, w.detach().to(x.dtype), eps)
+
+
+def layernorm_tree(x: Tensor, weight: Tensor, bias: Tensor, eps: float) -> Tensor:
+    """Row LayerNorm with affine bias over the last dim (power of two), FP32 tree reductions."""
+    d = x.shape[-1]
+    if d & (d - 1):
+        raise ValueError("last dim must be a power of two for the fixed tree")
+    xf = x.float()
+    mean = tree_sum(xf, -1) * (1.0 / d)
+    xc = xf - mean.unsqueeze(-1)
+    var = tree_sum(xc * xc, -1) * (1.0 / d)
+    y = xc * torch.rsqrt(var + eps).unsqueeze(-1)
+    return (y * weight.float() + bias.float()).to(x.dtype)
+
+
+# --------------------------------------------------------------------------- DSA indexer
+
+
+def indexer_quantize_k(k: Tensor) -> tuple[Tensor, Tensor]:
+    """Per-key power-of-two scaled FP8 e4m3 payload and FP32 scale."""
+    kf = k.float()
+    amax = kf.abs().amax(-1, keepdim=True).clamp(min=1e-4)
+    scale = torch.exp2(torch.ceil(torch.log2(amax / FP8_MAX)))
+    fp8 = torch.float8_e4m3fn  # type: ignore[attr-defined]
+    return (kf / scale).to(fp8).contiguous(), scale.squeeze(-1).contiguous()
+
+
+def indexer_quantize_q(q: Tensor, w: Tensor) -> tuple[Tensor, Tensor]:
+    """Per-token power-of-two scaled FP8 queries; the scale is folded into the head weights."""
+    qf = q.float()
+    amax = qf.abs().amax((-1, -2), keepdim=True).clamp(min=1e-4)
+    scale = torch.exp2(torch.ceil(torch.log2(amax / FP8_MAX)))
+    fp8 = torch.float8_e4m3fn  # type: ignore[attr-defined]
+    return (qf / scale).to(fp8).contiguous(), (w * scale[:, :, 0]).contiguous()
+
+
+def indexer_logits_tree(
+    q8: Tensor,
+    w_eff: Tensor,
+    k8: Tensor,
+    k_scale: Tensor,
+    ks: Tensor,
+    ke: Tensor,
+    row_chunk: int = 8,
+    key_chunk: int = 4096,
+) -> Tensor:
+    """``logits[t, s] = sum_h w_eff[t, h] * relu((q8[t, h] . k8[s]) * k_scale[s])`` (FP32).
+
+    ``q8 [T, H, D]`` / ``k8 [S, D]`` FP8 e4m3, ``w_eff [T, H]``, ``k_scale [S]`` FP32,
+    ``ks/ke [T]`` each row's key range; entries outside it are ``-inf``. FP8 products are exact in
+    FP32 and the D / H reductions are fixed trees, so each logit is a pure function of its query
+    row and key row: chunking (rows or keys) changes no bit.
+    """
+    t = q8.shape[0]
+    s = k8.shape[0]
+    out = torch.full((t, s), float("-inf"), dtype=torch.float32, device=q8.device)
+    if t == 0 or s == 0:
+        return out
+    kf = k8.float()
+    ksc = k_scale.float()
+    ks_h, ke_h = ks.tolist(), ke.tolist()
+    cols = torch.arange(s, device=q8.device)
+    for i in range(0, t, row_chunk):
+        j = min(t, i + row_chunk)
+        lo, hi = int(min(ks_h[i:j])), int(max(ke_h[i:j]))
+        q = q8[i:j].float()  # [c, H, D]
+        w = w_eff[i:j, :, None].float()
+        for a in range(lo, hi, key_chunk):
+            b = min(hi, a + key_chunk)
+            prod = q[:, :, None, :] * kf[None, None, a:b, :]  # [c, H, S', D]
+            dots = tree_sum(prod, -1) * ksc[None, None, a:b]  # [c, H, S']
+            blk = tree_sum(torch.relu(dots) * w, 1)  # [c, S']
+            valid = (cols[None, a:b] >= ks[i:j, None]) & (cols[None, a:b] < ke[i:j, None])
+            out[i:j, a:b] = blk.masked_fill(~valid, float("-inf"))
+    return out
+
+
+_TOPK_CONTRACTS: dict[int, Any] = {}
+
+
+def dsa_topk(scores: Tensor, starts: Tensor, ends: Tensor, top_k: int) -> Tensor:
+    """The batch-invariant stable top-k of #932 (``dsa_topk`` seam), request-local ids."""
+    from rl_engine.contracts.operators.dsa_topk import DSATopKContract
+    from rl_engine.ops.attention.dsa_topk import dsa_topk_select
+
+    contract = _TOPK_CONTRACTS.get(top_k)
+    if contract is None:
+        contract = _TOPK_CONTRACTS[top_k] = DSATopKContract(top_k=int(top_k))
+    # the CUDA kernel and the PyTorch golden select the same ids (#932); CPU is for host tests
+    impl = "cuda" if scores.is_cuda else "golden"
+    return dsa_topk_select(
+        scores, starts.to(torch.int32), ends.to(torch.int32), contract=contract, impl=impl
+    )
+
+
+# --------------------------------------------------------------------------- sparse attention
+
+
+def _next_pow2(n: int) -> int:
+    return 1 << max(0, (int(n) - 1).bit_length())
+
+
+def _chunk_attention(q: Tensor, gk: Tensor, gv: Tensor, valid: Tensor, scale: float) -> Tensor:
+    s = tree_sum(q.unsqueeze(1) * gk, -1) * scale  # [c, m, H]
+    s = s.masked_fill(~valid.unsqueeze(-1), -math.inf)
+    p = torch.exp(s - s.amax(1, keepdim=True))
+    denom = tree_sum(p, 1)  # [c, H]
+    return tree_sum(p.unsqueeze(-1) * gv, 1) / denom.unsqueeze(-1)  # [c, H, Dv]
+
+
+def _gather_chunk(k: Tensor, v: Tensor, ids: Tensor):
+    valid = ids >= 0
+    width = _next_pow2(max(1, int(valid.sum(1).max())))
+    ids = ids[:, :width]
+    valid = valid[:, :width]
+    safe = ids.clamp(min=0).long()
+    return ids, valid, k[safe].float(), v[safe].float()
+
+
+def sparse_attention(
+    q: Tensor, k: Tensor, v: Tensor, idx: Tensor, *, scale: float, chunk: int = 8
+) -> Tensor:
+    """``q [T, H, Dq]`` over the K/V tables ``[S, H, D*]`` at ``idx [T, K]`` (-1 padded valid
+    prefix, slot order = top-k order). FP32 ``[T, H, Dv]``. Rows are independent and trimming the
+    slot axis to a power of two is bit-identical (padding adds +0.0), so ``chunk`` changes no bit.
+    """
+    t, h, _ = q.shape
+    out = torch.empty(t, h, v.shape[-1], dtype=torch.float32, device=q.device)
+    for i in range(0, t, chunk):
+        ids, valid, gk, gv = _gather_chunk(k, v, idx[i : i + chunk])
+        out[i : i + chunk] = _chunk_attention(q[i : i + chunk].float(), gk, gv, valid, scale)
+    return out
+
+
+class _SparseAttnFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, q, k, v, idx, scale, chunk):
+        ctx.save_for_backward(q, k, v, idx)
+        ctx.scale = scale
+        with torch.no_grad():
+            return sparse_attention(q, k, v, idx, scale=scale, chunk=chunk)
+
+    @staticmethod
+    def backward(ctx, do):
+        q, k, v, idx = ctx.saved_tensors
+        dq = torch.zeros(q.shape, dtype=torch.float32, device=q.device)
+        dk = torch.zeros(k.shape, dtype=torch.float32, device=q.device)
+        dv = torch.zeros(v.shape, dtype=torch.float32, device=q.device)
+        step = 8
+        for i in range(0, q.shape[0], step):
+            ids, valid, gk, gv = _gather_chunk(k, v, idx[i : i + step])
+            with torch.enable_grad():
+                qi = q[i : i + step].float().requires_grad_()
+                gk = gk.requires_grad_()
+                gv = gv.requires_grad_()
+                o = _chunk_attention(qi, gk, gv, valid, ctx.scale)
+                dqi, dgk, dgv = torch.autograd.grad(o, (qi, gk, gv), do[i : i + step].float())
+            dq[i : i + step] = dqi
+            sel = ids.clamp(min=0).long().reshape(-1)
+            m = valid.reshape(-1)
+            dk.index_add_(0, sel[m], dgk.reshape(-1, *dgk.shape[2:])[m])
+            dv.index_add_(0, sel[m], dgv.reshape(-1, *dgv.shape[2:])[m])
+        return dq.to(q.dtype), dk.to(k.dtype), dv.to(v.dtype), None, None, None
+
+
+def sparse_attention_autograd(q, k, v, idx, *, scale: float, chunk: int = 8) -> Tensor:
+    if torch.is_grad_enabled() and (q.requires_grad or k.requires_grad or v.requires_grad):
+        return _SparseAttnFn.apply(q, k, v, idx, scale, chunk)
+    return sparse_attention(q, k, v, idx, scale=scale, chunk=chunk)
+
+
+# --------------------------------------------------------------------------- MLA + DSA block
+
+
+class MLADims:
+    """Per-rank MLA geometry (heads sharded over TP, everything else replicated)."""
+
+    def __init__(
+        self,
+        *,
+        local_heads: int,
+        qk_nope: int,
+        qk_extra: int,
+        v_head: int,
+        kv_lora: int,
+        idx_heads: int,
+        idx_dim: int,
+        topk: int,
+        eps: float,
+        idx_eps: float = INDEXER_K_NORM_EPS,
+    ) -> None:
+        self.local_heads = local_heads
+        self.qk_nope = qk_nope
+        self.qk_extra = qk_extra
+        self.v_head = v_head
+        self.kv_lora = kv_lora
+        self.idx_heads = idx_heads
+        self.idx_dim = idx_dim
+        self.topk = topk
+        self.eps = eps
+        self.idx_eps = idx_eps
+
+    @property
+    def q_head(self) -> int:
+        return self.qk_nope + self.qk_extra
+
+    @property
+    def scale(self) -> float:
+        return self.q_head**-0.5
+
+    @property
+    def index_weight_scale(self) -> float:
+        return self.idx_heads**-0.5 * self.idx_dim**-0.5
+
+
+def mla_queries(
+    x: Tensor,
+    q_a: Callable[[Tensor], Tensor],
+    q_a_norm_w: Tensor,
+    q_b: Callable[[Tensor], Tensor],
+    d: MLADims,
+) -> tuple[Tensor, Tensor]:
+    """``q_an [T, q_lora]`` (normalised q latent, also the indexer input), ``q4 [T, h, 192]``."""
+    q_an = canonical_rmsnorm(q_a(x), q_a_norm_w, d.eps)
+    q = q_b(q_an)
+    return q_an, q.view(x.shape[0], d.local_heads, d.q_head)
+
+
+def mla_latent(
+    x: Tensor, kv_a: Callable[[Tensor], Tensor], kv_a_norm_w: Tensor, d: MLADims
+) -> Tensor:
+    """Per-token cached latent ``[T, 512 + 64]``: normalised ``c`` and the unrotated key extra."""
+    kva = kv_a(x)
+    c_n = canonical_rmsnorm(kva[:, : d.kv_lora].contiguous(), kv_a_norm_w, d.eps)
+    return torch.cat([c_n, kva[:, d.kv_lora :]], dim=-1)
+
+
+def mla_expand_kv(
+    latent: Tensor, kv_b: Callable[[Tensor], Tensor], d: MLADims
+) -> tuple[Tensor, Tensor]:
+    """Non-absorbed per-head ``K [S, h, 192]`` (nope from ``kv_b``, extra broadcast) and
+    ``V [S, h, 128]``; row-wise, so cached rows and recomputed rows are the same bits."""
+    s = latent.shape[0]
+    kvb = kv_b(latent[:, : d.kv_lora].contiguous()).view(s, d.local_heads, d.qk_nope + d.v_head)
+    k_nope, v = kvb[..., : d.qk_nope], kvb[..., d.qk_nope :]
+    extra = latent[:, d.kv_lora :].unsqueeze(1).expand(-1, d.local_heads, -1)
+    return torch.cat([k_nope, extra], dim=-1).contiguous(), v.contiguous()
+
+
+def indexer_payload(
+    q_an: Tensor,
+    x: Tensor,
+    wq_b: Tensor,
+    wk: Tensor,
+    k_norm_w: Tensor,
+    k_norm_b: Tensor,
+    weights_proj: Tensor,
+    d: MLADims,
+) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """``(q8, w_eff)`` per query and ``(k8, k_scale)`` per key of the K3.1 lightning indexer.
+
+    NoPE, LayerNorm keys (eps 1e-6, affine), head weights scaled by ``H^-0.5 * D^-0.5``, FP8 e4m3
+    payloads with power-of-two scales (the DeepGEMM cache bytes).
+    """
+    t = x.shape[0]
+    with torch.no_grad():
+        qi = strict_linear(q_an.detach(), wq_b).view(t, d.idx_heads, d.idx_dim)
+        ki = layernorm_tree(strict_linear(x.detach(), wk), k_norm_w, k_norm_b, d.idx_eps)
+        wi = strict_linear(x.detach(), weights_proj).float() * d.index_weight_scale
+        q8, w_eff = indexer_quantize_q(qi, wi)
+        k8, ksc = indexer_quantize_k(ki)
+    return q8, w_eff, k8, ksc
+
+
+def select_topk(
+    q8: Tensor,
+    w_eff: Tensor,
+    k8: Tensor,
+    ksc: Tensor,
+    starts: Tensor,
+    ends: Tensor,
+    top_k: int,
+) -> Tensor:
+    """Top-k ids ``[T, top_k]`` (-1 padded) of each query over ``[start, end)`` of the key table,
+    relative to ``start``."""
+    logits = indexer_logits_tree(q8, w_eff, k8, ksc, starts, ends)
+    return dsa_topk(logits, starts, ends, top_k)
+
+
+def mla_gated_output(o: Tensor, gp: Tensor, d: MLADims) -> Tensor:
+    """``(o_bf16 * sigmoid(g)) -> bf16`` per head, FP32 math, flattened ``[T, h * 128]``."""
+    t = o.shape[0]
+    ob = o.to(torch.bfloat16)
+    gated = (ob.float() * torch.sigmoid(gp.float()).view(t, d.local_heads, d.v_head)).to(
+        torch.bfloat16
+    )
+    return gated.reshape(t, d.local_heads * d.v_head)
+
+
+# --------------------------------------------------------------------------- MoE
+
+_E2M1 = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
+_LUT: dict[torch.device, Tensor] = {}
+
+
+def _byte_lut(device: torch.device) -> Tensor:
+    lut = _LUT.get(device)
+    if lut is None:
+        vals = [(-1.0 if c & 8 else 1.0) * _E2M1[c & 7] for c in range(16)]
+        v = torch.tensor(vals, dtype=torch.float32)
+        b = torch.arange(256)
+        lut = torch.stack((v[b & 0xF], v[b >> 4]), dim=-1).to(device)
+        _LUT[device] = lut
+    return lut
+
+
+def dequant_mxfp4(packed: Tensor, scale: Tensor, cols: int) -> Tensor:
+    """BF16 ``[rows, cols]`` from MXFP4 ``packed [rows, cols / 2]`` (low nibble first) and E8M0
+    ``scale [rows, cols / 32]``: ``E2M1 x 2^(scale - 127)``, exact in BF16 (#1040 LUT version)."""
+    rows = packed.shape[0]
+    elems = _byte_lut(packed.device)[packed.long()].reshape(rows, cols // 32, 32)
+    sc = torch.ldexp(
+        torch.ones(scale.shape, dtype=torch.float32, device=packed.device),
+        scale.view(torch.uint8).to(torch.int32) - 127,
+    )
+    return (elems * sc.unsqueeze(-1)).reshape(rows, cols).to(torch.bfloat16)
+
+
+def situ(gate_up: Tensor, beta: float, linear_beta: float) -> Tensor:
+    """The #931 SiTU-GLU kernel (``situ_glu`` seam, both sides) on ``[.., 2 * I]``."""
+    from rl_engine.ops.activation.situ_glu import situ_glu
+
+    return situ_glu(gate_up.contiguous(), beta=beta, linear_beta=linear_beta, impl="cuda")
+
+
+def expert_mlp(
+    x: Tensor, w1: Tensor, w3: Tensor, w2: Tensor, beta: float, linear_beta: float
+) -> Tensor:
+    """One expert on its rows: ``w2 @ situ(w1 x, w3 x)`` (local K slice of ``w2`` under TP)."""
+    g = strict_linear(x, w1)
+    u = strict_linear(x, w3)
+    return strict_linear(situ(torch.cat([g, u], dim=-1), beta, linear_beta), w2)
+
+
+def combine_slots(out: Tensor, w: Tensor) -> Tensor:
+    """``sum_s w[:, s] * out[:, s]`` in router slot order, FP32, one rounding (#1040 combine)."""
+    acc = out[:, 0].float() * w[:, 0:1].float()
+    for s in range(1, out.shape[1]):
+        acc = acc + out[:, s].float() * w[:, s : s + 1].float()
+    return acc.to(out.dtype)
+
+
+def route(x: Tensor, gate_w: Tensor, bias: Tensor, scaling: float) -> tuple[Tensor, Tensor, Tensor]:
+    """The #958 router: exact FP32 gate GEMM, sigmoid top-16 of 896 with the correction bias
+    (choice only), renormalised weights. Returns ``(weights [T,16] fp32, ids [T,16], logits)``."""
+    from rl_engine.kernels.ops.cuda.router.k31_router import k31_route_topk_cuda
+    from rl_engine.ops.router.k31_router import k31_gate_logits
+
+    logits = k31_gate_logits(x, gate_w)
+    w, ids = k31_route_topk_cuda(logits, bias.float(), scaling)
+    return w, ids, logits
+
+
+def weights_for_ids(logits: Tensor, ids: Tensor, scaling: float) -> Tensor:
+    """Router weights of replayed ids (R3) from this run's logits (#960
+    ``strict_weights_for_ids``)."""
+    from rl_engine.ops.moe.k31_moe_layer import strict_weights_for_ids
+
+    return strict_weights_for_ids(logits, ids, scaling)
+
+
+def expert_plan(ids: Tensor, lo: int, hi: int) -> list[tuple[int, Tensor, Tensor]]:
+    """``[(expert, token rows, slots)]`` for experts ``lo <= e < hi``, ascending expert, rows in
+    ascending (token, slot) order. One device->host copy."""
+    ids_h = ids.cpu()
+    plan = []
+    for e in torch.unique(ids_h).tolist():
+        if not lo <= e < hi:
+            continue
+        tok, slot = (ids_h == e).nonzero(as_tuple=True)
+        plan.append((int(e), tok, slot))
+    return plan
+
+
+__all__ = [
+    "GEMM_PROFILE",
+    "INDEXER_PROFILE",
+    "MLA_PROFILE",
+    "MLADims",
+    "MOE_PROFILE",
+    "SPARSE_ATTN_PROFILE",
+    "TP_REDUCE_PROFILE",
+    "canonical_rmsnorm",
+    "combine_slots",
+    "dequant_mxfp4",
+    "det_tree_linear",
+    "expert_mlp",
+    "expert_plan",
+    "fixed_tree",
+    "indexer_logits_tree",
+    "indexer_payload",
+    "mla_expand_kv",
+    "mla_gated_output",
+    "mla_latent",
+    "mla_queries",
+    "route",
+    "select_topk",
+    "situ",
+    "sparse_attention",
+    "sparse_attention_autograd",
+    "strict_linear",
+    "tp_all_reduce",
+    "tp_reduce_scatter",
+    "tp_tree_all_reduce",
+    "tree_sum",
+    "weights_for_ids",
+]
