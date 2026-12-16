@@ -1,0 +1,8 @@
+TC launch (2026-12-16): run_tc.sh of handoff 510b28ff0, unchanged, inside an allocation already held instead of sbatch.
+- The first free 2 x 4 H100 pair (node-a, node-b), both nodes exclusive to this run, all 8 GPUs idle (gpus.txt).
+- One 1-task step on node-a (4 GPUs, 92 CPUs, all memory, step time 190 min) runs run_tc.sh as the batch script would,
+  with the job's variables set by hand: SLURM_JOB_ID, SLURM_JOB_NODELIST (both nodes), SLURM_JOB_NUM_NODES=2,
+  SLURM_NNODES=2, SLURM_NTASKS=8, SLURM_CPUS_ON_NODE=92, SLURM_GRES=gpu:4, SLURM_OVERLAP=1; its srun steps then land on
+  both nodes (layout.txt: ranks 0-3 on node 0, 4-7 on node 1, local = rank % 4).
+- WLG = LG's checkout (clean at a1ca4b230); E1, V, IMG, CKPT as in LG. No PYTORCH_CUDA_ALLOC_CONF, no NCCL_* / GLOO_*
+  (job.txt: "NCCL / Gloo variables set:" empty); no NCCL exception used. TAG default (TC). Step f not needed.
