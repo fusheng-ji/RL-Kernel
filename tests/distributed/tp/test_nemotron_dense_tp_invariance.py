@@ -23,8 +23,8 @@ import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 
-from rl_engine.backends.shared.triton.gemm.det_gemm import deterministic_gemm_triton
 from rl_engine.backends.cuda.embedding.embedding import _deterministic_embedding_grad_weight
+from rl_engine.backends.shared.triton.gemm.det_gemm import deterministic_gemm_triton
 from rl_engine.contracts.operators.logprob import (
     LogprobContract,
     MaskSpec,
@@ -35,14 +35,17 @@ from rl_engine.distributed import create_deterministic_collective
 from rl_engine.distributed.algorithms.tp_linear import (
     check_tp_aligned,
     column_parallel_linear,
-    copy_to_tp_region,
     row_parallel_linear,
     vocab_parallel_embedding,
 )
 from rl_engine.reference.logprob.vocab_parallel_logp import VocabParallelLogprobOp
 
-_WORLD = 8
-_TP_SIZES = (1, 2, 4, 8)
+# RL_NEMOTRON_TP_WORLD=8 (default) runs TP 1/2/4/8; 4 runs TP 1/2/4 on a 4-GPU node.
+# The fused collective uses CUDA IPC, so one node must hold every TP rank.
+_WORLD = int(os.environ.get("RL_NEMOTRON_TP_WORLD", "8"))
+if _WORLD not in (4, 8):
+    raise ValueError("RL_NEMOTRON_TP_WORLD must be 4 or 8")
+_TP_SIZES = tuple(tp for tp in (1, 2, 4, 8) if tp <= _WORLD)
 _TOKENS = (1, 5, 32, 130)
 _HIDDEN = 2688
 _VOCAB = 131072
@@ -71,7 +74,7 @@ pytestmark = [
         _EXTERNAL_WORLD_SIZE != 1,
         reason="this test owns its worker processes; run pytest directly",
     ),
-    pytest.mark.skipif(torch.cuda.device_count() < _WORLD, reason="requires eight CUDA GPUs"),
+    pytest.mark.skipif(torch.cuda.device_count() < _WORLD, reason=f"requires {_WORLD} CUDA GPUs"),
 ]
 
 
