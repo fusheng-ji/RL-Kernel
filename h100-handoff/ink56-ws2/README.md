@@ -65,6 +65,8 @@ with a new `TAG`.
   Outputs go to `<WORK>/ink56-ws2/runs/`. Nothing is downloaded or installed.
 - `<RLK>`: a clean checkout of the combined INK-56 handoff branch (binding, strict model, this folder, and
   `h100-handoff/ink56-miles-binding/reference/b200-rollout0.pt`). Do not edit it while a stage runs.
+  This branch carries the file (11,455,497 bytes, sha256 `fcc7356b809b16261c58fcaaf16855549f8611f7bef821ed07a6984787415eff`);
+  check the hash before W1. `w1_repro.sh` also accepts `REF_ROLLOUT=<file>` to point at another copy of the same bytes.
 - `<THIS_DIR>` = `<RLK>/h100-handoff/ink56-ws2`. `<PART>`, `<ACCOUNT>`: your Slurm partition / account; job names `exp`.
 
 ```bash
