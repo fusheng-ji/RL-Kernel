@@ -1,0 +1,170 @@
+FF.FF.................                                                   [100%]
+=================================== FAILURES ===================================
+__________ test_long_stream_window_sweep_is_bitwise_equal[avatar-pro] __________
+
+long_session = (ViduS3Config(variant='avatar-pro', hidden_size=256, num_attention_heads=2, num_layers=2, video_channels=48, text_dim=..., 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]))
+
+    def test_long_stream_window_sweep_is_bitwise_equal(long_session):
+        cfg, fx, inputs, ro = long_session
+        assert inputs.num_chunks == LONG + 1
+        assert ro.evicted == L.expected_evicted(cfg, inputs.num_chunks)
+        windows = L.tile_windows(inputs.num_chunks, 13)
+        assert windows[0][0] == 1 and windows[-1][1] == LONG
+        result = L.sweep(fx, inputs, ro, windows, lambda: _replay_kernels(cfg))
+>       assert result.first_differing_chunk is None, result.windows
+E       AssertionError: [{'window': [1, 13], 'pass': True, 'compared_entries': 350, 'first_drift': None, ...}, {'window': [14, 26], 'pass': Tr... 'first_drift': None, ...}, {'window': [66, 78], 'pass': True, 'compared_entries': 866, 'first_drift': None, ...}, ...]
+E       assert 93 is None
+E        +  where 93 = SweepResult(per_chunk=[{'chunk': 1, 'entries': 30, 'entries_differing': 0, 'max_abs': 0.0, 'rel_l2': 0.0, 'first_diffe...5, max_rel_l2=3.8521959830862386e-05, replay_digest='ac479afa080abe5cde1f4e283ca6d16fbd72f2af25baa26815a56790d46f9c0e').first_differing_chunk
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py:59: AssertionError
+____________ test_long_stream_reruns_give_equal_digests[avatar-pro] ____________
+
+long_session = (ViduS3Config(variant='avatar-pro', hidden_size=256, num_attention_heads=2, num_layers=2, video_channels=48, text_dim=..., 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]))
+
+    def test_long_stream_reruns_give_equal_digests(long_session):
+        cfg, fx, inputs, ro = long_session
+        again = S.rollout(fx, inputs, keep=False)
+>       assert L.ledger_digest(again.ledger) == L.ledger_digest(ro.ledger)
+E       AssertionError: assert '8a8158d94c20...a03201a96c19f' == '7ec26a7724f1...123842c34f4b6'
+E         
+E         - 7ec26a7724f1c015d002d52fce3b7bfe0a30911eae12e8c0acc123842c34f4b6
+E         + 8a8158d94c2025bc27e9476b766d161a7c9b7ab104e0b0ce5c1a03201a96c19f
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py:69: AssertionError
+_________ test_long_stream_window_sweep_is_bitwise_equal[avatar-mini] __________
+
+long_session = (ViduS3Config(variant='avatar-mini', hidden_size=256, num_attention_heads=2, num_layers=2, video_channels=48, text_dim..., 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]))
+
+    def test_long_stream_window_sweep_is_bitwise_equal(long_session):
+        cfg, fx, inputs, ro = long_session
+        assert inputs.num_chunks == LONG + 1
+        assert ro.evicted == L.expected_evicted(cfg, inputs.num_chunks)
+        windows = L.tile_windows(inputs.num_chunks, 13)
+        assert windows[0][0] == 1 and windows[-1][1] == LONG
+        result = L.sweep(fx, inputs, ro, windows, lambda: _replay_kernels(cfg))
+>       assert result.first_differing_chunk is None, result.windows
+E       AssertionError: [{'window': [1, 13], 'pass': True, 'compared_entries': 348, 'first_drift': None, ...}, {'window': [14, 26], 'pass': Fa... 'first_drift': None, ...}, {'window': [66, 78], 'pass': True, 'compared_entries': 866, 'first_drift': None, ...}, ...]
+E       assert 21 is None
+E        +  where 21 = SweepResult(per_chunk=[{'chunk': 1, 'entries': 28, 'entries_differing': 0, 'max_abs': 0.0, 'rel_l2': 0.0, 'first_diffe...125, max_rel_l2=0.002798623027924913, replay_digest='9539bb6e2f7230d1c1ecc597affa6e185f28ff452f87adfe519bc09d1d0f4e58').first_differing_chunk
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py:59: AssertionError
+___________ test_long_stream_reruns_give_equal_digests[avatar-mini] ____________
+
+long_session = (ViduS3Config(variant='avatar-mini', hidden_size=256, num_attention_heads=2, num_layers=2, video_channels=48, text_dim..., 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]))
+
+    def test_long_stream_reruns_give_equal_digests(long_session):
+        cfg, fx, inputs, ro = long_session
+        again = S.rollout(fx, inputs, keep=False)
+>       assert L.ledger_digest(again.ledger) == L.ledger_digest(ro.ledger)
+E       AssertionError: assert '4e7e17485419...c7d0ff11c03d6' == '891647d7c364...6515de0a1e9e0'
+E         
+E         - 891647d7c364bde582635e89295e788901f2d9baa806a6352346515de0a1e9e0
+E         + 4e7e17485419e6ead97e00431e151e8b7036bc8117266cf9aa6c7d0ff11c03d6
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py:69: AssertionError
+=============================== warnings summary ===============================
+../../..<PATH>/.local/lib/python3.12/site-packages/quack/copy_utils.py:15
+../../..<PATH>/.local/lib/python3.12/site-packages/quack/copy_utils.py:15
+  <PATH>/.local/lib/python3.12/site-packages/quack/copy_utils.py:15: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum, block_copy
+
+../../..<PATH>/.local/lib/python3.12/site-packages/quack/copy_utils.py:562
+  <PATH>/.local/lib/python3.12/site-packages/quack/copy_utils.py:562: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    layout_c: cutlass.utils.LayoutEnum,
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_fwd.py:20
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd.py:20: DeprecationWarning: Arch from arch.py is deprecated. Use Arch from enums.py instead.
+    from cutlass.base_dsl.arch import Arch
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:14
+../../..<PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:14
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:14: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:18
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:18: DeprecationWarning: Arch from arch.py is deprecated. Use Arch from enums.py instead.
+    from cutlass.base_dsl.arch import Arch
+
+../../..<PATH>/.local/lib/python3.12/site-packages/quack/sm90_utils.py:11
+../../..<PATH>/.local/lib/python3.12/site-packages/quack/sm90_utils.py:11
+  <PATH>/.local/lib/python3.12/site-packages/quack/sm90_utils.py:11: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:25
+../../..<PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:25
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:25: DeprecationWarning: cutlass.utils.TensorMapUpdateMode is deprecated; use cutlass.tensor_utils.TensorMapUpdateMode instead. It will be removed in a future release.
+    from cutlass.utils import TensorMapManager, TensorMapUpdateMode
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_fwd_sm100.py:32
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm100.py:32: DeprecationWarning: Arch from arch.py is deprecated. Use Arch from enums.py instead.
+    from cutlass.base_dsl.arch import Arch
+
+../../..<PATH>/flash-attention/flash_attn/cute/tensormap_utils.py:10
+../../..<PATH>/flash-attention/flash_attn/cute/tensormap_utils.py:10
+  <PATH>/flash-attention/flash_attn/cute/tensormap_utils.py:10: DeprecationWarning: cutlass.utils.TensorMapUpdateMode is deprecated; use cutlass.tensor_utils.TensorMapUpdateMode instead. It will be removed in a future release.
+    from cutlass.utils import TensorMapManager, TensorMapUpdateMode
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_fwd_sm120.py:10
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm120.py:10: DeprecationWarning: Arch from arch.py is deprecated. Use Arch from enums.py instead.
+    from cutlass.base_dsl.arch import Arch
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_sm90.py:13
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_sm90.py:13
+  <PATH>/flash-attention/flash_attn/cute/flash_bwd_sm90.py:13: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_sm90.py:20
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_sm90.py:20
+  <PATH>/flash-attention/flash_attn/cute/flash_bwd_sm90.py:20: DeprecationWarning: cutlass.utils.TensorMapUpdateMode is deprecated; use cutlass.tensor_utils.TensorMapUpdateMode instead. It will be removed in a future release.
+    from cutlass.utils import TensorMapManager, TensorMapUpdateMode
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_sm100.py:13
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_sm100.py:13
+  <PATH>/flash-attention/flash_attn/cute/flash_bwd_sm100.py:13: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum, TensorMapManager, TensorMapUpdateMode
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_sm100.py:13
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_sm100.py:13
+  <PATH>/flash-attention/flash_attn/cute/flash_bwd_sm100.py:13: DeprecationWarning: cutlass.utils.TensorMapUpdateMode is deprecated; use cutlass.tensor_utils.TensorMapUpdateMode instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum, TensorMapManager, TensorMapUpdateMode
+
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_postprocess.py:16
+../../..<PATH>/flash-attention/flash_attn/cute/flash_bwd_postprocess.py:16
+  <PATH>/flash-attention/flash_attn/cute/flash_bwd_postprocess.py:16: DeprecationWarning: cutlass.utils.LayoutEnum is deprecated; use cutlass.tensor_utils.LayoutEnum instead. It will be removed in a future release.
+    from cutlass.utils import LayoutEnum
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_strict_long_stream_matches_on_cuda[avatar-pro]
+  <PATH>/.local/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:2300: UserWarning: Argument aux_data (position 17) cannot be converted to a JitArgument for function 'cutlass___call___flash_attncuteflash_fwd_sm90FlashAttentionForwardSm90_object_at__Tensorgmemoi64i64i641_Tensorgmemoi64i64i641_Tensorgmemoi64i64i641_Tensorgmemoi64i64i641_Tensorgmem'. Its type `<class 'flash_attn.cute.utils.AuxData'>` is not supported. If the value is known at compile time, annotate it: `aux_data: Constexpr`. Otherwise, implement the `JitArgument` or `DynamicExpression` protocol for type `<class 'flash_attn.cute.utils.AuxData'>`, or register a custom argument adapter.
+    exe_args, func_types, adapted_args = self.generate_mlir_function_types(
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_strict_long_stream_matches_on_cuda[avatar-pro]
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:104: DeprecationWarning: warpgroup.OperandMajorMode is deprecated, use cute.nvgpu.OperandMajorMode instead
+    warpgroup.OperandMajorMode.K,
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_strict_long_stream_matches_on_cuda[avatar-pro]
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:105: DeprecationWarning: warpgroup.OperandMajorMode is deprecated, use cute.nvgpu.OperandMajorMode instead
+    warpgroup.OperandMajorMode.K,
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_strict_long_stream_matches_on_cuda[avatar-pro]
+tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_strict_long_stream_matches_on_cuda[avatar-pro]
+  <string>:10: DeprecationWarning: warpgroup.OperandMajorMode is deprecated, use cute.nvgpu.OperandMajorMode instead
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_strict_long_stream_matches_on_cuda[avatar-pro]
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:113: DeprecationWarning: warpgroup.OperandMajorMode is deprecated, use cute.nvgpu.OperandMajorMode instead
+    warpgroup.OperandMajorMode.K,
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_strict_long_stream_matches_on_cuda[avatar-pro]
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:114: DeprecationWarning: warpgroup.OperandMajorMode is deprecated, use cute.nvgpu.OperandMajorMode instead
+    warpgroup.OperandMajorMode.MN,
+
+tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_strict_long_stream_matches_on_cuda[avatar-pro]
+  <PATH>/flash-attention/flash_attn/cute/flash_fwd_sm90.py:482: DeprecationWarning: cutlass.utils.smem_allocator.SmemAllocator is deprecated; use cutlass.memory.SmemAllocator instead. It will be removed in a future release.
+    smem = cutlass.utils.SmemAllocator()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_long_stream_window_sweep_is_bitwise_equal[avatar-pro]
+FAILED tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_long_stream_reruns_give_equal_digests[avatar-pro]
+FAILED tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_long_stream_window_sweep_is_bitwise_equal[avatar-mini]
+FAILED tests/models/vidu_s3/test_vs3_row45_long_stream.py::test_long_stream_reruns_give_equal_digests[avatar-mini]
+4 failed, 18 passed, 33 warnings in 281.40s (0:04:41)
