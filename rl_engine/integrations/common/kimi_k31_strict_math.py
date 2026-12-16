@@ -620,13 +620,92 @@ def situ(gate_up: Tensor, beta: float, linear_beta: float) -> Tensor:
     return situ_glu(gate_up.contiguous(), beta=beta, linear_beta=linear_beta, impl="cuda")
 
 
-def expert_mlp(
-    x: Tensor, w1: Tensor, w3: Tensor, w2: Tensor, beta: float, linear_beta: float
+def lora_add(base: Tensor, delta: Tensor, scale: float) -> Tensor:
+    """``base + scale * delta`` in FP32, one BF16 rounding: Miles' ``torch.add(out, delta,
+    alpha=scale)``, the order every strict LoRA seam uses on both sides."""
+    return torch.add(base, delta.to(base.dtype), alpha=float(scale))
+
+
+def lora_delta(x: Tensor, a: Tensor, b: Tensor) -> Tensor:
+    """Unscaled ``B (A x)``: two det-GEMMs, the down projection rounded to BF16 between them."""
+    return strict_linear(strict_linear(x, a), b)
+
+
+def is_pow2(v: float) -> bool:
+    """``v`` is a power of two: a pre-scaled BF16 ``B`` (SGLang's MoE buffers) divides back
+    exactly, and ``det(x, s B) == s det(x, B)`` bit for bit."""
+    import math
+
+    m, _ = math.frexp(float(v))
+    return v > 0 and m == 0.5
+
+
+class ExpertLoRA:
+    """One adapter's routed-expert LoRA for one expert, in Miles' layout: ``a13 [2r, in]``
+    (``[w1_A; w3_A]``, shared by the experts), ``b1 / b3 [I, r]``, ``a2 [r, I]``, ``b2 [out, r]``
+    (shared), ``scale``. Either half may be ``None`` (the down adapter is optional)."""
+
+    __slots__ = ("a13", "b1", "b3", "a2", "b2", "scale")
+
+    def __init__(self, a13=None, b1=None, b3=None, a2=None, b2=None, scale=1.0):
+        self.a13, self.b1, self.b3, self.a2, self.b2, self.scale = a13, b1, b3, a2, b2, scale
+
+
+def expert_act(
+    x: Tensor, w1: Tensor, w3: Tensor, beta: float, linear_beta: float, lora: ExpertLoRA | None
 ) -> Tensor:
-    """One expert on its rows: ``w2 @ situ(w1 x, w3 x)`` (local K slice of ``w2`` under TP)."""
+    """``situ([w1 x | w3 x] (+ s [b1 a1 x | b3 a3 x]))``; ``w1 / w3 / b1 / b3`` may be this rank's
+    intermediate rows (output-row slices of the same GEMMs)."""
     g = strict_linear(x, w1)
     u = strict_linear(x, w3)
-    return strict_linear(situ(torch.cat([g, u], dim=-1), beta, linear_beta), w2)
+    gu = torch.cat([g, u], dim=-1)
+    if lora is not None and lora.a13 is not None:
+        r = lora.a13.shape[0] // 2
+        joint = strict_linear(x, lora.a13)
+        d = torch.cat(
+            [strict_linear(joint[:, :r].contiguous(), lora.b1),
+             strict_linear(joint[:, r:].contiguous(), lora.b3)],
+            dim=-1,
+        )  # fmt: skip
+        gu = lora_add(gu, d, lora.scale)
+    return situ(gu, beta, linear_beta)
+
+
+def expert_mlp(
+    x: Tensor,
+    w1: Tensor,
+    w3: Tensor,
+    w2: Tensor,
+    beta: float,
+    linear_beta: float,
+    lora: ExpertLoRA | None = None,
+) -> Tensor:
+    """One expert over its full intermediate (the trainer, EP): ``w2 act (+ s b2 a2 act)``."""
+    act = expert_act(x, w1, w3, beta, linear_beta, lora)
+    out = strict_linear(act, w2)
+    if lora is not None and lora.a2 is not None:
+        out = lora_add(out, lora_delta(act, lora.a2, lora.b2), lora.scale)
+    return out
+
+
+def expert_mlp_partial(
+    x: Tensor,
+    w1: Tensor,
+    w3: Tensor,
+    w2: Tensor,
+    beta: float,
+    linear_beta: float,
+    lora: ExpertLoRA | None = None,
+) -> tuple[Tensor, Tensor | None]:
+    """One expert on this rank's intermediate shard (the rollout, TP-MoE): the K-slice partials
+    of ``w2 act`` and of the down adapter's ``a2 act``. The fixed TP tree completes both (the
+    shards are subtrees of the full-K det-GEMM); the caller then applies ``b2`` and adds it with
+    :func:`lora_add`, as :func:`expert_mlp` does."""
+    act = expert_act(x, w1, w3, beta, linear_beta, lora)
+    inner = None
+    if lora is not None and lora.a2 is not None:
+        inner = strict_linear(act, lora.a2)
+    return strict_linear(act, w2), inner
 
 
 def combine_slots(out: Tensor, w: Tensor) -> Tensor:

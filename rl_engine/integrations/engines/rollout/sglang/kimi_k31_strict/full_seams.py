@@ -9,7 +9,10 @@ same shared math (:mod:`rl_engine.integrations.common.kimi_k31_strict_math`):
 ``gemm``
     ``UnquantizedLinearMethod.apply`` / ``apply_into`` / ``apply_with_addend`` (every BF16
     dense / LoRA-base projection reaches them, LoRA wrappers included) and
-    ``kimi_k3_tiny_gemm`` (the KDA ``[f_a | b]`` side GEMMs): det-GEMM forward.
+    ``kimi_k3_tiny_gemm`` (the KDA ``[f_a | b]`` side GEMMs): det-GEMM forward. The dense
+    LoRA ``forward_with_base`` adds ``s B (A x)`` per adapter and output slice with one
+    rounding (Miles' ``torch.add(alpha=s)``), in the trainer's order per row host:
+    reduce-first for MLA ``o_proj`` and MLP / shared ``down_proj``, per-rank for KDA ``o_proj``.
 ``tp_reduce``
     ``GroupCoordinator.all_reduce`` of the TP group (layer boundary, MoE latent / shared
     reductions): NCCL all-gather + the rank-ordered fixed tree, written back in place.
@@ -22,7 +25,11 @@ same shared math (:mod:`rl_engine.integrations.common.kimi_k31_strict_math`):
 ``moe``
     ``mlp.experts.forward`` of the latent-MoE layers: the raw MXFP4 bytes (kept before the
     Marlin repack), exact LUT dequant, det-GEMM experts on this rank's intermediate shard,
-    per-slot fixed-tree TP reduction, FP32 slot-order combine. ``_reduce_latent`` then only
+    per-slot fixed-tree TP reduction, FP32 slot-order combine. Routed-expert LoRA runs inside
+    (gate/up delta before SiTU; the down adapter's ``A act`` tree-reduced with the base partial,
+    then ``B`` and one add), from SGLang's shared-outer buffers with the pre-scale undone
+    (exact for a power-of-two ``alpha / r``; refused otherwise). The kept bytes are
+    fingerprinted: a weight release that loses them fails loudly. ``_reduce_latent`` then only
     applies the latent norm (the routed sum is already complete).
 ``lm_head``
     ``LogitsProcessor._compute_lm_head``: det-GEMM logits of this rank's vocab shard.
@@ -200,6 +207,144 @@ def _check_ar_fusion_off() -> None:
         raise RuntimeError("strict v4 tp_reduce needs SGLANG_K3_AR_FUSION=0")
 
 
+# ------------------------------------------------------------------------ gemm: LoRA
+
+#: How Miles adds each row-parallel adapter, per SGLang host: ``reduce_first`` (``LoRALinear``
+#: ROW: MLA ``o_proj``, dense / shared ``down_proj``) completes ``A x`` over TP, then adds
+#: ``s B (A x)`` to the reduced base; ``per_rank`` (``LoRAUnreducedRowLinear``: KDA ``o_proj``)
+#: adds each rank's ``s B (A_r x_r)`` to its partial before the reduce.
+ROW_REDUCE_FIRST = "reduce_first"
+ROW_PER_RANK = "per_rank"
+
+
+def mark_row_lora_modes(model: torch.nn.Module) -> int:
+    from sglang.srt.models.kimi_k3 import KimiK3DeltaAttention, KimiK3MLAAttention, KimiK3MLP
+
+    n = 0
+    for module in model.modules():
+        if isinstance(module, KimiK3MLAAttention):
+            target, mode = getattr(module, "o_proj", None), ROW_REDUCE_FIRST
+        elif isinstance(module, KimiK3MLP):
+            target, mode = getattr(module, "down_proj", None), ROW_REDUCE_FIRST
+        elif isinstance(module, KimiK3DeltaAttention):
+            target, mode = getattr(module, "o_proj", None), ROW_PER_RANK
+        else:
+            continue
+        if target is not None:
+            getattr(target, "base_layer", target)._rlk_row_mode = mode
+            n += 1
+    return n
+
+
+def _dense_lora_rows(backend: Any, t: int, device: torch.device, r: int):
+    """``[(adapter slot, scale, token rows)]`` of the batch's active dense adapters."""
+    bi = backend.get_batch_info()
+    if bi is None:
+        return []
+    if getattr(bi, "permutation", None) is not None:
+        raise RuntimeError("strict v4 LoRA: permuted LoRA batches are not supported")
+    ns = int(bi.num_segments)
+    seg = bi.seg_indptr[: ns + 1].tolist()
+    if seg[-1] != t:
+        raise RuntimeError(f"strict v4 LoRA: batch info covers {seg[-1]} tokens, input has {t}")
+    weights = bi.weight_indices[:ns].tolist()
+    ranks = bi.lora_ranks.tolist()
+    scalings = bi.scalings.tolist()
+    by_slot: dict[int, list[torch.Tensor]] = {}
+    for i, slot in enumerate(weights):
+        if ranks[slot] == 0 or seg[i + 1] == seg[i]:
+            continue
+        if ranks[slot] != r:
+            raise RuntimeError(f"strict v4 LoRA: adapter rank {ranks[slot]} != buffer rank {r}")
+        by_slot.setdefault(slot, []).append(torch.arange(seg[i], seg[i + 1], device=device))
+    return [
+        (slot, float(scalings[slot]), torch.cat(parts)) for slot, parts in sorted(by_slot.items())
+    ]
+
+
+def strict_forward_with_base(backend: Any, layer: Any, x: torch.Tensor, base_fn: Callable[[], Any],
+                             lora_a: torch.Tensor, lora_b: torch.Tensor, offsets: Any,
+                             reduce: bool = False) -> torch.Tensor:  # fmt: skip
+    """``base + s B (A x)`` per active adapter and output slice, in the order Miles uses for the
+    host (see :data:`ROW_REDUCE_FIRST` / :data:`ROW_PER_RANK`). ``reduce``: the row host wants
+    the reduced output back (SGLang passed ``all_reduce``); else the caller reduces later."""
+    from sglang.srt.distributed import get_tp_group
+
+    base = base_fn()
+    r = int(lora_b.shape[-1])
+    rows = _dense_lora_rows(backend, x.shape[0], x.device, r)
+    bounds = [int(o) for o in offsets]
+    host = getattr(layer, "base_layer", layer)
+    mode = getattr(host, "_rlk_row_mode", None)
+    is_row = hasattr(host, "input_is_parallel")
+    if is_row and mode is None:
+        raise RuntimeError(f"strict v4 LoRA: row host {type(host).__name__} has no order")
+    if is_row and mode == ROW_REDUCE_FIRST:
+        coord = get_tp_group()
+        world = coord.world_size if getattr(host, "tp_size", coord.world_size) > 1 else 1
+        if world not in (1, coord.world_size):
+            raise RuntimeError(
+                f"strict v4 LoRA: row host TP {world} != TP group {coord.world_size}"
+            )
+        full = base if world == 1 else sm.tp_tree_all_reduce(base.contiguous(), coord.device_group)
+        out = full.clone()
+        for slot, scale, idx in rows:
+            down = sm.strict_linear(x[idx], lora_a[slot, :r])
+            if world > 1:
+                down = sm.tp_tree_all_reduce(down, coord.device_group)
+            d = sm.strict_linear(down, lora_b[slot, bounds[0] : bounds[1]])
+            out[idx] = sm.lora_add(full[idx], d, scale)
+        if reduce or world == 1 or coord.rank_in_group == 0:
+            return out
+        # the caller still reduces this output: the other ranks contribute exact zeros
+        return torch.zeros_like(out)
+    out = base.clone()
+    for slot, scale, idx in rows:
+        xs = x[idx]
+        for i in range(len(bounds) - 1):
+            lo, hi = bounds[i], bounds[i + 1]
+            d = sm.lora_delta(xs, lora_a[slot, i * r : (i + 1) * r], lora_b[slot, lo:hi])
+            out[idx, lo:hi] = sm.lora_add(base[idx, lo:hi], d, scale)
+    if reduce and is_row and getattr(host, "tp_size", 2) > 1:
+        coord = get_tp_group()
+        if coord.world_size > 1:
+            out = sm.tp_tree_all_reduce(out.contiguous(), coord.device_group)
+    return out
+
+
+def _install_dense_lora() -> None:
+    from sglang.srt.lora.backend.base_backend import BaseLoRABackend
+
+    owners = [BaseLoRABackend]
+    try:
+        from sglang.srt.lora.backend.triton_v2_backend import TritonV2LoRABackend
+
+        owners.append(TritonV2LoRABackend)
+    except ImportError:
+        pass
+
+    def make(native):
+        @functools.wraps(native)
+        def forward_with_base(
+            self, layer, x, base_fn, lora_a, lora_b, output_offset, offsets,
+            *, all_reduce=None, kind="linear", pruned_batch_info=None,
+        ):  # fmt: skip
+            if not _on("gemm") or kind != "linear" or pruned_batch_info is not None:
+                return native(self, layer, x, base_fn, lora_a, lora_b, output_offset, offsets,
+                              all_reduce=all_reduce, kind=kind,
+                              pruned_batch_info=pruned_batch_info)  # fmt: skip
+            _bump("gemm")
+            return strict_forward_with_base(
+                self, layer, x, base_fn, lora_a, lora_b, offsets, reduce=all_reduce is not None
+            )
+
+        return forward_with_base
+
+    for owner in owners:
+        if "forward_with_base" in vars(owner):
+            _patch(owner, "forward_with_base", make)
+
+
 # --------------------------------------------------------------------------- lm_head
 
 
@@ -271,6 +416,7 @@ def _install_mxfp4_raw_keep() -> None:
             if raw is None and _on("moe"):
                 raise RuntimeError("strict v4 moe: MXFP4 bytes repacked in place")
             layer._rlk_mxfp4_raw = raw
+            layer._rlk_mxfp4_fp = None if raw is None else _fingerprint(raw)
 
         return process_weights_after_loading
 
@@ -280,36 +426,136 @@ def _install_mxfp4_raw_keep() -> None:
 # ------------------------------------------------------------------------- moe block
 
 
+def _raw_bytes(experts: Any) -> tuple[torch.Tensor, ...]:
+    """The kept MXFP4 bytes (on the FusedMoE base layer under a LoRA wrapper), checked against
+    the fingerprint taken when they were kept: a weight release without CPU backup, or a
+    reload that bypassed ``process_weights_after_loading``, must fail loudly, not silently."""
+    holder = getattr(experts, "base_layer", experts)
+    raw = getattr(holder, "_rlk_mxfp4_raw", None)
+    if raw is None:
+        raise RuntimeError("strict v4 moe: no raw MXFP4 bytes kept for this layer")
+    if _fingerprint(raw) != getattr(holder, "_rlk_mxfp4_fp", None):
+        raise RuntimeError(
+            "strict v4 moe: the kept MXFP4 bytes changed (weights released without CPU backup "
+            "or reloaded in place); keep --lora-base-cpu-backup on"
+        )
+    return raw
+
+
+def _fingerprint(raw: tuple[torch.Tensor, ...]) -> tuple[int, ...]:
+    out = []
+    for t in raw:
+        flat = t.reshape(-1)
+        step = max(1, flat.numel() // 4096)
+        out.append(int(flat[::step].to(torch.int64).sum().item()))
+    return tuple(out)
+
+
+def _moe_lora_rows(experts: Any, t: int, device: torch.device):
+    """``[(adapter slot, scale, token rows)]`` of this batch's active routed-expert adapters."""
+    if (
+        not getattr(experts, "set_lora", False)
+        or getattr(experts, "gate_up_lora_a_weights", None) is None
+    ):
+        return []
+    from sglang.srt.runtime_context import LoRABatchLayout
+
+    bi = experts.lora_backend.get_batch_info(LoRABatchLayout.TP_GLOBAL)
+    if bi is None or bi.moe_lora_info is None:
+        return []
+    mapping = bi.moe_lora_info.token_lora_mapping[:t].to(device).long()
+    ranks = bi.lora_ranks.tolist()
+    scalings = bi.scalings.tolist()
+    r_max = experts.gate_up_lora_a_weights.shape[2] // 2
+    rows = []
+    for slot in sorted(set(mapping.tolist())):
+        if slot < 0 or ranks[slot] == 0:
+            continue
+        if ranks[slot] != r_max:
+            raise RuntimeError(f"strict v4 moe: adapter rank {ranks[slot]} != max rank {r_max}")
+        scale = float(scalings[slot])
+        if not sm.is_pow2(scale):
+            # SGLang stores the MoE B buffers pre-scaled; only a power-of-two scale undoes exactly
+            raise RuntimeError(f"strict v4 moe: LoRA scale {scale} is not a power of two")
+        rows.append((slot, scale, (mapping == slot).nonzero().squeeze(1)))
+    return rows
+
+
+def _expert_lora(experts: Any, slot: int, scale: float, e: int) -> sm.ExpertLoRA:
+    """Adapter ``slot``'s LoRA for local expert ``e`` from SGLang's MoE buffers (shared-outer
+    ``A`` of gate/up and ``B`` of down have an expert dim of 1; ``B`` buffers are pre-scaled)."""
+
+    def pick(buf: torch.Tensor) -> torch.Tensor:
+        return buf[slot, 0 if buf.shape[1] == 1 else e]
+
+    lora = sm.ExpertLoRA(scale=scale)
+    gu_b = pick(experts.gate_up_lora_b_weights)
+    inter = gu_b.shape[0] // 2
+    lora.a13 = pick(experts.gate_up_lora_a_weights)
+    lora.b1 = gu_b[:inter] / scale
+    lora.b3 = gu_b[inter:] / scale
+    if getattr(experts, "down_lora_a_weights", None) is not None:
+        lora.a2 = pick(experts.down_lora_a_weights)
+        lora.b2 = pick(experts.down_lora_b_weights) / scale
+    return lora
+
+
 def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
     from sglang.srt.distributed import get_tp_group
 
     def forward(hidden_states: torch.Tensor, topk_output: Any, *args: Any, **kwargs: Any):
         if not _on("moe"):
             return native(hidden_states, topk_output, *args, **kwargs)
-        raw = getattr(experts, "_rlk_mxfp4_raw", None)
-        if raw is None:
-            raise RuntimeError("strict v4 moe: no raw MXFP4 bytes kept for this layer")
-        w13, s13, w2, s2 = raw
+        w13, s13, w2, s2 = _raw_bytes(experts)
         x = hidden_states
         t = x.shape[0]
-        ids = topk_output.topk_ids
+        ids = topk_output.topk_ids.long()
         w = topk_output.topk_weights.float()
         latent = x.shape[1]
         inter = w2.shape[2] * 2  # this rank's intermediate shard
-        out = x.new_zeros((t, ids.shape[1], w2.shape[1]))
-        for e, tok, slot in sm.expert_plan(ids.long(), 0, w13.shape[0]):
+        k = ids.shape[1]
+        out = x.new_zeros((t, k, w2.shape[1]))
+        # token -> (adapter slot, scale); tokens without an adapter run the base experts only
+        adapters = _moe_lora_rows(experts, t, x.device)
+        slot_of = torch.full((t,), -1, dtype=torch.long, device=x.device)
+        for i, (_slot, _scale, rows) in enumerate(adapters):
+            slot_of[rows] = i
+        r_max = 0
+        inner = None
+        if adapters and getattr(experts, "down_lora_a_weights", None) is not None:
+            r_max = experts.down_lora_a_weights.shape[2]
+            inner = x.new_zeros((t, k, r_max))
+        for e, tok, slot in sm.expert_plan(ids, 0, w13.shape[0]):
             tok_d, slot_d = tok.to(x.device), slot.to(x.device)
             w13e = sm.dequant_mxfp4(w13[e], s13[e], latent)
             w2e = sm.dequant_mxfp4(w2[e], s2[e], inter)
             half = w13e.shape[0] // 2
-            o = sm.expert_mlp(
-                x[tok_d], w13e[:half], w13e[half:], w2e, sm.SITU_BETA, sm.SITU_LINEAR_BETA
-            )
-            out.index_put_((tok_d, slot_d), o)
+            groups = slot_of[tok_d]
+            for g in sorted(set(groups.tolist())):
+                sel = (groups == g).nonzero().squeeze(1)
+                lora = None if g < 0 else _expert_lora(experts, adapters[g][0], adapters[g][1], e)
+                o, a2x = sm.expert_mlp_partial(
+                    x[tok_d[sel]], w13e[:half], w13e[half:], w2e,
+                    sm.SITU_BETA, sm.SITU_LINEAR_BETA, lora,
+                )  # fmt: skip
+                out.index_put_((tok_d[sel], slot_d[sel]), o)
+                if a2x is not None:
+                    assert inner is not None
+                    inner.index_put_((tok_d[sel], slot_d[sel]), a2x)
         group = get_tp_group()
         if group.world_size > 1:
             # per-slot K-slice partials -> the full-K expert outputs (subtree-aligned)
             out = sm.tp_tree_all_reduce(out, group.device_group)
+            if inner is not None:
+                inner = sm.tp_tree_all_reduce(inner, group.device_group)
+        if inner is not None:
+            if experts.down_lora_b_weights.shape[1] != 1:
+                raise RuntimeError("strict v4 moe: per-expert down LoRA B needs shared-outer LoRAs")
+            # the down adapter's B on the completed a2 act, then one add (Miles' fc2 order)
+            for slot, scale, rows in adapters:
+                b2 = experts.down_lora_b_weights[slot, 0] / scale
+                d = sm.strict_linear(inner[rows].reshape(-1, r_max), b2).view(len(rows), k, -1)
+                out[rows] = sm.lora_add(out[rows], d, scale)
         comb = sm.combine_slots(out, w)
         _bump("moe")
         return comb
@@ -497,6 +743,7 @@ def install_class_hooks(ctx: Any, seams: tuple[str, ...]) -> None:
     activate(ctx)
     if "gemm" in seams:
         _install_gemm()
+        _install_dense_lora()
     if "lm_head" in seams:
         _install_lm_head()
     if "moe" in seams:
@@ -510,6 +757,8 @@ def install_model_seams(model: torch.nn.Module, ctx: Any, seams: tuple[str, ...]
     counts: dict[str, int] = {}
     if "tp_reduce" in seams:
         counts["tp_reduce"] = _install_tp_reduce()
+    if "gemm" in seams:
+        mark_row_lora_modes(model)
     if "mla" in seams:
         counts["mla"] = _install_mla(model)
     if "moe" in seams:
