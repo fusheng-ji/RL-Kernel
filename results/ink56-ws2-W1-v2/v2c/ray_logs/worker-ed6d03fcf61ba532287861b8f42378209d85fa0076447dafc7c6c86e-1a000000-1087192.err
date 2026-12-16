@@ -1,0 +1,99 @@
+:job_id:1a000000
+WARNING:absl:Failed to load jax profiler: cannot import name 'jaxlib_extension_version' from 'jax._src.lib' (/opt/sglang/lib/python3.12/site-packages/jax/_src/lib/__init__.py)
+[rlk-ws2] patched TorchtitanTrainRayActor (RL_KERNEL_INKLING2_STEP_DIGEST_DIR, RL_KERNEL_INKLING2_DETERMINISTIC, RL_KERNEL_INKLING2_READBACK_DIR, RL_KERNEL_INKLING2_ARITH, RL_KERNEL_INKLING2_STRICT)
+:actor_name:TorchtitanTrainRayActor
+[2026-12-16 03:46:34.150 actor_cell00000_rank00000] reporter.py:90 - audit op=env_report_summary hostname=node-a versions="{\"python\":\"3.12.16\",\"platform\":\"Linux-6.8.0-149-generic-x86_64-with-glibc2.39\",\"torch\":\"2.14.1+cu130\",\"torch_cuda\":\"13.0\"}" repos="{}" num_packages=0 num_env_vars=328 packages_probed=false stored=false
+[2026-12-16 03:46:37.218 actor_cell00000_rank00000] reporter.py:90 - audit op=env_report_summary hostname=node-a versions="{\"python\":\"3.12.16\",\"platform\":\"Linux-6.8.0-149-generic-x86_64-with-glibc2.39\",\"miles\":\"0.2.0\",\"sglang\":\"0.5.24.dev105+g6840aa6\",\"sglang-router\":\"0.3.2\",\"megatron-core\":\"0.19.0+8e43d3852\",\"transformers\":\"5.19.0\",\"ray\":\"2.58.2\",\"flashinfer-python\":\"0.7.2\",\"torch\":\"2.14.1+cu130\",\"torch_cuda\":\"13.0\"}" repos="{\"radix-transfer-plugins\":\"99f0be56153d55b79b08301543ab046583890ccc-dirty-eb65e79ccc97\",\"sglang\":\"99f0be56153d55b79b08301543ab046583890ccc-dirty-eb65e79ccc97\",\"sgl-nvidia-mega\":\"6fd7ac30371a45ef246bb9db2e3559c398156feb\",\"torchtitan\":\"45e33cd413b64cb37a7840cfd3c9765d3c639ae1\",\"miles-dashboard\":\"1e1d3fe833fcd79c072c35149a56937536492559\",\"miles\":\"1e1d3fe833fcd79c072c35149a56937536492559\",\"megatron-core\":\"8e43d38528aac22fef29d30db7a709041bf257cc\"}" num_packages=449 num_env_vars=328 packages_probed=true stored=false
+[2026-12-16 03:46:51.843 actor_cell00000_rank00000] compat.py:72 - Patched FSDPParam.to_accumulated_grad_if_needed with the upstream getattr guard
+[rank0]:[W1216 03:46:53.137898437 Utils.hpp:137] Warning: Environment variable TORCH_NCCL_TRACE_BUFFER_SIZE is deprecated; use TORCH_FR_BUFFER_SIZE instead (function operator())
+[2026-12-16 03:46:53.063 actor_cell00000_rank00000] reporter.py:90 - audit op=env_report_summary hostname=node-a versions="{\"python\":\"3.12.16\",\"platform\":\"Linux-6.8.0-149-generic-x86_64-with-glibc2.39\",\"torch\":\"2.14.1+cu130\",\"torch_cuda\":\"13.0\"}" repos="{}" num_packages=0 num_env_vars=330 packages_probed=false stored=false
+[2026-12-16 03:46:53.589 actor_cell00000_rank00000] train_actor.py:294 - Set NUMA affinity for cuda:0 (NVML index 0, PCI bus id <PCI>)
+[rlk-inkling2] rl_engine.integrations.orchestrators.miles.titan_models.inkling2 mode=strict model=StrictInkling2Model.Config
+[2026-12-16 03:46:53.708 actor_cell00000_rank00000] base.py:669 - initial_load_model_only=True has no effect without an initial_load_path.
+[2026-12-16 03:47:13.922 actor_cell00000_rank00000] utils.py:421 - torch.distributed is already initialized. Skipping init_distributed. The provided comm_config and other settings will not take effect.
+[2026-12-16 03:47:13.923 actor_cell00000_rank00000] garbage_collector.py:75 - [GC] Initial GC collection took 0.00 seconds
+[2026-12-16 03:47:13.923 actor_cell00000_rank00000] parallelism_context.py:301 - Building device mesh with parallelism: pp=1, dp_replicate=1, dp_shard=8, cp=1, tp=1, ep=8
+[2026-12-16 03:47:13.938 actor_cell00000_rank00000] parallelism_context.py:376 - Successfully created meshes with active axes: ['loss', 'ep', 'dp', 'dp_shard']
+[2026-12-16 03:47:13.945 actor_cell00000_rank00000] metrics.py:108 - CUDA capacity: NVIDIA H100 with 93.09GiB memory
+[rlk-inkling2] strict ops {"attention": "rl_engine.triton.inkling2_attention[ebbf10913,varlen+paged,bf16-out,fused-sink-gate]", "attn_res": "rl_engine.models.inkling2.attn_res_mix.block_attention_residual_strict", "dense_linear": "rl_engine.triton.inkling2_rowwise_tc_gemm[bf16-mma,fp32-acc,bm128-bk64,no-split-k;dw=row-chunks-in-order;cast-in-epilogue]+bf16-fwd-dx=torch._grouped_mm[cutlass,no-split-k]", "expert_merge": "rl_engine.strict.moe.combine_expert_rows", "experts": "rl_engine.moe_triton.grouped[inkling2-moe-triton-v2:bf16-mma-fp32-acc-sequential-k,no-splitk,no-autotune,gemm-bm128-bn256-bk64;gate_up=round-bf16,act-fp32(aten-op-order);wgrad=fixed-row-order-br32,dense-chunks>=1024rows-to-1024programs-in-order;fp32-out-or-split=bn128;narrow-n=bn-next-pow2>=32;split=presplit-hi-mid-lo,lo-mid-hi-order;sm90=warps8,gather-via-index_select+bf16-experts=torch._grouped_mm[cutlass,no-split-k]]", "l2_clip": "rl_engine.strict.ops.l2_clip", "message_controller": "rl_engine.strict.ops.message_controller", "norm": "rl_engine.strict.ops.rmsnorm", "router": "rl_engine.strict.ops.route[rl_engine.triton.inkling2_rowwise_tc_gemm[bf16-mma,fp32-acc,bm128-bk64,no-split-k;dw=row-chunks-in-order;cast-in-epilogue]+bf16-fwd-dx=torch._grouped_mm[cutlass,no-split-k]]", "short_conv": "rl_engine.strict.ops.short_conv", "sink_gate": "rl_engine.models.inkling2.sink_gate.apply_attention_sink_gate_strict"}
+[rlk-inkling2] ptxas {"TRITON_PTXAS_BLACKWELL_PATH": {"path": "/usr/local/cuda/bin/ptxas", "release": "13.0"}, "TRITON_PTXAS_PATH": null}
+[rlk-inkling2] strict logprob installed
+[2026-12-16 03:47:14.134 actor_cell00000_rank00000] flops.py:141 - Total parameter count: 26,070,382,080, active parameters: 2,674,865,664
+[2026-12-16 03:47:14.653 actor_cell00000_rank00000] fsdp.py:476 - Applied FSDP to the model
+[rank0]:W1216 03:47:14.884000 1087192 torch/distributed/tensor/_redistribute.py:394] While redistributing from (_StridedShard(dim=0, sf=8), Shard(dim=0)) to (Replicate(), Replicate()), 2 sequential all_gather operations will be performed. This is suboptimal: multiple collective operations have higher latency (separate kernel launches and synchronization points) and may give inconsistent results between ranks due to different reduction orders. it is not possible to merge non-ascending order all_gather operations.
+/opt/sglang/lib/python3.12/site-packages/torch/nn/init.py:119: UserWarning: Environment variable TORCH_NCCL_TRACE_BUFFER_SIZE is deprecated; use TORCH_FR_BUFFER_SIZE instead (Triggered internally at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:137.)
+  if not mask.any():
+[2026-12-16 03:47:19.017 actor_cell00000_rank00000] training_engine.py:434 - Model StrictInkling2Model.Config size: 26,070,382,080 total parameters
+[2026-12-16 03:47:19.024 actor_cell00000_rank00000] optimizer.py:356 - Optimizer AdamW (model_part=0): 670 params [.*] {'lr': 1e-06, 'betas': (0.9, 0.98), 'eps': 1e-08, 'weight_decay': 0.1, 'foreach': None, 'fused': True}
+[2026-12-16 03:47:19.027 actor_cell00000_rank00000] base.py:669 - initial_load_model_only=True has no effect without an initial_load_path.
+[2026-12-16 03:47:19.038 actor_cell00000_rank00000] dcp.py:231 - Checkpointing active. Checkpoints will be loaded from and saved to <PATH>
+[2026-12-16 03:47:19.039 actor_cell00000_rank00000] parallel.py:83 - [Rank 0] titan ParallelState: dp=8 tp=1 pp=1 ep=8 pp_last=True
+[2026-12-16 03:47:19.040 actor_cell00000_rank00000] base.py:294 - Loading HF safetensors from hf_assets_path: <PATH>/miles/models/Inkling-2-Mini-bf16
+[2026-12-16 03:47:19.040 actor_cell00000_rank00000] base.py:327 - Loading the checkpoint from <PATH>/miles/models/Inkling-2-Mini-bf16.
+[2026-12-16 03:47:29.603 actor_cell00000_rank00000] garbage_collector.py:75 - [GC] GC collection for checkpoint loading. took 0.01 seconds
+[2026-12-16 03:47:29.603 actor_cell00000_rank00000] base.py:341 - Finished loading the checkpoint in 10.56 seconds.
+[2026-12-16 03:47:30.794 actor_cell00000_rank00000] timer.py:33 - Timer sleep start
+[2026-12-16 03:47:30.795 actor_cell00000_rank00000] memory_utils.py:41 - [Rank 0] Memory-Usage before moving the model to host: {'gpu': '0', 'total_GB': 93.09, 'free_GB': 79.53, 'used_GB': 13.55, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[2026-12-16 03:47:48.368 actor_cell00000_rank00000] memory_utils.py:41 - [Rank 0] Memory-Usage after moving the model to host: {'gpu': '0', 'total_GB': 93.09, 'free_GB': 79.5, 'used_GB': 13.59, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[2026-12-16 03:47:48.368 actor_cell00000_rank00000] timer.py:44 - Timer sleep end (elapsed: 17.6s)
+[2026-12-16 03:47:48.368 actor_cell00000_rank00000] timer.py:33 - Timer train_wait start
+[rlk-ws2] {"rank": 0, "deterministic": {"pieces": ["dispatch", "reduce_scatter", "shared_grad"], "dispatch": {"DeterministicAllToAllTokenDispatcher": 24}, "reduce_scatter": {"modules": 77, "mode": "auto", "paths": ["all_to_all", "local"], "calls": {}, "bytes": {}}, "shared_grad": [{"core": [6, 18], "params": 404, "order": "backward"}], "shared_grad_live": [{"params": 404, "visits": 3, "order": "backward", "folds": 0, "visit_histogram": {}, "unflushed": 0, "inplace_wgrad_disabled": 96, "peak_held_bytes": 0}]}, "install_seconds": 0.008, "step_digests": "<PATH>/miles/ink56-ws2/runs/w1_repro-v2c/s1b/digests"}
+[2026-12-16 03:47:48.423 actor_cell00000_rank00000] timer.py:33 - Timer update_weights start
+[2026-12-16 03:47:48.423 actor_cell00000_rank00000] timer.py:44 - Timer update_weights end (elapsed: 0.0s)
+[2026-12-16 03:47:48.582 actor_cell00000_rank00000] timer.py:33 - Timer wake_up start
+[2026-12-16 03:47:48.583 actor_cell00000_rank00000] memory_utils.py:41 - [Rank 0] Memory-Usage before moving the model to device: {'gpu': '0', 'total_GB': 93.09, 'free_GB': 79.5, 'used_GB': 13.59, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[2026-12-16 03:47:49.894 actor_cell00000_rank00000] memory_utils.py:41 - [Rank 0] Memory-Usage after moving the model to device: {'gpu': '0', 'total_GB': 93.09, 'free_GB': 67.35, 'used_GB': 25.73, 'allocated_GB': 24.31, 'reserved_GB': 24.31}
+[2026-12-16 03:47:49.894 actor_cell00000_rank00000] timer.py:44 - Timer wake_up end (elapsed: 1.3s)
+[2026-12-16 03:47:49.894 actor_cell00000_rank00000] timer.py:44 - Timer train_wait end (elapsed: 1.5s)
+[2026-12-16 03:47:49.894 actor_cell00000_rank00000] timer.py:33 - Timer train start
+[2026-12-16 03:47:49.906 actor_cell00000_rank00000] timer.py:33 - Timer log_probs start
+log_probs:   0%|          | 0/2 [00:00<?, ?it/s]log_probs: 100%|██████████| 2/2 [00:00<00:00, 39.38it/s]
+[2026-12-16 03:47:54.897 actor_cell00000_rank00000] timer.py:44 - Timer log_probs end (elapsed: 5.0s)
+[2026-12-16 03:47:54.918 actor_cell00000_rank00000] log_utils.py:99 - ft op=cross_cell phase=start kind=log_gather rank=0
+[2026-12-16 03:47:54.921 actor_cell00000_rank00000] log_utils.py:105 - ft op=cross_cell phase=end kind=log_gather rank=0 success=true
+[2026-12-16 03:47:54.922 actor_cell00000_rank00000] log_utils.py:125 - rollout 0: {'rollout/response_lengths': 3912.1875, 'rollout/rewards': 9.313225746154785e-09, 'rollout/truncated': 0.75, 'rollout/rollout_log_probs': -0.5341897904872894, 'rollout/total_lengths': 4062.6875, 'rollout/log_probs': -0.5347873233258724, 'rollout/entropy': 0.5295363925397396, 'rollout/advantages': 7.450580596923828e-09, 'rollout/returns': 7.450580596923828e-09, 'rollout/raw_reward_filtered': 0.25}
+[2026-12-16 03:47:54.922 actor_cell00000_rank00000] timer.py:33 - Timer actor_train start
+actor_train:   0%|          | 0/2 [00:00<?, ?it/s]actor_train: 100%|██████████| 2/2 [00:00<00:00, 2155.90it/s]
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPInkling2Block) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPLoopQueries) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictRMSNorm, FSDPStrictFp32OutLinear) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPLoopQueries) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPInkling2Block) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictRMSNorm, FSDPStrictFp32OutLinear) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+[2026-12-16 03:49:14.071 actor_cell00000_rank00000] log_utils.py:580 - step 0: {'train/loss': -1.4901161193847656e-08, 'train/pg_loss': -1.4901161193847656e-08, 'train/entropy_loss': 0.0, 'train/pg_clipfrac': 0.0, 'train/ppo_kl': 0.0, 'train/ess_ratio': 1.0, 'train/train_rollout_logprob_abs_diff': 0.014302680268883705, 'train/train_rollout_kl': 0.0006181938806548715, 'train/grad_norm': 0.39755889773368835, 'train/lr/AdamW': 1e-06, 'rollout/step': 0, 'train/step': 0}
+[2026-12-16 03:49:14.079 actor_cell00000_rank00000] timer.py:44 - Timer actor_train end (elapsed: 79.2s)
+[2026-12-16 03:49:14.080 actor_cell00000_rank00000] timer.py:44 - Timer train end (elapsed: 84.2s)
+[2026-12-16 03:49:14.080 actor_cell00000_rank00000] timer.py:33 - Timer train_wait start
+[2026-12-16 03:49:14.082 actor_cell00000_rank00000] train_actor.py:159 - MFU will not be reported, the HF config could not be sized: AttributeError("'PreTrainedConfig' object has no attribute 'use_sconv'")
+[2026-12-16 03:49:14.082 actor_cell00000_rank00000] perf.py:64 - perf 0: {'perf/sleep_time': 17.5737624168396, 'perf/update_weights_time': 0.00018739700317382812, 'perf/wake_up_time': 1.3116214275360107, 'perf/train_wait_time': 1.5258393287658691, 'perf/log_probs_time': 4.990893363952637, 'perf/actor_train_time': 79.15710377693176, 'perf/train_time': 84.18634390830994, 'perf/step_time': 85.7121832370758, 'perf/wait_time_ratio': 0.017801895496530176}
+[2026-12-16 03:49:14.097 actor_cell00000_rank00000] timer.py:33 - Timer sleep start
+[2026-12-16 03:49:14.098 actor_cell00000_rank00000] memory_utils.py:41 - [Rank 0] Memory-Usage before moving the model to host: {'gpu': '0', 'total_GB': 93.09, 'free_GB': 22.99, 'used_GB': 70.1, 'allocated_GB': 48.6, 'reserved_GB': 68.17}
+[2026-12-16 03:49:50.741 actor_cell00000_rank00000] memory_utils.py:41 - [Rank 0] Memory-Usage after moving the model to host: {'gpu': '0', 'total_GB': 93.09, 'free_GB': 78.91, 'used_GB': 14.17, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[2026-12-16 03:49:50.741 actor_cell00000_rank00000] timer.py:44 - Timer sleep end (elapsed: 36.6s)
+[2026-12-16 03:49:50.758 actor_cell00000_rank00000] timer.py:33 - Timer update_weights start
+[2026-12-16 03:49:50.758 actor_cell00000_rank00000] timer.py:44 - Timer update_weights end (elapsed: 0.0s)
+[2026-12-16 03:49:50.908 actor_cell00000_rank00000] timer.py:33 - Timer wake_up start
+[2026-12-16 03:49:50.909 actor_cell00000_rank00000] memory_utils.py:41 - [Rank 0] Memory-Usage before moving the model to device: {'gpu': '0', 'total_GB': 93.09, 'free_GB': 78.91, 'used_GB': 14.17, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[2026-12-16 03:49:53.105 actor_cell00000_rank00000] memory_utils.py:41 - [Rank 0] Memory-Usage after moving the model to device: {'gpu': '0', 'total_GB': 93.09, 'free_GB': 42.46, 'used_GB': 50.63, 'allocated_GB': 48.61, 'reserved_GB': 48.62}
+[2026-12-16 03:49:53.105 actor_cell00000_rank00000] timer.py:44 - Timer wake_up end (elapsed: 2.2s)
+[2026-12-16 03:49:53.105 actor_cell00000_rank00000] timer.py:44 - Timer train_wait end (elapsed: 39.0s)
+[2026-12-16 03:49:53.105 actor_cell00000_rank00000] timer.py:33 - Timer train start
+[2026-12-16 03:49:53.117 actor_cell00000_rank00000] timer.py:33 - Timer log_probs start
+log_probs:   0%|          | 0/2 [00:00<?, ?it/s]log_probs: 100%|██████████| 2/2 [00:00<00:00, 275.69it/s]
+[2026-12-16 03:49:55.914 actor_cell00000_rank00000] timer.py:44 - Timer log_probs end (elapsed: 2.8s)
+[2026-12-16 03:49:55.934 actor_cell00000_rank00000] log_utils.py:99 - ft op=cross_cell phase=start kind=log_gather rank=0
+[2026-12-16 03:49:55.938 actor_cell00000_rank00000] log_utils.py:105 - ft op=cross_cell phase=end kind=log_gather rank=0 success=true
+[2026-12-16 03:49:55.938 actor_cell00000_rank00000] log_utils.py:125 - rollout 1: {'rollout/response_lengths': 3912.1875, 'rollout/rewards': 9.313225746154785e-09, 'rollout/truncated': 0.75, 'rollout/rollout_log_probs': -0.5341897904872894, 'rollout/total_lengths': 4062.6875, 'rollout/log_probs': -0.5346634723246098, 'rollout/entropy': 0.5296763516962528, 'rollout/advantages': 7.450580596923828e-09, 'rollout/returns': 7.450580596923828e-09, 'rollout/raw_reward_filtered': 0.25}
+[2026-12-16 03:49:55.939 actor_cell00000_rank00000] timer.py:33 - Timer actor_train start
+actor_train:   0%|          | 0/2 [00:00<?, ?it/s]actor_train: 100%|██████████| 2/2 [00:00<00:00, 2139.41it/s]
+[2026-12-16 03:51:13.699 actor_cell00000_rank00000] log_utils.py:580 - step 1: {'train/loss': -1.4901161193847656e-08, 'train/pg_loss': -1.4901161193847656e-08, 'train/entropy_loss': 0.0, 'train/pg_clipfrac': 0.0, 'train/ppo_kl': 0.0, 'train/ess_ratio': 1.0, 'train/train_rollout_logprob_abs_diff': 0.014212159439921379, 'train/train_rollout_kl': 0.0006041033775545657, 'train/grad_norm': 0.4133076071739197, 'train/lr/AdamW': 1e-06, 'rollout/step': 1, 'train/step': 1}
+[2026-12-16 03:51:13.705 actor_cell00000_rank00000] timer.py:44 - Timer actor_train end (elapsed: 77.8s)
+[2026-12-16 03:51:13.706 actor_cell00000_rank00000] timer.py:44 - Timer train end (elapsed: 80.6s)
+[2026-12-16 03:51:13.706 actor_cell00000_rank00000] timer.py:33 - Timer train_wait start
+[2026-12-16 03:51:13.706 actor_cell00000_rank00000] perf.py:64 - perf 1: {'perf/sleep_time': 36.64459800720215, 'perf/update_weights_time': 0.0001480579376220703, 'perf/wake_up_time': 2.1976656913757324, 'perf/train_wait_time': 39.025054693222046, 'perf/log_probs_time': 2.7966973781585693, 'perf/actor_train_time': 77.76668620109558, 'perf/train_time': 80.60081100463867, 'perf/step_time': 119.62586569786072, 'perf/wait_time_ratio': 0.3262258915792317}

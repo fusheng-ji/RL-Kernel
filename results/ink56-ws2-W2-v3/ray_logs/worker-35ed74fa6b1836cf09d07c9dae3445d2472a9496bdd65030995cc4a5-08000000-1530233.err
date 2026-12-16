@@ -1,0 +1,256 @@
+:job_id:08000000
+WARNING:absl:Failed to load jax profiler: cannot import name 'jaxlib_extension_version' from 'jax._src.lib' (/opt/sglang/lib/python3.12/site-packages/jax/_src/lib/__init__.py)
+[rlk-ws2] patched TorchtitanTrainRayActor (RL_KERNEL_INKLING2_STEP_DIGEST_DIR, RL_KERNEL_INKLING2_DETERMINISTIC, RL_KERNEL_INKLING2_WEIGHT_SYNC_DIR, RL_KERNEL_INKLING2_READBACK_DIR, RL_KERNEL_INKLING2_ARITH, RL_KERNEL_INKLING2_STRICT, RL_KERNEL_INKLING2_WEIGHT_SYNC_CHECK)
+:actor_name:TorchtitanTrainRayActor
+[2026-12-16 09:18:09.285 actor_cell00000_rank00003] reporter.py:90 - audit op=env_report_summary hostname=node-a versions="{\"python\":\"3.12.16\",\"platform\":\"Linux-6.8.0-149-generic-x86_64-with-glibc2.39\",\"torch\":\"2.14.1+cu130\",\"torch_cuda\":\"13.0\"}" repos="{}" num_packages=0 num_env_vars=330 packages_probed=false stored=false
+[2026-12-16 09:18:12.272 actor_cell00000_rank00003] reporter.py:90 - audit op=env_report_summary hostname=node-a versions="{\"python\":\"3.12.16\",\"platform\":\"Linux-6.8.0-149-generic-x86_64-with-glibc2.39\",\"miles\":\"0.2.0\",\"sglang\":\"0.5.24.dev105+g6840aa6\",\"sglang-router\":\"0.3.2\",\"megatron-core\":\"0.19.0+8e43d3852\",\"transformers\":\"5.19.0\",\"ray\":\"2.58.2\",\"flashinfer-python\":\"0.7.2\",\"torch\":\"2.14.1+cu130\",\"torch_cuda\":\"13.0\"}" repos="{\"radix-transfer-plugins\":\"99f0be56153d55b79b08301543ab046583890ccc-dirty-eb65e79ccc97\",\"sglang\":\"99f0be56153d55b79b08301543ab046583890ccc-dirty-eb65e79ccc97\",\"sgl-nvidia-mega\":\"6fd7ac30371a45ef246bb9db2e3559c398156feb\",\"torchtitan\":\"45e33cd413b64cb37a7840cfd3c9765d3c639ae1\",\"miles-dashboard\":\"1e1d3fe833fcd79c072c35149a56937536492559\",\"miles\":\"1e1d3fe833fcd79c072c35149a56937536492559\",\"megatron-core\":\"8e43d38528aac22fef29d30db7a709041bf257cc\"}" num_packages=449 num_env_vars=330 packages_probed=true stored=false
+[2026-12-16 09:18:27.968 actor_cell00000_rank00003] compat.py:72 - Patched FSDPParam.to_accumulated_grad_if_needed with the upstream getattr guard
+[rank3]:[W1216 09:18:29.516599167 Utils.hpp:137] Warning: Environment variable TORCH_NCCL_TRACE_BUFFER_SIZE is deprecated; use TORCH_FR_BUFFER_SIZE instead (function operator())
+[2026-12-16 09:18:29.442 actor_cell00000_rank00003] reporter.py:90 - audit op=env_report_summary hostname=node-a versions="{\"python\":\"3.12.16\",\"platform\":\"Linux-6.8.0-149-generic-x86_64-with-glibc2.39\",\"torch\":\"2.14.1+cu130\",\"torch_cuda\":\"13.0\"}" repos="{}" num_packages=0 num_env_vars=332 packages_probed=false stored=false
+[2026-12-16 09:18:29.988 actor_cell00000_rank00003] train_actor.py:294 - Set NUMA affinity for cuda:3 (NVML index 3, PCI bus id <PCI>)
+[rlk-inkling2] rl_engine.integrations.orchestrators.miles.titan_models.inkling2 mode=strict model=StrictInkling2Model.Config
+[2026-12-16 09:18:30.092 actor_cell00000_rank00003] base.py:669 - initial_load_model_only=True has no effect without an initial_load_path.
+[2026-12-16 09:18:50.578 actor_cell00000_rank00003] utils.py:421 - torch.distributed is already initialized. Skipping init_distributed. The provided comm_config and other settings will not take effect.
+[2026-12-16 09:18:50.583 actor_cell00000_rank00003] garbage_collector.py:75 - [GC] Initial GC collection took 0.00 seconds
+[2026-12-16 09:18:50.585 actor_cell00000_rank00003] parallelism_context.py:301 - Building device mesh with parallelism: pp=1, dp_replicate=1, dp_shard=8, cp=1, tp=1, ep=8
+[2026-12-16 09:18:50.595 actor_cell00000_rank00003] parallelism_context.py:376 - Successfully created meshes with active axes: ['loss', 'ep', 'dp', 'dp_shard']
+[2026-12-16 09:18:50.599 actor_cell00000_rank00003] metrics.py:108 - CUDA capacity: NVIDIA H100 with 93.09GiB memory
+[rlk-inkling2] strict ops {"attention": "rl_engine.triton.inkling2_attention[ebbf10913,varlen+paged,bf16-out,fused-sink-gate]", "attn_res": "rl_engine.models.inkling2.attn_res_mix.block_attention_residual_multi_strict[rmsnorm fused]", "dense_linear": "rl_engine.triton.inkling2_rowwise_tc_gemm[bf16-mma,fp32-acc,bm128-bk64,no-split-k;dw=row-chunks-in-order;cast-in-epilogue]+bf16-fwd-dx=torch._grouped_mm[cutlass,no-split-k]", "expert_merge": "rl_engine.strict.moe.combine_expert_rows", "experts": "rl_engine.moe_triton.grouped[inkling2-moe-triton-v2:bf16-mma-fp32-acc-sequential-k,no-splitk,no-autotune,gemm-bm128-bn256-bk64;gate_up=round-bf16,act-fp32(aten-op-order);wgrad=fixed-row-order-br32,dense-chunks>=1024rows-to-1024programs-in-order;fp32-out-or-split=bn128;narrow-n=bn-next-pow2>=32;split=presplit-hi-mid-lo,lo-mid-hi-order;sm90=warps8,gather-via-index_select+bf16-experts=torch._grouped_mm[cutlass,no-split-k]]", "l2_clip": "rl_engine.strict.ops.l2_clip", "message_controller": "rl_engine.models.inkling2.message_gates.blend_cross_pass_message_rmsnorm_strict", "norm": "rl_engine.models.inkling2.norm_clip.inkling_rmsnorm_tree_strict", "router": "rl_engine.strict.ops.route[rl_engine.triton.inkling2_rowwise_tc_gemm[bf16-mma,fp32-acc,bm128-bk64,no-split-k;dw=row-chunks-in-order;cast-in-epilogue]+bf16-fwd-dx=torch._grouped_mm[cutlass,no-split-k]]", "short_conv": "rl_engine.strict.ops.short_conv", "sink_gate": "rl_engine.models.inkling2.sink_gate.apply_attention_sink_gate_strict"}
+[rlk-inkling2] ptxas {"TRITON_PTXAS_BLACKWELL_PATH": {"path": "/usr/local/cuda/bin/ptxas", "release": "13.0"}, "TRITON_PTXAS_PATH": null}
+[rlk-inkling2] strict logprob installed
+[2026-12-16 09:18:50.778 actor_cell00000_rank00003] flops.py:141 - Total parameter count: 26,070,382,080, active parameters: 2,674,865,664
+[2026-12-16 09:18:51.254 actor_cell00000_rank00003] fsdp.py:476 - Applied FSDP to the model
+[rank3]:W1216 09:18:51.474000 1530233 torch/distributed/tensor/_redistribute.py:394] While redistributing from (_StridedShard(dim=0, sf=8), Shard(dim=0)) to (Replicate(), Replicate()), 2 sequential all_gather operations will be performed. This is suboptimal: multiple collective operations have higher latency (separate kernel launches and synchronization points) and may give inconsistent results between ranks due to different reduction orders. it is not possible to merge non-ascending order all_gather operations.
+/opt/sglang/lib/python3.12/site-packages/torch/nn/init.py:119: UserWarning: Environment variable TORCH_NCCL_TRACE_BUFFER_SIZE is deprecated; use TORCH_FR_BUFFER_SIZE instead (Triggered internally at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:137.)
+  if not mask.any():
+[2026-12-16 09:18:55.490 actor_cell00000_rank00003] training_engine.py:434 - Model StrictInkling2Model.Config size: 26,070,382,080 total parameters
+[2026-12-16 09:18:55.496 actor_cell00000_rank00003] optimizer.py:356 - Optimizer AdamW (model_part=0): 670 params [.*] {'lr': 1e-06, 'betas': (0.9, 0.98), 'eps': 1e-08, 'weight_decay': 0.1, 'foreach': None, 'fused': True}
+[2026-12-16 09:18:55.500 actor_cell00000_rank00003] base.py:669 - initial_load_model_only=True has no effect without an initial_load_path.
+[2026-12-16 09:18:55.511 actor_cell00000_rank00003] dcp.py:231 - Checkpointing active. Checkpoints will be loaded from and saved to <PATH>
+[2026-12-16 09:18:55.512 actor_cell00000_rank00003] parallel.py:83 - [Rank 3] titan ParallelState: dp=8 tp=1 pp=1 ep=8 pp_last=True
+[2026-12-16 09:18:55.512 actor_cell00000_rank00003] base.py:294 - Loading HF safetensors from hf_assets_path: <PATH>/miles/models/Inkling-2-Mini-bf16
+[2026-12-16 09:18:55.512 actor_cell00000_rank00003] base.py:327 - Loading the checkpoint from <PATH>/miles/models/Inkling-2-Mini-bf16.
+[2026-12-16 09:19:06.140 actor_cell00000_rank00003] garbage_collector.py:75 - [GC] GC collection for checkpoint loading. took 0.01 seconds
+[2026-12-16 09:19:06.140 actor_cell00000_rank00003] base.py:341 - Finished loading the checkpoint in 10.63 seconds.
+[2026-12-16 09:19:07.354 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage before moving the model to host: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 79.6, 'used_GB': 13.49, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[2026-12-16 09:19:24.556 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage after moving the model to host: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 78.98, 'used_GB': 14.11, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[rlk-ws2] {"rank": 3, "deterministic": {"pieces": ["dispatch", "reduce_scatter", "shared_grad"], "dispatch": {"DeterministicAllToAllTokenDispatcher": 24}, "reduce_scatter": {"modules": 77, "mode": "auto", "paths": ["all_to_all", "local"], "calls": {}, "bytes": {}}, "shared_grad": [{"core": [6, 18], "params": 404, "order": "backward"}], "shared_grad_live": [{"params": 404, "visits": 3, "order": "backward", "folds": 0, "visit_histogram": {}, "unflushed": 0, "inplace_wgrad_disabled": 96, "peak_held_bytes": 0}]}, "install_seconds": 0.008, "step_digests": "<PATH>/miles/ink56-ws2/runs/w2_sync-v3/sync_s/digests", "weight_sync_check": "record"}
+[2026-12-16 09:21:12.972 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage before update_weights: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 29.65, 'used_GB': 63.44, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[miles-colocate] Update weights: 0it [00:00, ?it/s][2026-12-16 09:21:18.733 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 1it [00:05,  5.65s/it][2026-12-16 09:21:18.759 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:18.950 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 3it [00:05,  1.54s/it][2026-12-16 09:21:19.074 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 4it [00:05,  1.05s/it][2026-12-16 09:21:19.207 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 5it [00:06,  1.34it/s][2026-12-16 09:21:19.268 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.303 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.352 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 8it [00:06,  2.96it/s][2026-12-16 09:21:19.384 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.433 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.464 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 11it [00:06,  4.97it/s][2026-12-16 09:21:19.513 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.565 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 13it [00:06,  6.43it/s][2026-12-16 09:21:19.620 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.737 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 15it [00:06,  7.44it/s][2026-12-16 09:21:19.792 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.823 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.871 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 18it [00:06, 10.09it/s][2026-12-16 09:21:19.902 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.950 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:19.981 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 21it [00:06, 13.03it/s][2026-12-16 09:21:20.029 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.060 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.108 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 24it [00:07, 15.38it/s][2026-12-16 09:21:20.140 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.188 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.220 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 27it [00:07, 17.85it/s][2026-12-16 09:21:20.268 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.299 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.346 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 30it [00:07, 19.40it/s][2026-12-16 09:21:20.386 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.441 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.479 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 33it [00:07, 20.31it/s][2026-12-16 09:21:20.526 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.558 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.607 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 36it [00:07, 21.16it/s][2026-12-16 09:21:20.639 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.688 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.719 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 39it [00:07, 22.61it/s][2026-12-16 09:21:20.773 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.804 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.852 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 42it [00:07, 22.59it/s][2026-12-16 09:21:20.884 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.933 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:20.964 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 45it [00:07, 23.72it/s][2026-12-16 09:21:21.012 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:21.044 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:21.093 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 48it [00:08, 23.62it/s][2026-12-16 09:21:21.125 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:21.172 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:21.203 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 51it [00:08, 24.58it/s][2026-12-16 09:21:21.255 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:21.287 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:30.455 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 54it [00:17,  1.05it/s][2026-12-16 09:21:31.146 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:21:31.267 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 56it [00:18,  1.20it/s][miles-colocate] Update weights: 56it [00:18,  2.96it/s]
+[2026-12-16 09:21:32.033 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage after update_weights: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 27.92, 'used_GB': 65.16, 'allocated_GB': 12.15, 'reserved_GB': 13.89}
+[2026-12-16 09:23:15.275 actor_cell00000_rank00003] reporter.py:90 - audit op=env_report_summary hostname=node-a versions="{\"python\":\"3.12.16\",\"platform\":\"Linux-6.8.0-149-generic-x86_64-with-glibc2.39\",\"miles\":\"0.2.0\",\"sglang\":\"0.5.24.dev105+g6840aa6\",\"sglang-router\":\"0.3.2\",\"megatron-core\":\"0.19.0+8e43d3852\",\"transformers\":\"5.19.0\",\"ray\":\"2.58.2\",\"flashinfer-python\":\"0.7.2\",\"torch\":\"2.14.1+cu130\",\"torch_cuda\":\"13.0\"}" repos="{\"radix-transfer-plugins\":\"99f0be56153d55b79b08301543ab046583890ccc-dirty-eb65e79ccc97\",\"sglang\":\"99f0be56153d55b79b08301543ab046583890ccc-dirty-eb65e79ccc97\",\"sgl-nvidia-mega\":\"6fd7ac30371a45ef246bb9db2e3559c398156feb\",\"torchtitan\":\"45e33cd413b64cb37a7840cfd3c9765d3c639ae1\",\"miles-dashboard\":\"1e1d3fe833fcd79c072c35149a56937536492559\",\"miles\":\"1e1d3fe833fcd79c072c35149a56937536492559\",\"megatron-core\":\"8e43d38528aac22fef29d30db7a709041bf257cc\"}" num_packages=449 num_env_vars=339 packages_probed=true stored=false
+[2026-12-16 09:24:26.330 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage before moving the model to device: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 78.29, 'used_GB': 14.8, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[2026-12-16 09:24:31.255 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage after moving the model to device: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 66.14, 'used_GB': 26.94, 'allocated_GB': 24.31, 'reserved_GB': 24.31}
+[2026-12-16 09:25:32.137 actor_cell00000_rank00003] log_utils.py:99 - ft op=cross_cell phase=start kind=log_gather rank=3
+[2026-12-16 09:25:32.141 actor_cell00000_rank00003] log_utils.py:105 - ft op=cross_cell phase=end kind=log_gather rank=3 success=true
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictInkling2BlockV3) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictLoopQueries) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictOutputNormV3, FSDPStrictFp32OutLinear) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictInkling2Model) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictLoopQueries) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictInkling2BlockV3) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictInkling2Model) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:379: UserWarning: FSDP2-wrapped module (FSDPStrictOutputNormV3, FSDPStrictFp32OutLinear) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = state._register_pre_backward_hook(output)
+[2026-12-16 09:28:09.185 actor_cell00000_rank00003] train_actor.py:159 - MFU will not be reported, the HF config could not be sized: AttributeError("'PreTrainedConfig' object has no attribute 'use_sconv'")
+[2026-12-16 09:28:09.204 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage before moving the model to host: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 22.2, 'used_GB': 70.88, 'allocated_GB': 48.6, 'reserved_GB': 68.18}
+[2026-12-16 09:28:44.941 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage after moving the model to host: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 78.14, 'used_GB': 14.95, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[2026-12-16 09:28:45.163 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage before update_weights: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 29.5, 'used_GB': 63.59, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[miles-colocate] Update weights: 0it [00:00, ?it/s][2026-12-16 09:28:45.670 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 1it [00:00,  2.26it/s][2026-12-16 09:28:45.687 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:45.857 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 3it [00:00,  5.43it/s][2026-12-16 09:28:45.987 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 4it [00:00,  6.05it/s][2026-12-16 09:28:46.116 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 5it [00:00,  6.52it/s][2026-12-16 09:28:46.174 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.208 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.256 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 8it [00:01, 11.03it/s][2026-12-16 09:28:46.289 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.339 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.372 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 11it [00:01, 14.93it/s][2026-12-16 09:28:46.425 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.458 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.507 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 14it [00:01, 17.16it/s][2026-12-16 09:28:46.543 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.593 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.626 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 17it [00:01, 19.37it/s][2026-12-16 09:28:46.674 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.706 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.762 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 20it [00:01, 20.20it/s][2026-12-16 09:28:46.874 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.927 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:46.962 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 23it [00:01, 18.16it/s][2026-12-16 09:28:47.015 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.047 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.097 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 26it [00:01, 19.29it/s][2026-12-16 09:28:47.130 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.178 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.214 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 29it [00:01, 20.87it/s][2026-12-16 09:28:47.261 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.294 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.343 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 32it [00:02, 21.59it/s][2026-12-16 09:28:47.375 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.422 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.455 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 35it [00:02, 22.96it/s][2026-12-16 09:28:47.502 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.535 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.583 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 38it [00:02, 23.05it/s][2026-12-16 09:28:47.618 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.667 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.699 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 41it [00:02, 23.89it/s][2026-12-16 09:28:47.807 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.865 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.919 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 44it [00:02, 19.44it/s][2026-12-16 09:28:47.953 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:47.999 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:48.030 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 47it [00:02, 21.23it/s][2026-12-16 09:28:48.078 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:48.110 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:48.157 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 50it [00:02, 21.90it/s][2026-12-16 09:28:48.196 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:48.246 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:28:48.278 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 53it [00:03, 22.74it/s][2026-12-16 09:29:01.247 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:29:01.383 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:29:01.410 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 56it [00:16,  1.35s/it][miles-colocate] Update weights: 56it [00:17,  3.22it/s]
+[2026-12-16 09:29:02.609 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage after update_weights: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 27.77, 'used_GB': 65.31, 'allocated_GB': 12.15, 'reserved_GB': 13.9}
+[2026-12-16 09:29:03.563 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/weights_checker "HTTP/1.1 200 OK"
+[2026-12-16 09:29:03.570 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: GET http://<ip>:20070/flush_cache "HTTP/1.1 200 OK"
+[rlk-ws2] {"rank": 3, "version": 2, "ok": true, "digest": "f92f2a3c48edb7e9c00a6ffe896ad6940416c67a5b496453262ac50c94ccdecf"}
+[2026-12-16 09:32:05.347 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage before moving the model to device: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 78.14, 'used_GB': 14.95, 'allocated_GB': 12.15, 'reserved_GB': 12.17}
+[2026-12-16 09:32:09.852 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage after moving the model to device: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 41.69, 'used_GB': 51.4, 'allocated_GB': 48.61, 'reserved_GB': 48.62}
+[2026-12-16 09:32:21.102 actor_cell00000_rank00003] log_utils.py:99 - ft op=cross_cell phase=start kind=log_gather rank=3
+[2026-12-16 09:32:21.107 actor_cell00000_rank00003] log_utils.py:105 - ft op=cross_cell phase=end kind=log_gather rank=3 success=true
+/opt/sglang/lib/python3.12/site-packages/torch/distributed/fsdp/_fully_shard/_fsdp_state.py:336: UserWarning: FSDP2-wrapped module (FSDPStrictOutputNormV3, FSDPStrictFp32OutLinear) returned a view tensor. An in-place op on this view (e.g., `x += y`) will silently drop the pre-backward hook and skip the all-gather, which can cause backward to fail or produce wrong gradients. Use out-of-place ops (`out = out + y`, not `out += y`) or `.clone()` the output before any in-place op.
+  output = self._register_pre_backward_hook(output)
+[2026-12-16 09:32:53.890 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage before moving the model to host: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 5.93, 'used_GB': 87.16, 'allocated_GB': 48.62, 'reserved_GB': 84.38}
+[2026-12-16 09:32:56.256 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage after moving the model to host: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 78.13, 'used_GB': 14.96, 'allocated_GB': 12.15, 'reserved_GB': 12.18}
+[2026-12-16 09:32:56.463 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage before update_weights: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 29.49, 'used_GB': 63.6, 'allocated_GB': 12.15, 'reserved_GB': 12.18}
+[miles-colocate] Update weights: 0it [00:00, ?it/s][2026-12-16 09:32:57.190 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 1it [00:00,  1.49it/s][2026-12-16 09:32:57.209 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:57.387 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 3it [00:00,  4.05it/s][2026-12-16 09:32:57.525 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 4it [00:01,  4.77it/s][2026-12-16 09:32:57.656 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 5it [00:01,  5.44it/s][2026-12-16 09:32:57.713 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:57.746 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:57.796 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 8it [00:01,  9.69it/s][2026-12-16 09:32:57.831 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:57.879 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:57.916 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 11it [00:01, 13.45it/s][2026-12-16 09:32:57.966 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:57.997 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.051 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 14it [00:01, 15.93it/s][2026-12-16 09:32:58.083 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.131 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.163 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 17it [00:01, 18.64it/s][2026-12-16 09:32:58.212 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.243 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.292 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 20it [00:01, 19.99it/s][2026-12-16 09:32:58.330 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.381 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.412 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 23it [00:01, 21.40it/s][2026-12-16 09:32:58.460 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.492 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.541 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 26it [00:02, 21.92it/s][2026-12-16 09:32:58.574 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.626 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.658 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 29it [00:02, 22.98it/s][2026-12-16 09:32:58.706 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.738 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.789 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 32it [00:02, 22.93it/s][2026-12-16 09:32:58.822 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.877 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.910 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 35it [00:02, 23.51it/s][2026-12-16 09:32:58.959 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:58.992 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.040 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 38it [00:02, 23.35it/s][2026-12-16 09:32:59.073 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.212 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.252 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 41it [00:02, 19.51it/s][2026-12-16 09:32:59.305 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.338 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.386 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 44it [00:02, 20.30it/s][2026-12-16 09:32:59.418 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.469 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.505 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 47it [00:02, 21.56it/s][2026-12-16 09:32:59.556 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.588 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.637 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 50it [00:03, 21.93it/s][2026-12-16 09:32:59.669 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.720 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:32:59.751 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 53it [00:03, 23.07it/s][2026-12-16 09:33:12.486 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:33:12.629 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[2026-12-16 09:33:12.657 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/update_weights_from_tensor "HTTP/1.1 200 OK"
+[miles-colocate] Update weights: 56it [00:16,  1.32s/it][miles-colocate] Update weights: 56it [00:17,  3.22it/s]
+[2026-12-16 09:33:13.913 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage after update_weights: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 27.76, 'used_GB': 65.32, 'allocated_GB': 12.15, 'reserved_GB': 13.9}
+[2026-12-16 09:33:14.986 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: POST http://<ip>:20070/weights_checker "HTTP/1.1 200 OK"
+[2026-12-16 09:33:14.994 actor_cell00000_rank00003] _client.py:1740 - HTTP Request: GET http://<ip>:20070/flush_cache "HTTP/1.1 200 OK"
+[rlk-ws2] {"rank": 3, "version": 3, "ok": true, "digest": "34914a9a7dcf4416fd2c14c87b804f34ba6bd4b476ac010f26f362768f589208"}
+[2026-12-16 09:35:11.935 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage before moving the model to device: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 78.13, 'used_GB': 14.96, 'allocated_GB': 12.15, 'reserved_GB': 12.18}
+[2026-12-16 09:35:18.028 actor_cell00000_rank00003] memory_utils.py:41 - [Rank 3] Memory-Usage after moving the model to device: {'gpu': '3', 'total_GB': 93.09, 'free_GB': 41.68, 'used_GB': 51.4, 'allocated_GB': 48.61, 'reserved_GB': 48.62}
+[2026-12-16 09:35:21.718 actor_cell00000_rank00003] log_utils.py:99 - ft op=cross_cell phase=start kind=log_gather rank=3
+[2026-12-16 09:35:21.725 actor_cell00000_rank00003] log_utils.py:105 - ft op=cross_cell phase=end kind=log_gather rank=3 success=true

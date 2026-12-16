@@ -1,0 +1,14 @@
+INK-56 WS2 v2/v3 round, launch notes (2026-12-16)
+- Inside an existing 2 x 4 H100 allocation ("Inside an allocation you already hold": in_alloc_1node.sh for W0, run_stage.sbatch
+  for W1 / W2), NCCL_EXTRA=NCCL_P2P_PXN_LEVEL=0, WS2_ARITH=v2 / v3 on each command; nothing installed, no script changed.
+- Code: plain clones (not worktrees), detached and clean.
+  W0 r2: rlk_head 423c92576d93ff0beba65a2ebf745e1ea0c558fa.
+  W1 v2c, v2d, v3a, v3b and W2 v2, v3: rlk_head cb5add07e459b4f90c644521efed0e2675a65693 (fast-forward of 423c92576 by one
+  commit that adds h100-handoff/ink56-miles-binding/reference/b200-rollout0.pt, sha256 fcc7356b809b16261c58fcaaf16855549f8611f7bef821ed07a6984787415eff,
+  checked before W1, and two README lines; same code tree). W0 is not rerun.
+- W1 v2a (not green, not-green-attempts/ink56-ws2-W1-v2a/): the reference rollout file was missing from the handoff branch at
+  423c92576, so the cp in the stage failed; all 8 arms rc 1 with 0 steps. Not a training result. Rerun with new TAGs v2c / v2d
+  (roles of v2a / v2b: v2c s1a compared with v2d s1a and s1b).
+- Order: W0 r2, W1 v2a (red), W1 v2c, W1 v2d, W2 v2, W1 v3a, W1 v3b, W2 v3; each started only if its limit + 20 min fitted
+  before the allocation end. W3 not rerun.
+- Nodes: node-a / node-b; W0 on node-b.

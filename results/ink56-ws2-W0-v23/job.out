@@ -1,0 +1,124 @@
+gpu_check ok
++ cd <PATH>/ink56/clone-ws2-v23
++ export PYTHONPATH=<PATH>/ink56/clone-ws2-v23:/opt/harbor-deps
++ PYTHONPATH=<PATH>/ink56/clone-ws2-v23:/opt/harbor-deps
+++ nvidia-smi -L
+++ wc -l
++ N=4
++ cat <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/identity.txt
+++ git -c safe.directory=<PATH>/ink56/clone-ws2-v23 -C <PATH>/ink56/clone-ws2-v23 rev-parse HEAD
++ echo 'rlk_head 423c92576d93ff0beba65a2ebf745e1ea0c558fa'
+rlk_head 423c92576d93ff0beba65a2ebf745e1ea0c558fa
+++ git -c safe.directory=<PATH>/ink56/clone-ws2-v23 -C <PATH>/ink56/clone-ws2-v23 rev-parse 'HEAD^{tree}'
++ echo 'rlk_tree 71561cf4b80265b28be499f376ab46b177e34458'
+rlk_tree 71561cf4b80265b28be499f376ab46b177e34458
+++ git -c safe.directory=<PATH>/ink56/clone-ws2-v23 -C <PATH>/ink56/clone-ws2-v23 status --porcelain
+++ tr '\n' ' '
++ echo 'rlk_status []'
+rlk_status []
+++ git -C /root/miles rev-parse HEAD
++ echo 'miles 1e1d3fe833fcd79c072c35149a56937536492559'
+miles 1e1d3fe833fcd79c072c35149a56937536492559
++ python3 -c 'import torch, sglang; print('\''torch'\'', torch.__version__, '\''sglang'\'', sglang.__version__)'
+torch 2.14.1+cu130 sglang 0.5.24.dev105+g6840aa6
++ nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv,noheader
++ sort
++ uniq -c
+      4 NVIDIA H100, 9.0, 95830 MiB
++ echo 'gpus 4'
+gpus 4
++ sha256sum <PATH>/miles/models/Inkling-2-Mini-bf16/model.safetensors.index.json <PATH>/miles/models/Inkling-2-Mini-bf16/config.json
+e0a1961c61f24296f130a1e2f1c6b61ddefe211acb2e77a0add1ee9bdbc4ed75  <PATH>/miles/models/Inkling-2-Mini-bf16/model.safetensors.index.json
+a7a349601f0984c4abf999c480ef775d8567d21f5f84b4e8a3e035b44f288dc2  <PATH>/miles/models/Inkling-2-Mini-bf16/config.json
++ T='tests/distributed/ep/test_inkling2_ep.py tests/distributed/dp/test_inkling2_fsdp.py tests/integrations/inkling2/test_weight_sync.py'
++ python3 -m pytest -q tests/distributed/ep/test_inkling2_ep.py tests/distributed/dp/test_inkling2_fsdp.py tests/integrations/inkling2/test_weight_sync.py -p no:cacheprovider -rs
+pytest cpu rc=0
++ echo 'pytest cpu rc=0'
++ tail -1 <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/pytest_cpu.txt
+32 passed, 9 skipped in 15.07s
++ for n in $N 2 1
++ for t in ep/test_inkling2_ep.py dp/test_inkling2_fsdp.py
+++ basename ep/test_inkling2_ep.py .py
++ name=test_inkling2_ep_4
++ timeout 900 python3 -m torch.distributed.run --standalone --nproc-per-node 4 --redirects 3 --log-dir <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_ep_4 -m pytest -q tests/distributed/ep/test_inkling2_ep.py -k 'distributed_gpu or inkling2_fsdp' -p no:cacheprovider -rs
+pytest test_inkling2_ep_4 rc=0
++ echo 'pytest test_inkling2_ep_4 rc=0'
++ grep -E 'passed|failed|error'
++ tail -1
+++ find <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_ep_4 -name stdout.log
+++ sort
+++ head -1
++ cat <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_ep_4/dee009d0-f981-439b-aae4-6c80d7fbc322_hap9m3mu/attempt_0/0/stdout.log
+1 passed, 1 skipped, 17 deselected in 12.82s
++ for t in ep/test_inkling2_ep.py dp/test_inkling2_fsdp.py
+++ basename dp/test_inkling2_fsdp.py .py
++ name=test_inkling2_fsdp_4
++ timeout 900 python3 -m torch.distributed.run --standalone --nproc-per-node 4 --redirects 3 --log-dir <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_fsdp_4 -m pytest -q tests/distributed/dp/test_inkling2_fsdp.py -k 'distributed_gpu or inkling2_fsdp' -p no:cacheprovider -rs
+pytest test_inkling2_fsdp_4 rc=0
++ echo 'pytest test_inkling2_fsdp_4 rc=0'
++ grep -E 'passed|failed|error'
++ tail -1
+++ find <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_fsdp_4 -name stdout.log
+++ sort
+++ head -1
++ cat <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_fsdp_4/ecb7b9cc-36c1-4d71-9908-2a006ab0e77a_esiqjisi/attempt_0/0/stdout.log
+5 passed, 1 skipped in 15.50s
++ for n in $N 2 1
++ for t in ep/test_inkling2_ep.py dp/test_inkling2_fsdp.py
+++ basename ep/test_inkling2_ep.py .py
++ name=test_inkling2_ep_2
++ timeout 900 python3 -m torch.distributed.run --standalone --nproc-per-node 2 --redirects 3 --log-dir <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_ep_2 -m pytest -q tests/distributed/ep/test_inkling2_ep.py -k 'distributed_gpu or inkling2_fsdp' -p no:cacheprovider -rs
+pytest test_inkling2_ep_2 rc=0
++ echo 'pytest test_inkling2_ep_2 rc=0'
++ grep -E 'passed|failed|error'
++ tail -1
+++ find <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_ep_2 -name stdout.log
+++ sort
+++ head -1
++ cat <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_ep_2/b6601200-be25-441a-979f-25e163c97f2f_otp3zmy7/attempt_0/0/stdout.log
+1 passed, 1 skipped, 17 deselected in 8.67s
++ for t in ep/test_inkling2_ep.py dp/test_inkling2_fsdp.py
+++ basename dp/test_inkling2_fsdp.py .py
++ name=test_inkling2_fsdp_2
++ timeout 900 python3 -m torch.distributed.run --standalone --nproc-per-node 2 --redirects 3 --log-dir <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_fsdp_2 -m pytest -q tests/distributed/dp/test_inkling2_fsdp.py -k 'distributed_gpu or inkling2_fsdp' -p no:cacheprovider -rs
+pytest test_inkling2_fsdp_2 rc=0
++ echo 'pytest test_inkling2_fsdp_2 rc=0'
++ grep -E 'passed|failed|error'
++ tail -1
+++ find <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_fsdp_2 -name stdout.log
+++ sort
+++ head -1
++ cat <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_fsdp_2/12a39d30-4876-483e-98cb-53201890b339_djl75mug/attempt_0/0/stdout.log
+5 passed, 1 skipped in 12.00s
++ for n in $N 2 1
++ for t in ep/test_inkling2_ep.py dp/test_inkling2_fsdp.py
+++ basename ep/test_inkling2_ep.py .py
++ name=test_inkling2_ep_1
++ timeout 900 python3 -m torch.distributed.run --standalone --nproc-per-node 1 --redirects 3 --log-dir <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_ep_1 -m pytest -q tests/distributed/ep/test_inkling2_ep.py -k 'distributed_gpu or inkling2_fsdp' -p no:cacheprovider -rs
+pytest test_inkling2_ep_1 rc=0
++ echo 'pytest test_inkling2_ep_1 rc=0'
++ grep -E 'passed|failed|error'
++ tail -1
+++ find <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_ep_1 -name stdout.log
+++ sort
+++ head -1
++ cat <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_ep_1/aaebfb29-469a-46ac-9ff7-635e67ec4bb8_uokpmsxp/attempt_0/0/stdout.log
++ for t in ep/test_inkling2_ep.py dp/test_inkling2_fsdp.py
+++ basename dp/test_inkling2_fsdp.py .py
++ name=test_inkling2_fsdp_1
++ timeout 900 python3 -m torch.distributed.run --standalone --nproc-per-node 1 --redirects 3 --log-dir <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_fsdp_1 -m pytest -q tests/distributed/dp/test_inkling2_fsdp.py -k 'distributed_gpu or inkling2_fsdp' -p no:cacheprovider -rs
+pytest test_inkling2_fsdp_1 rc=0
++ echo 'pytest test_inkling2_fsdp_1 rc=0'
++ grep -E 'passed|failed|error'
++ tail -1
+++ find <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_fsdp_1 -name stdout.log
+++ sort
+++ head -1
++ cat <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/logs_test_inkling2_fsdp_1/022c87a9-082e-44e4-afb8-eb6f4242bb26_w7p78udc/attempt_0/0/stdout.log
+5 passed, 1 skipped in 8.35s
++ python3 -m torch.distributed.run --standalone --nproc-per-node 4 <PATH>/ink56/clone-ws2-v23/h100-handoff/ink56-ws2/scripts/bench_rs.py
+bench rc=0
++ echo 'bench rc=0'
++ tail -1 <PATH>/miles/ink56-ws2/runs/w0_preflight-r2/bench_rs.txt
+[{"MiB": 16, "nccl_ms": 0.08, "all_to_all_ms": 0.21}, {"MiB": 110, "nccl_ms": 0.32, "all_to_all_ms": 0.44}, {"MiB": 512, "nccl_ms": 1.36, "all_to_all_ms": 1.95}, {"MiB": 1850, "nccl_ms": 4.74, "all_to_all_ms": 9.35}]
+stage rc=0
