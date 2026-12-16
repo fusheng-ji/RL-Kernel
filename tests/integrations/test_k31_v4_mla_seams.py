@@ -118,11 +118,25 @@ def _install_trainer_fakes(monkeypatch):
     monkeypatch.setitem(sys.modules, "miles_plugins.models.kimi_k3.layers", layers)
 
 
+_ATTN_BACKEND = _ns(req_to_token_pool=None)
+
+
+def _install_forward_context(monkeypatch):
+    """SGLang keeps the request table on the active attention backend (forward context), not
+    on ``ForwardBatch``: the fake batch has no ``req_to_token_pool`` on purpose."""
+    fc = types.ModuleType("sglang.srt.model_executor.forward_context")
+    fc.has_forward_context = lambda: True
+    fc.get_req_to_token_pool = lambda: _ATTN_BACKEND.req_to_token_pool
+    for name in ("sglang", "sglang.srt", "sglang.srt.model_executor"):
+        monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "sglang.srt.model_executor.forward_context", fc)
+
+
 def _batch(mode: str, slots: list[int], lens: list[int] | None, pool: torch.Tensor):
+    _ATTN_BACKEND.req_to_token_pool = _ns(req_to_token=pool)
     return _ns(
         forward_mode=_ns(is_decode=lambda: mode == "decode"),
         extend_seq_lens_cpu=lens,
-        req_to_token_pool=_ns(req_to_token=pool),
         req_pool_indices=torch.tensor(slots),
     )
 
@@ -132,6 +146,7 @@ def test_trainer_packed_equals_rollout_chunked_prefill_and_decode(cpu_kernels, m
     from rl_engine.integrations.orchestrators.miles.kimi_k31_megatron import strict_full
 
     _install_trainer_fakes(monkeypatch)
+    _install_forward_context(monkeypatch)
     monkeypatch.setattr(strict_full, "_active", lambda op: True)
     monkeypatch.setattr(strict_full, "_visit", lambda *a, **k: None)
     monkeypatch.setattr(full_seams, "_on", lambda seam: True)

@@ -563,11 +563,34 @@ def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
     return forward
 
 
+def _install_moe_lora_wrapper() -> None:
+    """SGLang's LoRA manager wraps ``mlp.experts`` in ``FusedMoEWithLoRA`` after the model
+    loads (after :func:`install_model_seams` ran); with the ``triton`` LoRA backend and the
+    Marlin runner the wrapper runs its own fused LoRA MoE and never calls the base forward.
+    So the wrapper class is patched too: for a base layer the strict block owns, the strict
+    experts run with the wrapper's LoRA buffers."""
+    from sglang.srt.lora.layers import FusedMoEWithLoRA
+
+    def make(native):
+        @functools.wraps(native)
+        def forward(self, hidden_states, topk_output, **kwargs):
+            owner = getattr(self.base_layer, "_rlk_moe_owner", None)
+            if owner is None or not _on("moe"):
+                return native(self, hidden_states, topk_output, **kwargs)
+            fwd = _moe_experts_forward(owner, self, lambda *a, **k: native(self, *a, **k))
+            return fwd(hidden_states, topk_output, **kwargs)
+
+        return forward
+
+    _patch(FusedMoEWithLoRA, "forward", make)
+
+
 def _install_moe_block(mlp: Any) -> bool:
     experts = getattr(mlp, "experts", None)
     if experts is None or not getattr(mlp, "use_latent_moe", False):
         return False
-    if not hasattr(experts.forward, _PATCHED):
+    getattr(experts, "base_layer", experts)._rlk_moe_owner = mlp
+    if not hasattr(experts, "base_layer") and not hasattr(experts.forward, _PATCHED):
         native = experts.forward
         fwd = _moe_experts_forward(mlp, experts, native)
         setattr(fwd, _PATCHED, native)
@@ -635,6 +658,24 @@ def _indexer_weights(ind: Any, idx_dim: int):
     return ind.wk.weight, ind.weights_proj.weight
 
 
+def _req_to_token(fb: Any) -> torch.Tensor:
+    """The ``[slots, ctx]`` request table (sizes the per-request caches). This SGLang keeps the
+    pool on the attention backend of the active forward context, not on ``ForwardBatch``."""
+    pool = None
+    try:
+        from sglang.srt.model_executor import forward_context as fc
+
+        if fc.has_forward_context():
+            pool = fc.get_req_to_token_pool()
+    except ImportError:
+        pass
+    if pool is None:
+        pool = getattr(fb, "req_to_token_pool", None)  # older revisions
+    if pool is None:
+        raise RuntimeError("strict v4 mla: no req_to_token pool (no forward context active)")
+    return pool.req_to_token
+
+
 def _token_requests(fb: Any, t: int) -> list[tuple[int, int, int]]:
     """``(batch row, first token, token count)`` per request in batch order."""
     if fb.forward_mode.is_decode():
@@ -683,7 +724,7 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
             q_an, x, ind.wq_b.weight, wk, ind.k_norm.weight, ind.k_norm.bias, wproj, d
         )
         fb = forward_batch
-        pool = fb.req_to_token_pool.req_to_token
+        pool = _req_to_token(fb)
         lat_c, k8_c, ksc_c = _CACHES.get(
             attn.layer_id, pool, latent.shape[1], k8.shape[1], k8.dtype, x.device
         )
@@ -762,6 +803,7 @@ def install_model_seams(model: torch.nn.Module, ctx: Any, seams: tuple[str, ...]
     if "mla" in seams:
         counts["mla"] = _install_mla(model)
     if "moe" in seams:
+        _install_moe_lora_wrapper()
         counts["moe"] = sum(
             _install_moe_block(m) for m in model.modules() if hasattr(m, "_reduce_latent")
         )
