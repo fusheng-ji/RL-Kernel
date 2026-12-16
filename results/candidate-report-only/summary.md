@@ -4,7 +4,7 @@
 
 - commit: `c54fe2fbce4755918ee69c1df746a09ca2d181ef`
 - acceptance.json sha256: `6b4d4fd9ae87d81f4546960d8036f031fae41db5139c4b663814fd720f0d4717`
-- frozen-bound verdict: **FAIL** (complete: True); counts: {'FAIL': 17, 'PASS': 3}
+- frozen-bound verdict: **FAIL** (complete: True); counts: {'FAIL': 15, 'PASS': 5}
 
 | Run | Frozen-bound verdict | Train s | Peak GiB/rank | Compare s | Tensors over bound | Worst tensor (error / bound) | PR-head compare status | Explained-update rule (extra column) |
 |---|---|---:|---:|---:|---:|---|---|---|
@@ -26,8 +26,8 @@
 | megatron-bf16-critic-tp-comparison | FAIL | 2234 | - | 2234 | 10 | `1/update/model.layers.0.input_layernorm.weight` (610.35) | failed | 0 explained, 0 not explained, 10 rule n/a |
 | deepspeed-fp32-actor-tp-comparison | FAIL | 2482 | - | 2482 | 1 | `0/update/model.layers.17.post_attention_layernorm.weight` (1.59) | failed | 0 explained, 0 not explained, 1 rule n/a |
 | deepspeed-fp32-critic-tp-comparison | FAIL | 2242 | - | 2242 | 6 | `0/update/model.layers.6.mlp.gate_proj.weight` (1.33) | failed | 0 explained, 0 not explained, 6 rule n/a |
-| megatron-tiny | FAIL (rc 1) | 13 | - | - | - | - | - | - |
-| deepspeed-tiny | FAIL (rc 1) | 12 | - | - | - | - | - | - |
+| megatron-tiny | PASS (rc 0) | 139 | - | - | - | - | - | - |
+| deepspeed-tiny | PASS (rc 0) | 78 | - | - | - | - | - | - |
 
 ## Tensors over their frozen bound
 

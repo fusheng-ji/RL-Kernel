@@ -1,4 +1,4 @@
-# H100 results: PR #548 step 6, report-only (handoff `5685a998b` / `b912aab86`)
+# H100 results: PR #548 step 6, report-only (handoff `5685a998b` / `b912aab86`; tiny-GPT rerun `9e924db0f`)
 
 Report-only run (PR author's decision, 2026-12-15): verdicts on the frozen bounds only; the explained-update rule
 (40221464), not accepted by the reviewer, is reported as an extra column; no stop at the first failure.
@@ -21,10 +21,15 @@ Report-only run (PR author's decision, 2026-12-15): verdicts on the frozen bound
 | 2 self-test rerun | same at `b912aab86`, defaults | 12-15 | - | FAIL (disk check: node-local temp dir below `MIN_FREE_GB` 150) |
 | 2 self-test rerun | `MIN_FREE_GB=1 bash selftest/selftest.sh` at `b912aab86` | 12-15 22:53 | 29 s | PASS, 18 of 18 (coordinator approved, `REASON.txt`) |
 | 3 | `bash run_step6_report_only.sh <src> <trainer-python> <vllm-python> <overlay> <checkpoint> <ref> <results>/candidate-report-only` at `b912aab86` | 12-15 22:54 | 15 h 42 min | `summary rc=0`, `DONE`; every training run rc 0 |
+| 4 self-test | `bash selftest/selftest.sh` at `9e924db0f` | 12-16 16:39 | - | PASS (`step4/selftest.txt`) |
+| 4 tiny-GPT rerun | the same step-3 command at `9e924db0f`, same `candidate-report-only` | 12-16 16:40 | 3 min 40 s | 31 steps `skip`; `megatron-tiny` rc 0 (139 s), `deepspeed-tiny` rc 0 (78 s); new summary and `DONE` |
 
 Per-run train and compare seconds are in the table below and in `candidate-report-only/steps.txt`.
 
-## Frozen-bound verdict: **FAIL** (complete: True), FAIL 17, PASS 3
+## Frozen-bound verdict: **FAIL** (complete: True), FAIL 15, PASS 5
+
+After the tiny-GPT rerun (step 4): the 13 runs, 13 comparisons and 5 TP comparisons are those of step 3, unchanged;
+the two tiny-GPT rows are the rerun's. The first summary (FAIL 17, PASS 3) is in `candidate-report-only/not-green/summary-attempt1/`.
 
 | Run | Frozen-bound verdict | Train s | Peak GiB/rank | Compare s | Tensors over bound | Worst tensor (error / bound) | PR-head compare status | Explained-update rule (extra column) |
 |---|---|---:|---:|---:|---:|---|---|---|
@@ -46,18 +51,25 @@ Per-run train and compare seconds are in the table below and in `candidate-repor
 | megatron-bf16-critic-tp-comparison | FAIL | 2234 | - | 2234 | 10 | `1/update/model.layers.0.input_layernorm.weight` (610.35) | failed | 0 explained, 0 not explained, 10 rule n/a |
 | deepspeed-fp32-actor-tp-comparison | FAIL | 2482 | - | 2482 | 1 | `0/update/model.layers.17.post_attention_layernorm.weight` (1.59) | failed | 0 explained, 0 not explained, 1 rule n/a |
 | deepspeed-fp32-critic-tp-comparison | FAIL | 2242 | - | 2242 | 6 | `0/update/model.layers.6.mlp.gate_proj.weight` (1.33) | failed | 0 explained, 0 not explained, 6 rule n/a |
-| megatron-tiny | FAIL (rc 1) | 13 | - | - | - | - | - | - |
-| deepspeed-tiny | FAIL (rc 1) | 12 | - | - | - | - | - | - |
+| megatron-tiny | PASS (rc 0) | 139 | - | - | - | - | - | - |
+| deepspeed-tiny | PASS (rc 0) | 78 | - | - | - | - | - | - |
 
 ## Deviations and notes
 
 - Step 3 used handoff `b912aab86` (the self-test's file modes only; runner, summary script and README unchanged), default
   `MIN_FREE_GB` and caps (CAP_TOTAL 20 h), one step on node-a with 4 H100 and 256 GB host memory (`launch.txt`).
 - Self-test: see the step-2 rows; `MIN_FREE_GB=1` only for the self-test, approved by the coordinator.
-- **tiny-GPT (`megatron-tiny`, `deepspeed-tiny`), rc 1 after 13 s / 12 s:** `check_tp_ppo_rollout.py: error:
-  unrecognized arguments: --actor-tp 2` (exit code 2 on every rank). The handoff's runner passes `--actor-tp 2
-  --critic-tp 1`, which `tests/distributed/tp/check_tp_ppo_rollout.py` at `c54fe2fb` does not accept: a mismatch between
-  the handoff script's arguments and the script at `c54fe2fb`, not a GPU result. Not rerun, nothing changed.
-- No rerun of any step; no infrastructure failure. No `*.pt` committed; every tensor the runner kept stays on disk until
+- **tiny-GPT, first attempt (step 3): failed on the handoff's argument bug, not a GPU result.** Both steps exited rc 1
+  after 13 s / 12 s, before any GPU work, with (`not-green/megatron-tiny-attempt1/megatron-tiny.log`, line 11):
+  `check_tp_ppo_rollout.py: error: unrecognized arguments: --actor-tp 2`. The runner of `b912aab86` passed `--actor-tp 2`,
+  which `check_tp_ppo_rollout` at `c54fe2fb` does not define. The handoff fix `9e924db0f` drops the flag.
+- **tiny-GPT rerun (step 4), handoff `9e924db0f`** (README "Tiny-GPT rerun after the 2026-12-16 step-3 run"): the first
+  attempts' `<name>.log/.rc/.seconds` moved to `not-green/<name>-attempt1/`, the first summary files and `DONE` to
+  `not-green/summary-attempt1/` (moved, not deleted); self-test PASS; then the same step-3 command on the same result
+  directory, node-a, 4 H100 (all idle before, `step4/gpus-before.txt`). Every finished step logged `skip` (31); only the two
+  tiny-GPT steps ran: `PASS megatron: Actor TP=2, Critic TP=1, two complete PPO rounds` (rc 0, 139 s) and
+  `PASS deepspeed: Actor TP=2, Critic TP=1, two complete PPO rounds` (rc 0, 78 s). `<src>` stayed at `c54fe2fb`, clean, `_C`
+  not rebuilt.
+- No other rerun; no infrastructure failure. No `*.pt` committed; every tensor the runner kept stays on disk until
   the PR author confirms.
 - Redacted: hostnames (node-a), paths (`<PATH>`), job ids (`<JOB>`), GPU UUIDs, PCI bus ids and serial numbers.
