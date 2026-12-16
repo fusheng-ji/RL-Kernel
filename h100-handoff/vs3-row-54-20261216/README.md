@@ -32,7 +32,7 @@ The Vidu S3 licence (GensPI/Vidu-S3 `LICENSE`, Sections I-II and V) grants downl
 "Applicable Territory": every country except the **European Union, the United Kingdom, the United States
 and the Republic of Korea**, unless the licensee holds separate written authorisation (Section II.3).
 If the H100 site is in one of those territories, that authorisation is needed before `w54` runs. The
-release owner stated on 2026-12-08 that he holds or will obtain it; confirm it covers this site.
+release owner confirmed on 2026-12-16 that the authorisation covers the site this package runs on.
 
 ## Needs
 
