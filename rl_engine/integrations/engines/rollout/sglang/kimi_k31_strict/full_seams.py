@@ -589,7 +589,9 @@ def _install_moe_block(mlp: Any) -> bool:
     experts = getattr(mlp, "experts", None)
     if experts is None or not getattr(mlp, "use_latent_moe", False):
         return False
-    getattr(experts, "base_layer", experts)._rlk_moe_owner = mlp
+    # ``mlp`` is the parent of ``experts``: a plain ``setattr`` would register it as a child
+    # module, closing a cycle in the module tree (``model.eval()`` then recurses forever).
+    object.__setattr__(getattr(experts, "base_layer", experts), "_rlk_moe_owner", mlp)
     if not hasattr(experts, "base_layer") and not hasattr(experts.forward, _PATCHED):
         native = experts.forward
         fwd = _moe_experts_forward(mlp, experts, native)
