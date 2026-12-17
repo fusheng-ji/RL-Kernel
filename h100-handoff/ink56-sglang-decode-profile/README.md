@@ -113,3 +113,11 @@ git commit -s -m "[INK-54] H100 results: SGLang decode nsys profile (<TAG>)"
 UUIDs by `<GPU>`. Read the files before committing: no user, host, job, account or partition names. Add a
 short `SUMMARY.md` next to them (exit codes, wall time, whether CPU sampling and `CAPTURE=full` were used,
 every deviation) and tell the owner the commit SHA.
+
+## Re-run with the per-step temperature read removed
+
+This branch adds one change under `rl_engine/`: the strict sampler hook no longer reads
+`sampling_info.temperatures` back on every decode step. Run the same launch line with `TAG=prof2`
+on one idle H100 (the first run took 13 min). Return `results/prof2/` the same way, as a local commit
+on `handoff/h100-ink56-sglang-decode-profile-fix-results-20261217`. Compare against `prof1`: host sync
+calls per step (strict was 2, native 1), the inter-graph idle and strict untraced tokens/s (462.3).
