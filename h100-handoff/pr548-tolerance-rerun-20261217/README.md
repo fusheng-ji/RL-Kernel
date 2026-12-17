@@ -64,7 +64,7 @@ Each step-6 comparison took about 40 min. `JOBS` sets how many run at a time (de
    - Put it on a new branch `handoff/h100-pr548-tolerance-rerun-results-20261217`, on top of this
      handoff branch.
    - Redact cluster, partition, job and node names, paths, usernames and emails first.
-   - The push needs Wenbo's OK.
+   - The push needs the owner's OK.
 
 ## What to report
 
@@ -75,5 +75,5 @@ Each step-6 comparison took about 40 min. `JOBS` sets how many run at a time (de
 - Any `same_errors_as_step6` that is not `true`.
 - Wall time per comparison and peak memory if you have it.
 
-Nothing here changes the PR. Whether the proposal goes to the PR is Wenbo's decision, and then
+Nothing here changes the PR. Whether the proposal goes to the PR is the owner's decision, and then
 the reviewer's.
