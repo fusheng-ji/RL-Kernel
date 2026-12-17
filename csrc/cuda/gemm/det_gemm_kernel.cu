@@ -154,6 +154,24 @@ __global__ void det_gemm_naive(const nv_bf16* __restrict__ A,
       __bfloat162float(k_tree_naive(a_row, b_col, N, K)));
 }
 
+// Grouped form of det_gemm_naive: row r of A multiplies group row_group[r]'s logical [K,N]
+// slice of B ([G,K,N]).  Same k_tree_naive per output element, so each row's bits equal a
+// det_gemm_naive launch of that row against its own group's B.
+__global__ void det_gemm_naive_grouped(const nv_bf16* __restrict__ A,
+                                       const nv_bf16* __restrict__ B,
+                                       const int* __restrict__ row_group,
+                                       nv_bf16* __restrict__ C,
+                                       int M, int N, int K) {
+  const int row = blockIdx.y * NAIVE_TILE + threadIdx.y;
+  const int col = blockIdx.x * NAIVE_TILE + threadIdx.x;
+  if (row >= M || col >= N) return;
+  const nv_bf16* a_row = A + static_cast<int64_t>(row) * K;
+  const nv_bf16* b_col =
+      B + static_cast<int64_t>(row_group[row]) * K * N + col;
+  C[static_cast<int64_t>(row) * N + col] =
+      __float2bfloat16(__bfloat162float(k_tree_naive(a_row, b_col, N, K)));
+}
+
 // Weight gradients in the FFN are an outer-product GEMM when the token batch
 // is small: dW = dY^T @ X.  The regular scalar fallback assigns one 16x16
 // block to each output tile.  For Qwen3's [out,in] projections that creates
@@ -300,17 +318,23 @@ __device__ __forceinline__ void mma_m16n8k16(const uint32_t A[4], const uint32_t
                  "f"(D[0]), "f"(D[1]), "f"(D[2]), "f"(D[3]));
 }
 
-template <typename output_t, bool TRANSPOSE_OUTPUT>
+// GROUPED: B is [G*N, K] (G stacked [N,K] slices) and M-tile y multiplies slice
+// tile_group[y].  Only the B row coordinate changes: the tile's arithmetic is the same, so a
+// grouped tile's bits equal the plain launch of that tile's rows against its own slice.
+template <typename output_t, bool TRANSPOSE_OUTPUT, bool GROUPED = false>
 __global__ void det_gemm_sm90_kernel(const __grid_constant__ CUtensorMap a_tmap,
                                      const __grid_constant__ CUtensorMap bt_tmap,
                                      output_t* __restrict__ C,
-                                     int M, int N, int K) {
+                                     int M, int N, int K,
+                                     const int* __restrict__ tile_group = nullptr) {
   const int tid = threadIdx.x;
   const int warp = tid / 32;
   const int lane = tid % 32;
   const int row_base = blockIdx.y * BM;
   const int col_base = blockIdx.x * BN;
   const int kd = K / BK;
+  int b_row_base = col_base;
+  if constexpr (GROUPED) b_row_base += tile_group[blockIdx.y] * N;
 
   extern __shared__ __align__(1024) char sm90_smem[];
   nv_bf16* sA = reinterpret_cast<nv_bf16*>(sm90_smem);
@@ -337,7 +361,7 @@ __global__ void det_gemm_sm90_kernel(const __grid_constant__ CUtensorMap a_tmap,
     const int buf = k % STAGES;
     const int koff = k * BK;
     det_gemm::tma_2d_g2s(sA_base + buf * BM * BK * sizeof(nv_bf16), &a_tmap, koff, row_base, mbar[buf]);
-    det_gemm::tma_2d_g2s(sB_base + buf * BN * BK * sizeof(nv_bf16), &bt_tmap, koff, col_base, mbar[buf]);
+    det_gemm::tma_2d_g2s(sB_base + buf * BN * BK * sizeof(nv_bf16), &bt_tmap, koff, b_row_base, mbar[buf]);
     det_gemm::mbar_arrive_expect_tx(mbar[buf], tile_bytes);
   };
 
@@ -475,6 +499,27 @@ bool launch_sm90(const nv_bf16* A, const nv_bf16* Bt, output_t* C,
       <<<grid, WG_THREADS, smem, stream>>>(a_tmap, bt_tmap, C, M, N, K);
   return true;
 }
+
+// Same acceptance rules as launch_sm90 (M is a multiple of BM by construction).
+bool launch_sm90_grouped(const nv_bf16* A, const nv_bf16* Bt, const int* tile_group,
+                         nv_bf16* C, int M, int N, int K, int G, cudaStream_t stream) {
+  if (M % BM != 0 || N % BN != 0 || K % BK != 0) return false;
+  if (K / BK > (1 << TREE_DEPTH)) return false;
+
+  CUtensorMap a_tmap, bt_tmap;
+  det_gemm::init_tmap_noswizzle(&a_tmap, A, M, K, BM, BK);
+  det_gemm::init_tmap_noswizzle(&bt_tmap, Bt, static_cast<uint64_t>(G) * N, K, BN, BK);
+
+  const int smem = STAGES * (BM * BK + BN * BK) * sizeof(nv_bf16) + STAGES * 8;
+  if (smem > 48 * 1024)
+    cudaFuncSetAttribute(det_gemm_sm90_kernel<nv_bf16, false, true>,
+                         cudaFuncAttributeMaxDynamicSharedMemorySize, smem);
+
+  dim3 grid(cdiv(N, BN), cdiv(M, BM));
+  det_gemm_sm90_kernel<nv_bf16, false, true>
+      <<<grid, WG_THREADS, smem, stream>>>(a_tmap, bt_tmap, C, M, N, K, tile_group);
+  return true;
+}
 #endif  // RL_KERNEL_ENABLE_SM90
 
 int sm_major() {
@@ -599,6 +644,49 @@ torch::Tensor det_gemm_fwd_rhs_transposed(torch::Tensor a, torch::Tensor bt) {
               "det_gemm_fwd_rhs_transposed: expect A[M,K] and Bt[N,K]");
   TORCH_CHECK(bt.size(1) == a.size(1), "det_gemm_fwd_rhs_transposed: K mismatch");
   return gemm_dispatch(a, bt, RhsLayout::kNK);
+}
+
+// C[R,N] = per-row A[r] @ Bt[row_group[r]]^T for stacked Bt[G,N,K] (BF16 out).
+// R is a multiple of 128 and every 128-row tile belongs to one group (the caller pads each
+// group).  The kernel choice mirrors gemm_dispatch for an [M,K] x [N,K] call, so each row's
+// bits equal det_gemm_fwd_rhs_transposed(rows of its group, Bt[g]).
+torch::Tensor det_gemm_grouped_rhs_transposed(torch::Tensor a, torch::Tensor bt,
+                                              torch::Tensor row_group) {
+  check_in(a, "A"); check_in(bt, "Bt");
+  TORCH_CHECK(row_group.is_cuda() && row_group.scalar_type() == torch::kInt32,
+              "det_gemm_grouped_rhs_transposed: row_group must be CUDA int32");
+  a = a.contiguous(); bt = bt.contiguous(); row_group = row_group.contiguous();
+  TORCH_CHECK(a.dim() == 2 && bt.dim() == 3,
+              "det_gemm_grouped_rhs_transposed: expect A[R,K] and Bt[G,N,K]");
+  TORCH_CHECK(bt.size(2) == a.size(1), "det_gemm_grouped_rhs_transposed: K mismatch");
+  TORCH_CHECK(row_group.dim() == 1 && row_group.size(0) == a.size(0),
+              "det_gemm_grouped_rhs_transposed: one group per row");
+  const int R = a.size(0), K = a.size(1), G = bt.size(0), N = bt.size(1);
+  TORCH_CHECK(R % 128 == 0, "det_gemm_grouped_rhs_transposed: rows must be 128-padded");
+  auto c = torch::empty({R, N}, a.options());
+  if (R == 0 || N == 0 || G == 0) return c;
+  if (K == 0) return c.zero_();
+  auto stream = at::cuda::getCurrentCUDAStream();
+
+#if defined(RL_KERNEL_ENABLE_SM90)
+  if (sm_major() >= 9 && K % BK == 0 && N % BN == 0) {
+    static_assert(BM == 128, "grouped rows are padded to the SM90 M tile");
+    if (reinterpret_cast<std::uintptr_t>(a.data_ptr()) % 16 != 0) a = a.clone();
+    if (reinterpret_cast<std::uintptr_t>(bt.data_ptr()) % 16 != 0) bt = bt.clone();
+    torch::Tensor tile_group =
+        row_group.view({R / BM, BM}).select(1, 0).contiguous();
+    if (launch_sm90_grouped(bf16(a), bf16(bt), tile_group.data_ptr<int>(), bf16o(c),
+                            R, N, K, G, stream))
+      return c;
+  }
+#endif
+
+  torch::Tensor b = bt.transpose(1, 2).contiguous();  // [G,K,N]: the naive traversal
+  dim3 block(NAIVE_TILE, NAIVE_TILE);
+  dim3 grid(cdiv(N, NAIVE_TILE), cdiv(R, NAIVE_TILE));
+  det_gemm_naive_grouped<<<grid, block, 0, stream>>>(
+      bf16(a), bf16(b), row_group.data_ptr<int>(), bf16o(c), R, N, K);
+  return c;
 }
 
 torch::Tensor det_gemm_fwd_fp32(torch::Tensor a, torch::Tensor b) {

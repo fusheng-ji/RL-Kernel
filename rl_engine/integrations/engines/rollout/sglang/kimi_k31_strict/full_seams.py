@@ -181,7 +181,7 @@ def _install_tp_reduce() -> int:
             @functools.wraps(native)
             def all_reduce(input_: torch.Tensor) -> torch.Tensor:
                 if _on("tp_reduce") and input_.is_cuda and input_.dtype == torch.bfloat16:
-                    if torch.cuda.is_current_stream_capturing():
+                    if torch.cuda.is_available() and torch.cuda.is_current_stream_capturing():
                         raise RuntimeError("strict v4 tp_reduce runs eagerly: --disable-cuda-graph")
                     _bump("tp_reduce")
                     out = sm.tp_tree_all_reduce(input_.contiguous(), coord.device_group)
@@ -509,23 +509,154 @@ def _moe_lora_rows(experts: Any, t: int, device: torch.device):
     return rows
 
 
-def _expert_lora(experts: Any, slot: int, scale: float, e: int) -> sm.ExpertLoRA:
-    """Adapter ``slot``'s LoRA for local expert ``e`` from SGLang's MoE buffers (shared-outer
-    ``A`` of gate/up and ``B`` of down have an expert dim of 1; ``B`` buffers are pre-scaled)."""
+def _group_lora(experts: Any, slot: int, scale: float, e: torch.Tensor) -> sm.ExpertLoRA:
+    """Adapter ``slot``'s LoRA for local experts ``e`` (one per group), stacked, from SGLang's
+    MoE buffers: ``a13 [2r, in]`` (shared-outer: expert dim 1), ``b1 / b3 [G, I, r]``,
+    ``a2 [G, r, I]``, ``b2`` left to the caller. ``B`` buffers are pre-scaled: divided back."""
 
     def pick(buf: torch.Tensor) -> torch.Tensor:
-        return buf[slot, 0 if buf.shape[1] == 1 else e]
+        return buf[slot, torch.zeros_like(e) if buf.shape[1] == 1 else e]
 
     lora = sm.ExpertLoRA(scale=scale)
-    gu_b = pick(experts.gate_up_lora_b_weights)
-    inter = gu_b.shape[0] // 2
-    lora.a13 = pick(experts.gate_up_lora_a_weights)
-    lora.b1 = gu_b[:inter] / scale
-    lora.b3 = gu_b[inter:] / scale
+    a13 = experts.gate_up_lora_a_weights
+    if a13.shape[1] != 1:
+        raise RuntimeError("strict v4 moe: per-expert gate/up LoRA A needs shared-outer LoRAs")
+    lora.a13 = a13[slot, 0]
+    gu_b = pick(experts.gate_up_lora_b_weights) / scale
+    inter = gu_b.shape[1] // 2
+    lora.b1 = gu_b[:, :inter]
+    lora.b3 = gu_b[:, inter:]
     if getattr(experts, "down_lora_a_weights", None) is not None:
         lora.a2 = pick(experts.down_lora_a_weights)
-        lora.b2 = pick(experts.down_lora_b_weights) / scale
     return lora
+
+
+GROUP_ROWS = 128  # det-GEMM M tile: every group is padded to whole tiles
+GROUP_CHUNK = 128  # groups per dequant / GEMM pass (bounds the BF16 expert copies)
+
+
+def _bf16(t: torch.Tensor) -> torch.Tensor:
+    return t if t.dtype == torch.bfloat16 else t.to(torch.bfloat16)
+
+
+def _dequant(packed: torch.Tensor, scale: torch.Tensor, cols: int) -> torch.Tensor:
+    """``[G, rows, cols]`` BF16 experts: the LUT dequant is elementwise, so stacking the
+    experts' rows gives each expert's own dequant bit for bit."""
+    g, rows = packed.shape[:2]
+    flat = sm.dequant_mxfp4(packed.reshape(g * rows, -1), scale.reshape(g * rows, -1), cols)
+    return flat.view(g, rows, cols)
+
+
+def _experts_partials(
+    x: torch.Tensor,
+    ids: torch.Tensor,
+    raw: tuple[torch.Tensor, ...],
+    experts: Any,
+    adapters: list,
+) -> tuple[torch.Tensor, torch.Tensor | None, int]:
+    """Every (token, slot) of this rank's experts in a few grouped det-GEMMs.
+
+    Pairs are grouped by (adapter, expert): adapter groups first (adapter order), then the
+    base-only tokens; inside a group, ascending (token, slot). Each group's rows are padded to
+    whole 128-row tiles, so a grouped det-GEMM row has the bits of the per-expert det-GEMM
+    (rows never mix; the kernel and its K-tree are the per-expert ones). Returns the K-slice
+    partials ``out [t, k, latent]`` of ``w2 act`` and ``inner [t, k, r]`` of ``a2 act`` (per
+    (token, slot); zeros for other ranks' experts), and ``r``."""
+    w13, s13, w2, s2 = raw
+    t, k = ids.shape
+    latent = x.shape[1]
+    inter = w2.shape[2] * 2  # this rank's intermediate shard
+    n_local = w13.shape[0]
+    dev = x.device
+    out = x.new_zeros((t * k, w2.shape[1]))
+    r_max = 0
+    inner = None
+    if adapters and getattr(experts, "down_lora_a_weights", None) is not None:
+        r_max = experts.down_lora_a_weights.shape[2]
+        inner = x.new_zeros((t * k, r_max))
+
+    e_pair = ids.reshape(-1)
+    pair = torch.arange(t * k, device=dev)
+    valid = (e_pair >= 0) & (e_pair < n_local)
+    a_tok = torch.full((t,), len(adapters), dtype=torch.long, device=dev)
+    for i, (_slot, _scale, rows) in enumerate(adapters):
+        a_tok[rows.to(dev)] = i
+    a_pair = a_tok.repeat_interleave(k)
+    key = torch.where(valid, a_pair * n_local + e_pair, -1)
+    keep = key >= 0
+    key, pair = key[keep], pair[keep]
+    order = torch.sort(key * (t * k) + pair).indices  # by group, then (token, slot)
+    key, pair = key[order], pair[order]
+    counts = torch.bincount(key, minlength=(len(adapters) + 1) * n_local)
+    active = counts.nonzero().squeeze(1)
+    cnt = counts[active].cpu()  # the one host sync: group sizes
+    if active.numel() == 0:
+        return out.view(t, k, -1), None if inner is None else inner.view(t, k, -1), r_max
+    padded = (cnt + GROUP_ROWS - 1) // GROUP_ROWS * GROUP_ROWS
+    start_p = torch.cumsum(padded, 0) - padded
+    start_c = torch.cumsum(cnt, 0) - cnt
+    gid = torch.repeat_interleave(torch.arange(len(cnt)), cnt).to(dev)
+    dest = torch.arange(len(pair), device=dev) - start_c.to(dev)[gid] + start_p.to(dev)[gid]
+    n_rows = int(padded.sum())
+    xp = x.new_zeros((n_rows, latent))
+    xp[dest] = x[pair // k]
+    g_adapter = (active // n_local).tolist()
+    g_expert = active % n_local
+    start_list, padded_list = start_p.tolist(), padded.tolist()
+
+    n_groups = len(cnt)
+    yp = x.new_empty((n_rows, w2.shape[1]))
+    ip = x.new_zeros((n_rows, r_max)) if inner is not None else None
+    for c0 in range(0, n_groups, GROUP_CHUNK):
+        c1 = min(c0 + GROUP_CHUNK, n_groups)
+        r0 = start_list[c0]
+        r1 = start_list[c1 - 1] + padded_list[c1 - 1]
+        rg = torch.repeat_interleave(torch.arange(c1 - c0, dtype=torch.int32), padded[c0:c1]).to(
+            dev
+        )
+        e = g_expert[c0:c1]
+        xc = xp[r0:r1]
+        gu = sm.det_grouped_linear(xc, _dequant(w13[e], s13[e], latent), rg)
+        # adapter groups: the gate/up delta before SiTU (Miles' fc1 order), per adapter run
+        lo_g = c0
+        while lo_g < c1 and g_adapter[lo_g] < len(adapters):
+            hi_g = lo_g
+            while hi_g < c1 and g_adapter[hi_g] == g_adapter[lo_g]:
+                hi_g += 1
+            slot, scale, _rows = adapters[g_adapter[lo_g]]
+            lora = _group_lora(experts, slot, scale, g_expert[lo_g:hi_g])
+            a0 = start_list[lo_g] - r0
+            a1 = start_list[hi_g - 1] + padded_list[hi_g - 1] - r0
+            r = lora.a13.shape[0] // 2
+            joint = sm.strict_linear(xc[a0:a1], lora.a13)  # shared A: one row-invariant GEMM
+            rga = rg[a0:a1] - (lo_g - c0)
+            d = torch.cat(
+                [sm.det_grouped_linear(joint[:, :r].contiguous(), _bf16(lora.b1), rga),
+                 sm.det_grouped_linear(joint[:, r:].contiguous(), _bf16(lora.b3), rga)],
+                dim=-1,
+            )  # fmt: skip
+            gu[a0:a1] = sm.lora_add(gu[a0:a1], d, scale)
+            lo_g = hi_g
+        act = sm.situ(gu, sm.SITU_BETA, sm.SITU_LINEAR_BETA)
+        yp[r0:r1] = sm.det_grouped_linear(act, _dequant(w2[e], s2[e], inter), rg)
+        if ip is not None:
+            lo_g = c0
+            while lo_g < c1 and g_adapter[lo_g] < len(adapters):
+                hi_g = lo_g
+                while hi_g < c1 and g_adapter[hi_g] == g_adapter[lo_g]:
+                    hi_g += 1
+                slot, scale, _rows = adapters[g_adapter[lo_g]]
+                a2 = _group_lora(experts, slot, scale, g_expert[lo_g:hi_g]).a2
+                a0 = start_list[lo_g] - r0
+                a1 = start_list[hi_g - 1] + padded_list[hi_g - 1] - r0
+                if a2 is not None:
+                    rga = rg[a0:a1] - (lo_g - c0)
+                    ip[r0 + a0 : r0 + a1] = sm.det_grouped_linear(act[a0:a1], _bf16(a2), rga)
+                lo_g = hi_g
+    out[pair] = yp[dest]
+    if inner is not None and ip is not None:
+        inner[pair] = ip[dest]
+    return out.view(t, k, -1), None if inner is None else inner.view(t, k, -1), r_max
 
 
 def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
@@ -534,42 +665,15 @@ def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
     def forward(hidden_states: torch.Tensor, topk_output: Any, *args: Any, **kwargs: Any):
         if not _on("moe"):
             return native(hidden_states, topk_output, *args, **kwargs)
-        w13, s13, w2, s2 = _raw_bytes(experts)
+        raw = _raw_bytes(experts)
         x = hidden_states
         t = x.shape[0]
         ids = topk_output.topk_ids.long()
         w = topk_output.topk_weights.float()
-        latent = x.shape[1]
-        inter = w2.shape[2] * 2  # this rank's intermediate shard
         k = ids.shape[1]
-        out = x.new_zeros((t, k, w2.shape[1]))
         # token -> (adapter slot, scale); tokens without an adapter run the base experts only
         adapters = _moe_lora_rows(experts, t, x.device)
-        slot_of = torch.full((t,), -1, dtype=torch.long, device=x.device)
-        for i, (_slot, _scale, rows) in enumerate(adapters):
-            slot_of[rows] = i
-        r_max = 0
-        inner = None
-        if adapters and getattr(experts, "down_lora_a_weights", None) is not None:
-            r_max = experts.down_lora_a_weights.shape[2]
-            inner = x.new_zeros((t, k, r_max))
-        for e, tok, slot in sm.expert_plan(ids, 0, w13.shape[0]):
-            tok_d, slot_d = tok.to(x.device), slot.to(x.device)
-            w13e = sm.dequant_mxfp4(w13[e], s13[e], latent)
-            w2e = sm.dequant_mxfp4(w2[e], s2[e], inter)
-            half = w13e.shape[0] // 2
-            groups = slot_of[tok_d]
-            for g in sorted(set(groups.tolist())):
-                sel = (groups == g).nonzero().squeeze(1)
-                lora = None if g < 0 else _expert_lora(experts, adapters[g][0], adapters[g][1], e)
-                o, a2x = sm.expert_mlp_partial(
-                    x[tok_d[sel]], w13e[:half], w13e[half:], w2e,
-                    sm.SITU_BETA, sm.SITU_LINEAR_BETA, lora,
-                )  # fmt: skip
-                out.index_put_((tok_d[sel], slot_d[sel]), o)
-                if a2x is not None:
-                    assert inner is not None
-                    inner.index_put_((tok_d[sel], slot_d[sel]), a2x)
+        out, inner, r_max = _experts_partials(x, ids, raw, experts, adapters)
         group = get_tp_group()
         if group.world_size > 1:
             # per-slot K-slice partials -> the full-K expert outputs (subtree-aligned)
@@ -724,7 +828,7 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
     def forward(positions, hidden_states, forward_batch, zero_allocator=None, **kwargs):
         if not _on("mla"):
             return native(positions, hidden_states, forward_batch, zero_allocator, **kwargs)
-        if torch.cuda.is_current_stream_capturing():
+        if torch.cuda.is_available() and torch.cuda.is_current_stream_capturing():
             raise RuntimeError("strict v4 mla runs eagerly: --disable-cuda-graph")
         nst = getattr(attn, "next_skip_topk", None)
         if nst:
