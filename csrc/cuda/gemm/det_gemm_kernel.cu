@@ -451,12 +451,13 @@ torch::Tensor gemm_dispatch(const torch::Tensor& a, const torch::Tensor& rhs,
   auto stream = at::cuda::getCurrentCUDAStream();
 
 #if defined(RL_KERNEL_ENABLE_SM90)
-  // Tensor-core path requires N,K tile-aligned. M is padded up to a multiple of
-  // BM so that EVERY M (including M=1 and non-aligned M) takes the SAME kernel.
-  // Selecting a different kernel based on M would itself break batch-invariance
-  // because M is the batch dimension.
-  if (sm_major() >= 9 && K % BK == 0 && N % BN == 0) {
+  // Tensor-core path requires K tile-aligned. M and N are padded up to a multiple
+  // of BM and BN so that EVERY M and N (including M=1) takes the SAME kernel.
+  // Selecting a different kernel based on M would break batch-invariance, and
+  // based on N would change the K tree with the width of a TP shard.
+  if (sm_major() >= 9 && K % BK == 0) {
     const int Mp = cdiv(M, BM) * BM;
+    const int Np = cdiv(N, BN) * BN;
     torch::Tensor a_use = a;
     if (Mp != M) {
       a_use = torch::zeros({Mp, K}, a.options());
@@ -467,31 +468,37 @@ torch::Tensor gemm_dispatch(const torch::Tensor& a, const torch::Tensor& rhs,
       a_use = a.clone();
     }
     torch::Tensor c_use = c;
-    if (Mp != M)
-      c_use = transpose_output ? torch::empty({N, Mp}, options)
-                               : torch::empty({Mp, N}, options);
+    if (Mp != M || Np != N)
+      c_use = transpose_output ? torch::empty({Np, Mp}, options)
+                               : torch::empty({Mp, Np}, options);
 
     // TMA consumes the physical [N,K] representation.  The explicit kNK
     // contract lets callers provide that layout directly without a round-trip
     // transpose through logical [K,N].
     torch::Tensor bt = rhs_layout == RhsLayout::kNK ? rhs : rhs.t().contiguous();
-    if (reinterpret_cast<std::uintptr_t>(bt.data_ptr()) % 16 != 0)
+    if (Np != N) {
+      torch::Tensor bt_pad = torch::zeros({Np, K}, bt.options());
+      bt_pad.narrow(0, 0, N).copy_(bt);
+      bt = bt_pad;
+    } else if (reinterpret_cast<std::uintptr_t>(bt.data_ptr()) % 16 != 0) {
       bt = bt.clone();
+    }
     bool launched = false;
     if (output_fp32) {
       launched = transpose_output
           ? launch_sm90<float, true>(
-                bf16(a_use), bf16(bt), c_use.data_ptr<float>(), Mp, N, K, stream)
+                bf16(a_use), bf16(bt), c_use.data_ptr<float>(), Mp, Np, K, stream)
           : launch_sm90<float, false>(
-                bf16(a_use), bf16(bt), c_use.data_ptr<float>(), Mp, N, K, stream);
+                bf16(a_use), bf16(bt), c_use.data_ptr<float>(), Mp, Np, K, stream);
     } else {
       launched = transpose_output
-          ? launch_sm90<nv_bf16, true>(bf16(a_use), bf16(bt), bf16o(c_use), Mp, N, K, stream)
-          : launch_sm90<nv_bf16, false>(bf16(a_use), bf16(bt), bf16o(c_use), Mp, N, K, stream);
+          ? launch_sm90<nv_bf16, true>(bf16(a_use), bf16(bt), bf16o(c_use), Mp, Np, K, stream)
+          : launch_sm90<nv_bf16, false>(bf16(a_use), bf16(bt), bf16o(c_use), Mp, Np, K, stream);
     }
     if (launched) {
-      if (Mp != M)
-        c.copy_(c_use.narrow(transpose_output ? 1 : 0, 0, M));
+      if (Mp != M || Np != N)
+        c.copy_(c_use.narrow(transpose_output ? 1 : 0, 0, M)
+                    .narrow(transpose_output ? 0 : 1, 0, N));
       return c;
     }
   }
