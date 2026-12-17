@@ -1,0 +1,40 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_______________ test_cuda_rms_norm_launches_on_the_input_device ________________
+tests/ops/norm/test_rms_norm.py:366: in test_cuda_rms_norm_launches_on_the_input_device
+    torch.cuda.synchronize(0)
+<PATH>/lib/python3.12/site-packages/torch/cuda/__init__.py:1219: in synchronize
+    return torch._C._cuda_synchronize()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   torch.AcceleratorError: CUDA error: an illegal memory access was encountered
+E   Search for `cudaErrorIllegalAddress' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+E   CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+E   For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+
+During handling of the above exception, another exception occurred:
+tests/ops/norm/test_rms_norm.py:364: in test_cuda_rms_norm_launches_on_the_input_device
+    with profile(activities=[ProfilerActivity.CUDA]) as prof:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<PATH>/lib/python3.12/site-packages/torch/profiler/profiler.py:1122: in __exit__
+    self.stop()
+<PATH>/lib/python3.12/site-packages/torch/profiler/profiler.py:1139: in stop
+    self._transit_action(self.current_action, None)
+<PATH>/lib/python3.12/site-packages/torch/profiler/profiler.py:1262: in _transit_action
+    action()
+<PATH>/lib/python3.12/site-packages/torch/profiler/profiler.py:399: in stop_trace
+    self.profiler.__exit__(None, None, None)
+<PATH>/lib/python3.12/site-packages/torch/autograd/profiler.py:425: in __exit__
+    device_module.synchronize()
+<PATH>/lib/python3.12/site-packages/torch/cuda/__init__.py:1219: in synchronize
+    return torch._C._cuda_synchronize()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   torch.AcceleratorError: CUDA error: an illegal memory access was encountered
+E   Search for `cudaErrorIllegalAddress' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+E   CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+E   For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+----------------------------- Captured stderr call -----------------------------
+USDT:2026-12-17 00:57:51 1999671:1999671 SyncActivityProfilerHandler.cpp:52] profiler_start
+=========================== short test summary info ============================
+FAILED tests/ops/norm/test_rms_norm.py::test_cuda_rms_norm_launches_on_the_input_device
+1 failed, 123 deselected in 6.39s
+<PATH>/pr747-noguard/rl_engine/_C.cpython-312-x86_64-linux-gnu.so

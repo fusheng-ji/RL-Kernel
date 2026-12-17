@@ -1,0 +1,41 @@
+USDT:2026-12-17 00:57:16 1999025:1999025 SyncActivityProfilerHandler.cpp:52] profiler_start
+_C: <PATH>/base747/rl_engine/_C.cpython-312-x86_64-linux-gnu.so
+can_device_access_peer(0,1): True
+Traceback (most recent call last):
+  File "<PATH>/h100-handoff/main-fixes-followups-20261216/scripts/peer_probe.py", line 22, in <module>
+    have = run(); torch.cuda.synchronize(0); torch.cuda.synchronize(1)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PATH>/lib/python3.12/site-packages/torch/cuda/__init__.py", line 1219, in synchronize
+    return torch._C._cuda_synchronize()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+torch.AcceleratorError: CUDA error: an illegal memory access was encountered
+Search for `cudaErrorIllegalAddress' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<PATH>/h100-handoff/main-fixes-followups-20261216/scripts/peer_probe.py", line 21, in <module>
+    with profile(activities=[ProfilerActivity.CUDA]) as prof:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<PATH>/lib/python3.12/site-packages/torch/profiler/profiler.py", line 1122, in __exit__
+    self.stop()
+  File "<PATH>/lib/python3.12/site-packages/torch/profiler/profiler.py", line 1139, in stop
+    self._transit_action(self.current_action, None)
+  File "<PATH>/lib/python3.12/site-packages/torch/profiler/profiler.py", line 1262, in _transit_action
+    action()
+  File "<PATH>/lib/python3.12/site-packages/torch/profiler/profiler.py", line 399, in stop_trace
+    self.profiler.__exit__(None, None, None)
+  File "<PATH>/lib/python3.12/site-packages/torch/autograd/profiler.py", line 425, in __exit__
+    device_module.synchronize()
+  File "<PATH>/lib/python3.12/site-packages/torch/cuda/__init__.py", line 1219, in synchronize
+    return torch._C._cuda_synchronize()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+torch.AcceleratorError: CUDA error: an illegal memory access was encountered
+Search for `cudaErrorIllegalAddress' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+
+rc=1
