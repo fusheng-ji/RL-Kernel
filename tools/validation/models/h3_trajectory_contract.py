@@ -19,6 +19,14 @@ multi-step Euler ODE over the H3 reference sigma grids and records it with
    (``rlkernel.h3.trajectory.v1``) and read back must give identical digests.
 
 Across arms, ``candidate`` vs ``provider`` reference is compared with tensor metrics.
+
+``--fp32-reference`` (needs about 135 GB of GPU memory) then reloads the model in FP32 and
+measures E_quality, the error of each bf16 arm against a high-precision run of the same
+model, separately from E_align above:
+
+* ``free``: the FP32 trajectory against the arm's trajectory, step by step (path error);
+* ``forced_local``: the FP32 model is fed the arm's own state at every step, so each
+  step's velocity difference is that step's local error.
 ``--check-against DIR`` instead re-captures each arm's reference in a fresh process and
 compares it with the one saved in DIR (artifact hash and strict verdict).
 """
@@ -26,6 +34,7 @@ compares it with the one saved in DIR (artifact hash and strict verdict).
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import time
 from pathlib import Path
@@ -94,6 +103,61 @@ def _legacy_digest_check(artifact: dict, tensors: dict, label: str) -> dict:
     }
 
 
+def _quality(report: dict) -> dict:
+    """Per-boundary relative-L2 series of a comparison report, summarised."""
+
+    out: dict = {"reasons": report["reasons"][:2]}
+    if not report["steps"]:
+        return out
+    for boundary in ("velocity", "latent"):
+        for stream in ("video", "audio"):
+            series = [
+                step["boundaries"][boundary][stream].get("rel_l2") for step in report["steps"]
+            ]
+            values = [v for v in series if v is not None]
+            out[f"{boundary}.{stream}.rel_l2"] = {
+                "step0": series[0],
+                "last": series[-1],
+                "max": max(values) if values else None,
+                "mean": sum(values) / len(values) if values else None,
+            }
+    return out
+
+
+def _fp32_quality(model32, base, noise, identity, grids, args, refs) -> dict:
+    """E_quality of each bf16 arm against the FP32 provider (see the module docstring)."""
+
+    fa = H3LiveAdapter(
+        model32,
+        base,
+        noise,
+        model_identity=identity,
+        sigma_grids=grids,
+        execution="provider",
+        input_dtype=torch.float32,
+    )
+    fprof = rp.build_profile(
+        "h3_provider_fp32", strict=True, dispatch=fa.declared_dispatch, extra={"dtype": "float32"}
+    )
+    t0 = time.perf_counter()
+    fref, fref_t = rp.capture(fa, fprof, num_steps=args.steps, label="fp32-reference")
+    out: dict = {"capture_seconds": time.perf_counter() - t0, "arms": {}}
+    _save(args.output, "fp32-reference", fref, fref_t)
+    for arm, (ref, ref_t) in refs.items():
+        free = cmp.compare(
+            fref, ref, reference_tensors=fref_t, candidate_tensors=ref_t, mode="e_quality_free"
+        )
+        forced, _, _ = rp.replay(
+            fa, ref, ref_t, mode="forced", profile=fprof, label=f"fp32-on-{arm}"
+        )
+        out["arms"][arm] = {"free": _quality(free), "forced_local": _quality(forced)}
+        (args.output / f"e-quality-{arm}.json").write_text(
+            json.dumps({"free": free, "forced_local": forced}, indent=1) + "\n"
+        )
+        print("e_quality", arm, json.dumps(out["arms"][arm])[:1500], flush=True)
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, required=True)
@@ -105,6 +169,7 @@ def main() -> None:
     parser.add_argument("--perturb-step", type=int, default=10)
     parser.add_argument("--arms", default="provider,candidate")
     parser.add_argument("--check-against", type=Path)
+    parser.add_argument("--fp32-reference", action="store_true")
     args = parser.parse_args()
     from diffusers import MiniMaxH3Transformer3DModel
 
@@ -113,23 +178,27 @@ def main() -> None:
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     started = time.perf_counter()
-    model = (
-        MiniMaxH3Transformer3DModel.from_pretrained(
-            str(args.checkpoint / "transformer"),
-            torch_dtype=torch.bfloat16,
-            local_files_only=True,
-            low_cpu_mem_usage=True,
+
+    def load(dtype: torch.dtype):
+        return (
+            MiniMaxH3Transformer3DModel.from_pretrained(
+                str(args.checkpoint / "transformer"),
+                torch_dtype=dtype,
+                local_files_only=True,
+                low_cpu_mem_usage=True,
+            )
+            .to("cuda")
+            .eval()
         )
-        .to("cuda")
-        .eval()
-    )
+
+    model = load(torch.bfloat16)
     base = {k: (v.detach() if torch.is_tensor(v) else v) for k, v in packed_inputs("cuda").items()}
     gen = torch.Generator().manual_seed(args.seed)
     noise = {
         "video": torch.randn(base["hidden_states"].shape, generator=gen).cuda(),
         "audio": torch.randn(base["audio_hidden_states"].shape, generator=gen).cuda(),
     }
-    identity = {**checkpoint_identity(args.checkpoint), "dtype": "bfloat16", "seed": args.seed}
+    identity = {**checkpoint_identity(args.checkpoint), "seed": args.seed}
     grids = h3_sigma_grids(args.steps, {"video": args.video_shift, "audio": args.audio_shift})
     args.output.mkdir(parents=True, exist_ok=True)
     capability = torch.cuda.get_device_capability(0)
@@ -165,7 +234,9 @@ def main() -> None:
         except Exception as exc:  # report a binding failure, keep the other arms
             entry["error"] = f"{type(exc).__name__}: {exc}"
             continue
-        profile = rp.build_profile(f"h3_{arm}_bf16", strict=True, dispatch=a.declared_dispatch)
+        profile = rp.build_profile(
+            f"h3_{arm}_bf16", strict=True, dispatch=a.declared_dispatch, extra={"dtype": "bfloat16"}
+        )
         t0 = time.perf_counter()
         ref, ref_t = rp.capture(a, profile, num_steps=args.steps, label=f"{arm}-single")
         entry["capture_seconds"] = time.perf_counter() - t0
@@ -236,6 +307,17 @@ def main() -> None:
         result["candidate_vs_provider"] = _short(
             cmp.compare(p, c, reference_tensors=p_t, candidate_tensors=c_t, mode="cross_arm")
         )
+    if args.fp32_reference and args.check_against is None and refs:
+        total = torch.cuda.get_device_properties(0).total_memory
+        if total < 150 * 2**30:
+            result["not_run"].append("fp32_reference: needs about 135 GB of GPU memory")
+        else:
+            del model
+            gc.collect()
+            torch.cuda.empty_cache()
+            result["e_quality"] = _fp32_quality(
+                load(torch.float32), base, noise, identity, grids, args, refs
+            )
     name = "fresh-process.json" if args.check_against is not None else "report.json"
     (args.output / name).write_text(json.dumps(result, indent=1, default=str) + "\n")
     print(json.dumps(result, default=str)[:4000])

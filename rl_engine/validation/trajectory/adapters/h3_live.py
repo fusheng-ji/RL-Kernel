@@ -80,6 +80,7 @@ class H3LiveAdapter:
         execution: str = "provider",
         strict_boundaries: bool = False,
         perturb_step: int | None = None,
+        input_dtype: torch.dtype = torch.bfloat16,
     ) -> None:
         if layout not in LAYOUTS:
             raise ValueError(f"layout must be one of {LAYOUTS}")
@@ -91,6 +92,7 @@ class H3LiveAdapter:
         self.layout, self.execution = layout, execution
         self.strict_boundaries = strict_boundaries
         self.perturb_step = perturb_step
+        self.input_dtype = input_dtype  # float32 for the FP32 reference model
         self._identity = dict(model_identity)
         self._grids = {s: list(sigma_grids[s]) for s in self.streams}
         self.num_steps = len(self._grids["video"]) - 1
@@ -153,10 +155,12 @@ class H3LiveAdapter:
         sig_a, sig_a_next = self._grids["audio"][index], self._grids["audio"][index + 1]
         enc = self.base["encoder_hidden_states"].detach()
         if self.layout == "single":
-            hs, ahs, es = video.bfloat16(), audio.bfloat16(), enc
+            dt = self.input_dtype
+            hs, ahs, es = video.to(dt), audio.to(dt), enc  # enc as before (FP32)
         else:  # the request is row 1, an unrelated one is row 0
-            hs = torch.cat([self.other["video"].bfloat16(), video.bfloat16()])
-            ahs = torch.cat([self.other["audio"].bfloat16(), audio.bfloat16()])
+            dt = self.input_dtype
+            hs = torch.cat([self.other["video"].to(dt), video.to(dt)])
+            ahs = torch.cat([self.other["audio"].to(dt), audio.to(dt)])
             es = torch.cat([enc * 0.5, enc])
         # Per-modality noise levels as the provider pipeline's row timestep plan does
         # (t = 1 - sigma, unscaled): table row 0 = text (the harness's stand-in 0.0),
