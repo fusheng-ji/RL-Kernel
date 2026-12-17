@@ -1,0 +1,178 @@
+........................................................................ [  6%]
+.............sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 12%]
+sssssssssssssssssssssss................................................. [ 18%]
+........................................................................ [ 24%]
+...............FF....................................................... [ 30%]
+........................................................................ [ 36%]
+........................................................................ [ 42%]
+........................................................................ [ 48%]
+........................................................................ [ 54%]
+........................................................................ [ 60%]
+........................................................................ [ 66%]
+........................................................................ [ 72%]
+............................................................ssssssssssss [ 79%]
+sssssssssssssssss....................................................... [ 85%]
+........................................ssssssssssssssssssssssssssssssss [ 91%]
+sssssssssssssssssssssssssssssssssss.sss.sF......F....................... [ 97%]
+................................                                         [100%]
+=================================== FAILURES ===================================
+_________ test_h100_preprocessor_executes_cuda_qk_norm_and_zigzag_rope _________
+
+    @lru_cache(maxsize=1)
+    def _load_transformer_engine_rmsnorm():
+        try:
+>           import transformer_engine
+E           ModuleNotFoundError: No module named 'transformer_engine'
+
+rl_engine/ops/attention/preprocess.py:68: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    @requires_h100_preprocess
+    def test_h100_preprocessor_executes_cuda_qk_norm_and_zigzag_rope():
+        q, k, q_weight, k_weight, positions = _inputs()
+>       result = H100AttentionPreprocessor()(q, k, q_weight, k_weight, positions)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/attention/test_attention_preprocess.py:155: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/attention/preprocess.py:238: in __init__
+    native_qk_norm = TransformerEngineRMSNormOp(zero_centered=self.zero_centered)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/attention/preprocess.py:125: in __init__
+    _fwd, _bwd, _dtype, version = _load_transformer_engine_rmsnorm()
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    @lru_cache(maxsize=1)
+    def _load_transformer_engine_rmsnorm():
+        try:
+            import transformer_engine
+            import transformer_engine.pytorch  # noqa: F401 - loads the platform extension
+            from transformer_engine.pytorch.constants import TE_DType
+            from transformer_engine.pytorch.cpp_extensions import rmsnorm_bwd, rmsnorm_fwd
+        except (ImportError, OSError, RuntimeError) as exc:
+>           raise TransformerEngineRMSNormUnavailable(
+                "Transformer Engine RMSNorm forward/backward is unavailable"
+            ) from exc
+E           rl_engine.ops.attention.preprocess.TransformerEngineRMSNormUnavailable: Transformer Engine RMSNorm forward/backward is unavailable
+
+rl_engine/ops/attention/preprocess.py:73: TransformerEngineRMSNormUnavailable
+----------------------------- Captured stdout call -----------------------------
+INFO 12-17 03:16:52 [RL-Kernel]: Successfully linked to precompiled _C.rope_apply_sm90 kernel.
+------------------------------ Captured log call -------------------------------
+INFO     RL-Kernel:rope.py:295 Successfully linked to precompiled _C.rope_apply_sm90 kernel.
+______ test_h100_preprocessor_is_bitwise_batch_invariant_for_2d_positions ______
+
+    @lru_cache(maxsize=1)
+    def _load_transformer_engine_rmsnorm():
+        try:
+>           import transformer_engine
+E           ModuleNotFoundError: No module named 'transformer_engine'
+
+rl_engine/ops/attention/preprocess.py:68: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    @requires_h100_preprocess
+    def test_h100_preprocessor_is_bitwise_batch_invariant_for_2d_positions():
+        q, k, q_weight, k_weight, positions = _inputs()
+>       op = H100AttentionPreprocessor()
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/ops/attention/test_attention_preprocess.py:183: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+rl_engine/ops/attention/preprocess.py:238: in __init__
+    native_qk_norm = TransformerEngineRMSNormOp(zero_centered=self.zero_centered)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+rl_engine/ops/attention/preprocess.py:125: in __init__
+    _fwd, _bwd, _dtype, version = _load_transformer_engine_rmsnorm()
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    @lru_cache(maxsize=1)
+    def _load_transformer_engine_rmsnorm():
+        try:
+            import transformer_engine
+            import transformer_engine.pytorch  # noqa: F401 - loads the platform extension
+            from transformer_engine.pytorch.constants import TE_DType
+            from transformer_engine.pytorch.cpp_extensions import rmsnorm_bwd, rmsnorm_fwd
+        except (ImportError, OSError, RuntimeError) as exc:
+>           raise TransformerEngineRMSNormUnavailable(
+                "Transformer Engine RMSNorm forward/backward is unavailable"
+            ) from exc
+E           rl_engine.ops.attention.preprocess.TransformerEngineRMSNormUnavailable: Transformer Engine RMSNorm forward/backward is unavailable
+
+rl_engine/ops/attention/preprocess.py:73: TransformerEngineRMSNormUnavailable
+----------------------------- Captured stdout call -----------------------------
+INFO 12-17 03:16:52 [RL-Kernel]: Successfully linked to precompiled _C.rope_apply_sm90 kernel.
+------------------------------ Captured log call -------------------------------
+INFO     RL-Kernel:rope.py:295 Successfully linked to precompiled _C.rope_apply_sm90 kernel.
+_______________ test_registered_backend_resolves_with_provenance _______________
+
+registry = <rl_engine.runtime.registry.KernelRegistry object at 0x7741f4d222a0>
+
+    def test_registered_backend_resolves_with_provenance(registry):
+        registry.register_attention_backend(
+            OpBackend.ROCM_STRICT_ATTENTION, _capability(), platform=_platform(registry)
+        )
+    
+        result = registry.get_attention_op(_contract(), requested_backend="test.strict.core")
+    
+        assert result.capability.backend_id == "test.strict.core"
+        assert result.provenance["actual_backend"] == "test.strict.core"
+>       assert result.provenance["fallback"] is False
+E       assert True is False
+
+tests/runtime/test_attention_dispatch.py:152: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+INFO 12-17 03:17:30 [RL-Kernel]: KernelRegistry initialized for cuda
+------------------------------ Captured log setup ------------------------------
+INFO     RL-Kernel:registry.py:810 KernelRegistry initialized for cuda
+_______ test_implementation_kind_policy_filters_without_marking_fallback _______
+
+registry = <rl_engine.runtime.registry.KernelRegistry object at 0x7741f4ec3440>
+
+    def test_implementation_kind_policy_filters_without_marking_fallback(registry):
+        registry.register_attention_backend(
+            OpBackend.ROCM_STRICT_ATTENTION, _capability(), platform=_platform(registry)
+        )
+    
+        result = registry.get_attention_op(_contract(), requested_backend="production")
+>       assert result.provenance["fallback"] is False
+E       assert True is False
+
+tests/runtime/test_attention_dispatch.py:238: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+INFO 12-17 03:17:30 [RL-Kernel]: KernelRegistry initialized for cuda
+------------------------------ Captured log setup ------------------------------
+INFO     RL-Kernel:registry.py:810 KernelRegistry initialized for cuda
+=========================== short test summary info ============================
+FAILED tests/ops/attention/test_attention_preprocess.py::test_h100_preprocessor_executes_cuda_qk_norm_and_zigzag_rope
+FAILED tests/ops/attention/test_attention_preprocess.py::test_h100_preprocessor_is_bitwise_batch_invariant_for_2d_positions
+FAILED tests/runtime/test_attention_dispatch.py::test_registered_backend_resolves_with_provenance
+FAILED tests/runtime/test_attention_dispatch.py::test_implementation_kind_policy_filters_without_marking_fallback
+SKIPPED [40] tests/ops/attention/test_attention_correctness.py:269: CUDA FlashAttentionOp is unavailable: Neither external flash_attn nor _C.flash_attn_forward is available.
+SKIPPED [40] tests/ops/attention/test_attention_correctness.py:310: current torch build is not ROCm platform
+SKIPPED [2] tests/ops/attention/test_attention_correctness.py:335: current torch build is not ROCm platform
+SKIPPED [1] tests/ops/attention/test_deterministic_attention_cuda.py:751: ROCm-only acceptance check
+SKIPPED [1] tests/ops/attention/test_deterministic_attention_cuda.py:770: ROCm-only acceptance check
+SKIPPED [8] tests/ops/attention/test_deterministic_attention_cuda.py:792: ROCm-only acceptance check
+SKIPPED [6] tests/ops/attention/test_deterministic_attention_cuda.py:823: ROCm-only acceptance check
+SKIPPED [2] tests/ops/attention/test_deterministic_attention_cuda.py:862: ROCm-only acceptance check
+SKIPPED [1] tests/ops/attention/test_deterministic_attention_cuda.py:903: ROCm-only acceptance check
+SKIPPED [1] tests/ops/attention/test_deterministic_attention_cuda.py:943: ROCm-only acceptance check
+SKIPPED [2] tests/ops/attention/test_deterministic_attention_cuda.py:983: ROCm-only acceptance check
+SKIPPED [2] tests/ops/attention/test_deterministic_attention_cuda.py:1015: ROCm-only acceptance check
+SKIPPED [2] tests/ops/attention/test_deterministic_attention_cuda.py:1046: ROCm-only acceptance check
+SKIPPED [3] tests/ops/attention/test_deterministic_attention_cuda.py:1061: ROCm-only acceptance check
+SKIPPED [30] tests/ops/attention/test_triton_deterministic_attention.py:100: bitwise expf/logf sequence is only ported for ROCm
+SKIPPED [30] tests/ops/attention/test_triton_deterministic_attention.py:115: bitwise expf/logf sequence is only ported for ROCm
+SKIPPED [2] tests/ops/attention/test_triton_deterministic_attention.py:136: bitwise expf/logf sequence is only ported for ROCm
+SKIPPED [1] tests/ops/attention/test_triton_deterministic_attention.py:163: bitwise expf/logf sequence is only ported for ROCm
+SKIPPED [1] tests/ops/attention/test_triton_deterministic_attention.py:177: bitwise expf/logf sequence is only ported for ROCm
+SKIPPED [2] tests/ops/attention/test_triton_deterministic_attention.py:189: bitwise expf/logf sequence is only ported for ROCm
+SKIPPED [1] tests/ops/attention/test_triton_deterministic_attention.py:211: bitwise expf/logf sequence is only ported for ROCm
+SKIPPED [3] tests/ops/attention/test_triton_deterministic_attention.py:265: bitwise expf/logf sequence is only ported for ROCm
+SKIPPED [1] tests/runtime/test_attention_dispatch.py:132: strict ROCm attention requires a ROCm device with aiter.ops.mha
+4 failed, 998 passed, 182 skipped in 89.25s (0:01:29)
