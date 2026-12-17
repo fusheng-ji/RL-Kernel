@@ -5,7 +5,8 @@
 The CPU seam tests use fakes; this file pins the SGLang API the seams read to the image's
 classes: ``ForwardBatch`` (no ``req_to_token_pool``: the request table comes from the forward
 context's attention backend), ``LoRABatchInfo`` / ``MoELoRABatchInfo`` fields,
-``forward_with_base``'s signature, and ``FusedMoEWithLoRA.forward`` routing to the strict MoE.
+``forward_with_base``'s signature, ``FusedMoEWithLoRA.forward`` routing to the strict MoE,
+and the raw-MXFP4 keep through the real ``Mxfp4MoEMethod`` load path (K3's routed experts).
 """
 
 from __future__ import annotations
@@ -91,3 +92,58 @@ def test_fused_moe_lora_wrapper_routes_to_strict_experts(monkeypatch):
     wrapper.base_layer = types.SimpleNamespace(_rlk_moe_owner=owner)
     assert wrapper.forward(torch.zeros(1), None) == "strict"
     assert seen == {"moe": owner, "experts": wrapper}
+
+
+def test_real_mxfp4_moe_method_load_keeps_the_raw_bytes(monkeypatch):
+    """K3 builds ``Mxfp4Config`` for its routed experts, so ``Mxfp4MoEMethod`` (not the
+    compressed-tensors scheme) loads them: its real ``create_weights`` and
+    ``process_weights_after_loading`` (Marlin repack on the GPU) must leave the checkpoint
+    bytes where the strict MoE reads them."""
+    if not torch.cuda.is_available():
+        pytest.skip("the Marlin repack needs a GPU")
+    mx = pytest.importorskip("sglang.srt.layers.quantization.mxfp4")
+    mfp4 = pytest.importorskip("sglang.srt.layers.quantization.marlin_utils_fp4")
+    native = mfp4.prepare_moe_mxfp4_layer_for_marlin
+    monkeypatch.setattr(mfp4, "prepare_moe_mxfp4_layer_for_marlin", native)  # restored after
+    monkeypatch.setattr(full_seams, "_on", lambda seam: seam == "moe")
+    full_seams._install_mxfp4_raw_keep()
+    # the a2a flag registry is unset outside a server; plain all-gather MoE, as in the run
+    no_a2a = types.SimpleNamespace(is_mori=lambda: False, is_megamoe=lambda: False)
+    monkeypatch.setattr(mx, "get_moe_a2a_backend", lambda: no_a2a)
+
+    e, h, inter = 2, 256, 128  # no Marlin padding, like K3.1 at TP8 (latent 3584, I 384)
+    cfg = types.SimpleNamespace(
+        activation="situ", is_gated=True, apply_router_weight_on_input=False,
+        gemm1_alpha=4.0, gate_up_interleaved=False,
+    )  # fmt: skip
+    method = mx.Mxfp4MoEMethod.__new__(mx.Mxfp4MoEMethod)  # __init__ reads server flags
+    method.__dict__.update(
+        prefix="experts", use_marlin=True, use_mega_moe=False, use_deep_gemm=False,
+        use_flashinfer=False, use_triton_kernels=False, with_bias=False, _fi_kernel=None,
+        _use_sm90_humming=False, topk_indices_dtype=None, moe_runner_config=cfg,
+    )  # fmt: skip
+    layer = torch.nn.Module()
+    layer.hidden_size, layer.intermediate_size_per_partition = h, inter
+    layer.num_local_experts, layer.moe_runner_config = e, cfg
+    with torch.device("cuda"):
+        method.create_weights(layer, e, h, inter, torch.bfloat16)
+    g = torch.Generator(device="cuda").manual_seed(0)
+    for name in ("w13_weight", "w2_weight"):
+        p = getattr(layer, name)
+        p.data.copy_(torch.randint(0, 256, p.shape, generator=g, device="cuda", dtype=torch.uint8))
+    for name in ("w13_weight_scale", "w2_weight_scale"):
+        p = getattr(layer, name)
+        p.data.copy_(
+            torch.randint(120, 131, p.shape, generator=g, device="cuda", dtype=torch.uint8)
+        )
+    names = ("w13_weight", "w13_weight_scale", "w2_weight", "w2_weight_scale")
+    want = [getattr(layer, n).data.clone() for n in names]
+
+    method.process_weights_after_loading(layer)
+
+    assert getattr(layer, "_mxfp4_backend", None) == "marlin"  # the real repack ran
+    raw = full_seams._raw_bytes(layer)  # fingerprint checked too
+    assert [tuple(r.shape) for r in raw] == [tuple(w.shape) for w in want]
+    assert all(torch.equal(r, w) for r, w in zip(raw, want))
+    live = {t.data_ptr() for t in layer.parameters()}
+    assert not any(r.data_ptr() in live for r in raw)

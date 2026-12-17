@@ -376,51 +376,79 @@ def _install_lm_head() -> None:
 # ------------------------------------------------------------------- moe: raw MXFP4
 
 
-def _install_mxfp4_raw_keep() -> None:
-    """Keep the checkpoint MXFP4 bytes before ``prepare_moe_mxfp4_layer_for_marlin`` repacks
-    them (the repack allocates new tensors; the raw ones are only referenced here)."""
-    from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-        compressed_tensors_w4a16_mxfp4_moe as mod,
-    )
+_MXFP4_NAMES = (
+    ("w13_weight",),
+    ("w13_weight_scale", "w13_weight_scale_inv"),
+    ("w2_weight",),
+    ("w2_weight_scale", "w2_weight_scale_inv"),
+)
 
-    cls = next(
-        v
-        for k, v in vars(mod).items()
-        if isinstance(v, type)
-        and hasattr(v, "process_weights_after_loading")
-        and "MXFP4" in k.upper()
-    )
+
+def _mxfp4_before_repack(layer: Any, reuse_storage: bool) -> tuple[torch.Tensor, ...]:
+    """``(w13, w13 scale, w2, w2 scale)`` as the Marlin repack receives them: w13 is
+    ``[gate; up]`` (de-interleaved already), unpadded. A repack that reuses the parameter
+    storage (in-place reload) would overwrite them, so those are copied."""
+    raw = []
+    for names in _MXFP4_NAMES:
+        t = next((getattr(layer, n) for n in names if getattr(layer, n, None) is not None), None)
+        if t is None:
+            raise RuntimeError(f"strict v4 moe: MXFP4 layer has no {names[0]}")
+        raw.append(t.data)
+    w13, _, w2, _ = raw
+    inter = getattr(layer, "intermediate_size_per_partition", w2.shape[2] * 2)
+    hidden = getattr(layer, "hidden_size", w2.shape[1])
+    if w13.shape[1] != 2 * inter or w2.shape[1] != hidden or w2.shape[2] * 2 != inter:
+        # Mxfp4MoEMethod pads I / H for Marlin; the loader's layout in the padding is not
+        # pinned here, so refuse rather than guess (K3.1 at TP<=8 needs no padding)
+        raise RuntimeError(
+            f"strict v4 moe: padded MXFP4 expert buffers {tuple(w13.shape)}/{tuple(w2.shape)} "
+            f"for I={inter}, H={hidden}"
+        )
+    for name in ("w13_weight_bias", "w2_weight_bias", "w13_bias", "w2_bias"):
+        b = getattr(layer, name, None)
+        if isinstance(b, torch.Tensor) and bool(b.data.any()):
+            raise RuntimeError(f"strict v4 moe: nonzero {name} (the strict experts have no bias)")
+    if reuse_storage:
+        raw = [t.clone() for t in raw]
+    return tuple(raw)
+
+
+def _keep_mxfp4(layer: Any, raw: tuple[torch.Tensor, ...]) -> None:
+    live = {
+        t.data_ptr()
+        for t in list(layer.parameters(recurse=False)) + list(layer.buffers(recurse=False))
+    }
+    if any(r.data_ptr() in live for r in raw):
+        raise RuntimeError("strict v4 moe: MXFP4 bytes repacked in place")
+    # tensors and a tuple of ints: plain attributes, not parameters / submodules
+    object.__setattr__(layer, "_rlk_mxfp4_raw", raw)
+    object.__setattr__(layer, "_rlk_mxfp4_fp", _fingerprint(raw))
+
+
+def _install_mxfp4_raw_keep() -> None:
+    """Keep the checkpoint MXFP4 bytes right before the Marlin repack.
+
+    Both MXFP4 MoE paths of this SGLang end in ``marlin_utils_fp4.
+    prepare_moe_mxfp4_layer_for_marlin`` (each imports it at call time):
+    ``Mxfp4MoEMethod`` (K3 builds ``Mxfp4Config`` for its routed experts) and the
+    compressed-tensors W4A16 MXFP4 scheme. The repack allocates new tensors unless it reuses
+    the storage (in-place reload); the raw ones are then only referenced here."""
+    from sglang.srt.layers.quantization import marlin_utils_fp4 as mod
 
     def make(native):
         @functools.wraps(native)
-        def process_weights_after_loading(self, layer):
-            raw = None
-            if _on("moe"):
-                raw = (
-                    layer.w13_weight_packed.data,
-                    layer.w13_weight_scale.data,
-                    layer.w2_weight_packed.data,
-                    layer.w2_weight_scale.data,
-                )
-            native(self, layer)
-            if raw is not None:
-                for r in raw:
-                    for name in ("w13_weight", "w2_weight", "w13_weight_scale", "w2_weight_scale"):
-                        t = getattr(layer, name, None)
-                        if isinstance(t, torch.Tensor) and t.data_ptr() == r.data_ptr():
-                            # repacked in place: the raw bytes are gone
-                            raw = None
-                            break
-                    if raw is None:
-                        break
-            if raw is None and _on("moe"):
-                raise RuntimeError("strict v4 moe: MXFP4 bytes repacked in place")
-            layer._rlk_mxfp4_raw = raw
-            layer._rlk_mxfp4_fp = None if raw is None else _fingerprint(raw)
+        def prepare_moe_mxfp4_layer_for_marlin(layer, *args, **kwargs):
+            if not _on("moe"):
+                return native(layer, *args, **kwargs)
+            reuse = bool(kwargs.get("reuse_parameter_storage", args[0] if args else False))
+            raw = _mxfp4_before_repack(layer, reuse)
+            out = native(layer, *args, **kwargs)
+            _keep_mxfp4(layer, raw)
+            return out
 
-        return process_weights_after_loading
+        return prepare_moe_mxfp4_layer_for_marlin
 
-    _patch(cls, "process_weights_after_loading", make)
+    _patch(mod, "prepare_moe_mxfp4_layer_for_marlin", make)
 
 
 # ------------------------------------------------------------------------- moe block
