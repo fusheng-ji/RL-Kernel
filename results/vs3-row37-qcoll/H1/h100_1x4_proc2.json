@@ -1,0 +1,3236 @@
+{
+ "args": {
+  "device": "cuda",
+  "layers": "0,1",
+  "repeat": 2,
+  "seed": 20261215,
+  "small": false,
+  "tp": "1,2,4"
+ },
+ "digest": "af1f247e8d2a59ab31520dde750fd540328351a94bd62469fafeb73ef7181c29",
+ "digests": [
+  "af1f247e8d2a59ab31520dde750fd540328351a94bd62469fafeb73ef7181c29",
+  "af1f247e8d2a59ab31520dde750fd540328351a94bd62469fafeb73ef7181c29"
+ ],
+ "env": {
+  "capability": "9.0",
+  "cuda": "13.0",
+  "device": "NVIDIA H100",
+  "python": "3.12.15",
+  "torch": "2.13.0+cu130",
+  "world": 4
+ },
+ "gated_pass": true,
+ "name": "quantized_collectives_audit",
+ "not_claimed": [
+  "No bitwise property is claimed for any audit arm: INT8 rows and BF16 partial sums change the outputs, and the drift numbers are reports, not gates.",
+  "qkv_int8 measures the activation wire format only. The released consumer is a W4A8 INT8 tensor-core GEMM with checkpoint-derived W4 weights and an input smoothing vector; here the rows are dequantized to BF16 (smoothing = 1) and fed to the strict BF16 GEMM.",
+  "quantize_rows is a torch re-implementation of the released Triton rule; it is not bit-compared with the released kernel (not importable here).",
+  "moe_fused sums BF16 partials with the backend's reduce-scatter; on NCCL the order is chosen by NCCL and not fixed by this code, on gloo it is all_reduce + slice.",
+  "Bytes are logical payload received from other ranks (padding and protocol overhead excluded). Times are not measured.",
+  "Synthetic weights and inputs of the released Pro geometry; no real-weight arm.",
+  "The dense FFN reduce-scatter (released BF16 NCCL sum) is not an audit arm here: its drift is the released-recipe row already reported with the strict TP block.",
+  "SM90 results are only comparable with SM90 results; this report carries one architecture."
+ ],
+ "profile": "audit (report-only); the strict profile keeps BF16 collectives",
+ "reproducible": true,
+ "results": {
+  "config": {
+   "experts": 256,
+   "heads": 32,
+   "hidden": 4096,
+   "seed": 20261215,
+   "top_k": 8,
+   "tp_sizes_not_run": [
+    8
+   ],
+   "tp_sizes_run": [
+    1,
+    2,
+    4
+   ],
+   "video_tokens": 198
+  },
+  "gates": {
+   "arm_collective_counts_equal_strict": true,
+   "moe_fused_tp1_equals_strict": true,
+   "pass": true,
+   "selection_fails_closed": true,
+   "strict_counts_independent_of_tp": true,
+   "strict_never_calls_audit_arithmetic": true,
+   "strict_payloads_are_bf16_fp32": true
+  },
+  "tp": {
+   "1": {
+    "layer0": {
+     "arms": {
+      "moe_fused": {
+       "not_applicable": "dense layer has no MoE"
+      },
+      "qkv_int8": {
+       "bytes_vs_strict": {
+        "qkv_gather": {
+         "int8": 0,
+         "ratio": null,
+         "strict_bf16": 0
+        }
+       },
+       "collectives": {
+        "calls": {
+         "gather_quantized_rows": 1,
+         "gather_sequence": 7,
+         "heads_to_sequence": 2,
+         "reduce_scatter_sequence": 6
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32",
+         "int8+float32"
+        ],
+        "events": [
+         [
+          "gather_quantized_rows",
+          0,
+          "int8+float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "gather_quantized_rows": 0,
+         "gather_sequence": 0,
+         "heads_to_sequence": 0,
+         "reduce_scatter_sequence": 0
+        },
+        "total_calls": 16,
+        "total_recv_bytes": 0
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.8760616418087122,
+         "max_abs": 0.109375,
+         "rel_l2": 0.014574341855866759
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.8759679312657829,
+         "max_abs": 0.1082763671875,
+         "rel_l2": 0.014602421762721059
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.7632908676609849,
+         "max_abs": 0.125,
+         "rel_l2": 0.010455483096208133
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": null,
+        "video": null
+       },
+       "wire_roundtrip": {
+        "elements": 811008.0,
+        "frac_changed": 0.9189070884627525,
+        "max_abs": 0.0625,
+        "rel_l2": 0.014398370689489882
+       }
+      },
+      "qkv_int8+moe_fused": {
+       "not_applicable": "dense layer has no MoE"
+      }
+     },
+     "strict": {
+      "collectives": {
+       "calls": {
+        "gather_sequence": 8,
+        "heads_to_sequence": 2,
+        "reduce_scatter_sequence": 6
+       },
+       "dtypes": [
+        "bfloat16",
+        "float32"
+       ],
+       "events": [
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ]
+       ],
+       "recv_bytes": {
+        "gather_sequence": 0,
+        "heads_to_sequence": 0,
+        "reduce_scatter_sequence": 0
+       },
+       "total_calls": 16,
+       "total_recv_bytes": 0
+      }
+     }
+    },
+    "layer1": {
+     "arms": {
+      "moe_fused": {
+       "bytes_vs_strict": {
+        "moe_reduce_scatter": {
+         "fused_bf16": 0,
+         "ratio": null,
+         "strict_fp32": 0
+        }
+       },
+       "collectives": {
+        "calls": {
+         "all_reduce_tree": 2,
+         "gather_sequence": 8,
+         "heads_to_sequence": 2,
+         "reduce_scatter_bf16_fused": 2,
+         "reduce_scatter_sequence": 4
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32"
+        ],
+        "events": [
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "all_reduce_tree": 0,
+         "gather_sequence": 0,
+         "heads_to_sequence": 0,
+         "reduce_scatter_bf16_fused": 0,
+         "reduce_scatter_sequence": 0
+        },
+        "total_calls": 18,
+        "total_recv_bytes": 0
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": 1.0,
+        "video": 1.0
+       }
+      },
+      "qkv_int8": {
+       "bytes_vs_strict": {
+        "qkv_gather": {
+         "int8": 0,
+         "ratio": null,
+         "strict_bf16": 0
+        }
+       },
+       "collectives": {
+        "calls": {
+         "all_reduce_tree": 2,
+         "gather_quantized_rows": 1,
+         "gather_sequence": 7,
+         "heads_to_sequence": 2,
+         "reduce_scatter_sequence": 4,
+         "reduce_scatter_sequence_routes": 2
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32",
+         "int8+float32"
+        ],
+        "events": [
+         [
+          "gather_quantized_rows",
+          0,
+          "int8+float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence_routes",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence_routes",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "all_reduce_tree": 0,
+         "gather_quantized_rows": 0,
+         "gather_sequence": 0,
+         "heads_to_sequence": 0,
+         "reduce_scatter_sequence": 0,
+         "reduce_scatter_sequence_routes": 0
+        },
+        "total_calls": 18,
+        "total_recv_bytes": 0
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.8803304036458334,
+         "max_abs": 0.1171875,
+         "rel_l2": 0.015097266349397889
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.8801170888573232,
+         "max_abs": 0.125,
+         "rel_l2": 0.015116176237165338
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.8030044093276515,
+         "max_abs": 1.95703125,
+         "rel_l2": 0.08309807815582072
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": 1.0,
+        "video": 0.8434343338012695
+       },
+       "wire_roundtrip": {
+        "elements": 811008.0,
+        "frac_changed": 0.9231289950284091,
+        "max_abs": 0.0625,
+        "rel_l2": 0.01493204397676742
+       }
+      },
+      "qkv_int8+moe_fused": {
+       "bytes_vs_strict": {
+        "moe_reduce_scatter": {
+         "fused_bf16": 0,
+         "ratio": null,
+         "strict_fp32": 0
+        },
+        "qkv_gather": {
+         "int8": 0,
+         "ratio": null,
+         "strict_bf16": 0
+        }
+       },
+       "collectives": {
+        "calls": {
+         "all_reduce_tree": 2,
+         "gather_quantized_rows": 1,
+         "gather_sequence": 7,
+         "heads_to_sequence": 2,
+         "reduce_scatter_bf16_fused": 2,
+         "reduce_scatter_sequence": 4
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32",
+         "int8+float32"
+        ],
+        "events": [
+         [
+          "gather_quantized_rows",
+          0,
+          "int8+float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          0,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          0,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          0,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          0,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "all_reduce_tree": 0,
+         "gather_quantized_rows": 0,
+         "gather_sequence": 0,
+         "heads_to_sequence": 0,
+         "reduce_scatter_bf16_fused": 0,
+         "reduce_scatter_sequence": 0
+        },
+        "total_calls": 18,
+        "total_recv_bytes": 0
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.8803304036458334,
+         "max_abs": 0.1171875,
+         "rel_l2": 0.015097266349397889
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.8801170888573232,
+         "max_abs": 0.125,
+         "rel_l2": 0.015116176237165338
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.8030044093276515,
+         "max_abs": 1.95703125,
+         "rel_l2": 0.08309807815582072
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": 1.0,
+        "video": 0.8434343338012695
+       },
+       "wire_roundtrip": {
+        "elements": 811008.0,
+        "frac_changed": 0.9231289950284091,
+        "max_abs": 0.0625,
+        "rel_l2": 0.01493204397676742
+       }
+      }
+     },
+     "strict": {
+      "collectives": {
+       "calls": {
+        "all_reduce_tree": 2,
+        "gather_sequence": 8,
+        "heads_to_sequence": 2,
+        "reduce_scatter_sequence": 4,
+        "reduce_scatter_sequence_routes": 2
+       },
+       "dtypes": [
+        "bfloat16",
+        "float32"
+       ],
+       "events": [
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "all_reduce_tree",
+         0,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence_routes",
+         0,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "all_reduce_tree",
+         0,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence_routes",
+         0,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         0,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         0,
+         "float32"
+        ]
+       ],
+       "recv_bytes": {
+        "all_reduce_tree": 0,
+        "gather_sequence": 0,
+        "heads_to_sequence": 0,
+        "reduce_scatter_sequence": 0,
+        "reduce_scatter_sequence_routes": 0
+       },
+       "total_calls": 18,
+       "total_recv_bytes": 0
+      }
+     }
+    }
+   },
+   "2": {
+    "layer0": {
+     "arms": {
+      "moe_fused": {
+       "not_applicable": "dense layer has no MoE"
+      },
+      "qkv_int8": {
+       "bytes_vs_strict": {
+        "qkv_gather": {
+         "int8": 405900,
+         "ratio": 0.50048828125,
+         "strict_bf16": 811008
+        }
+       },
+       "collectives": {
+        "calls": {
+         "gather_quantized_rows": 1,
+         "gather_sequence": 7,
+         "heads_to_sequence": 2,
+         "reduce_scatter_sequence": 6
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32",
+         "int8+float32"
+        ],
+        "events": [
+         [
+          "gather_quantized_rows",
+          405900,
+          "int8+float32"
+         ],
+         [
+          "gather_sequence",
+          98304,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          311296,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          360448,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          184320,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          405504,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          212992,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          638976,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          360448,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          737280,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          811008,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          1622016,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          98304,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          212992,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          311296,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          638976,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "gather_quantized_rows": 405900,
+         "gather_sequence": 2351104,
+         "heads_to_sequence": 589824,
+         "reduce_scatter_sequence": 4063232
+        },
+        "total_calls": 16,
+        "total_recv_bytes": 7410060
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.8760616418087122,
+         "max_abs": 0.109375,
+         "rel_l2": 0.014574341855866757
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.8759679312657829,
+         "max_abs": 0.1082763671875,
+         "rel_l2": 0.014602421762721059
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.7632908676609849,
+         "max_abs": 0.125,
+         "rel_l2": 0.010455483096208133
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": null,
+        "video": null
+       },
+       "wire_roundtrip": {
+        "elements": 811008.0,
+        "frac_changed": 0.9189070884627525,
+        "max_abs": 0.0625,
+        "rel_l2": 0.014398370689489886
+       }
+      },
+      "qkv_int8+moe_fused": {
+       "not_applicable": "dense layer has no MoE"
+      }
+     },
+     "strict": {
+      "collectives": {
+       "calls": {
+        "gather_sequence": 8,
+        "heads_to_sequence": 2,
+        "reduce_scatter_sequence": 6
+       },
+       "dtypes": [
+        "bfloat16",
+        "float32"
+       ],
+       "events": [
+        [
+         "gather_sequence",
+         811008,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         98304,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         311296,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         360448,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         184320,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         405504,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         212992,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence",
+         638976,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         360448,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         737280,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         811008,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         1622016,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         98304,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         212992,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         311296,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         638976,
+         "float32"
+        ]
+       ],
+       "recv_bytes": {
+        "gather_sequence": 3162112,
+        "heads_to_sequence": 589824,
+        "reduce_scatter_sequence": 4063232
+       },
+       "total_calls": 16,
+       "total_recv_bytes": 7815168
+      }
+     }
+    },
+    "layer1": {
+     "arms": {
+      "moe_fused": {
+       "bytes_vs_strict": {
+        "moe_reduce_scatter": {
+         "fused_bf16": 1179648,
+         "ratio": 0.0625,
+         "strict_fp32": 18874368
+        }
+       },
+       "collectives": {
+        "calls": {
+         "all_reduce_tree": 2,
+         "gather_sequence": 8,
+         "heads_to_sequence": 2,
+         "reduce_scatter_bf16_fused": 2,
+         "reduce_scatter_sequence": 4
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32"
+        ],
+        "events": [
+         [
+          "gather_sequence",
+          811008,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          98304,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          311296,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          360448,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          184320,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          405504,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          212992,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          638976,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          360448,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          91136,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          368640,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          811008,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          202752,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          811008,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          98304,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          212992,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          311296,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          638976,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "all_reduce_tree": 293888,
+         "gather_sequence": 3162112,
+         "heads_to_sequence": 589824,
+         "reduce_scatter_bf16_fused": 1179648,
+         "reduce_scatter_sequence": 1703936
+        },
+        "total_calls": 18,
+        "total_recv_bytes": 6929408
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.22805477528089887,
+         "max_abs": 0.03125,
+         "rel_l2": 0.0023354372820013026
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.23120980310921718,
+         "max_abs": 0.0625,
+         "rel_l2": 0.0023481843079145017
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": 1.0,
+        "video": 1.0
+       }
+      },
+      "qkv_int8": {
+       "bytes_vs_strict": {
+        "qkv_gather": {
+         "int8": 405900,
+         "ratio": 0.50048828125,
+         "strict_bf16": 811008
+        }
+       },
+       "collectives": {
+        "calls": {
+         "all_reduce_tree": 2,
+         "gather_quantized_rows": 1,
+         "gather_sequence": 7,
+         "heads_to_sequence": 2,
+         "reduce_scatter_sequence": 4,
+         "reduce_scatter_sequence_routes": 2
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32",
+         "int8+float32"
+        ],
+        "events": [
+         [
+          "gather_quantized_rows",
+          405900,
+          "int8+float32"
+         ],
+         [
+          "gather_sequence",
+          98304,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          311296,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          360448,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          184320,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          405504,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          212992,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          638976,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          360448,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          91136,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence_routes",
+          5898240,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          811008,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          202752,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence_routes",
+          12976128,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          98304,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          212992,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          311296,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          638976,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "all_reduce_tree": 293888,
+         "gather_quantized_rows": 405900,
+         "gather_sequence": 2351104,
+         "heads_to_sequence": 589824,
+         "reduce_scatter_sequence": 1703936,
+         "reduce_scatter_sequence_routes": 18874368
+        },
+        "total_calls": 18,
+        "total_recv_bytes": 24219020
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.8803304036458334,
+         "max_abs": 0.1171875,
+         "rel_l2": 0.015097266349397887
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.8801170888573232,
+         "max_abs": 0.125,
+         "rel_l2": 0.015116176237165341
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.8030044093276515,
+         "max_abs": 1.95703125,
+         "rel_l2": 0.08309807815582072
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": 1.0,
+        "video": 0.8434343338012695
+       },
+       "wire_roundtrip": {
+        "elements": 811008.0,
+        "frac_changed": 0.9231289950284091,
+        "max_abs": 0.0625,
+        "rel_l2": 0.014932043976767418
+       }
+      },
+      "qkv_int8+moe_fused": {
+       "bytes_vs_strict": {
+        "moe_reduce_scatter": {
+         "fused_bf16": 1179648,
+         "ratio": 0.0625,
+         "strict_fp32": 18874368
+        },
+        "qkv_gather": {
+         "int8": 405900,
+         "ratio": 0.50048828125,
+         "strict_bf16": 811008
+        }
+       },
+       "collectives": {
+        "calls": {
+         "all_reduce_tree": 2,
+         "gather_quantized_rows": 1,
+         "gather_sequence": 7,
+         "heads_to_sequence": 2,
+         "reduce_scatter_bf16_fused": 2,
+         "reduce_scatter_sequence": 4
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32",
+         "int8+float32"
+        ],
+        "events": [
+         [
+          "gather_quantized_rows",
+          405900,
+          "int8+float32"
+         ],
+         [
+          "gather_sequence",
+          98304,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          311296,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          360448,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          184320,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          405504,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          212992,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          638976,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          360448,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          91136,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          368640,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          811008,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          202752,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          811008,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          98304,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          212992,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          311296,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          638976,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "all_reduce_tree": 293888,
+         "gather_quantized_rows": 405900,
+         "gather_sequence": 2351104,
+         "heads_to_sequence": 589824,
+         "reduce_scatter_bf16_fused": 1179648,
+         "reduce_scatter_sequence": 1703936
+        },
+        "total_calls": 18,
+        "total_recv_bytes": 6524300
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.8803304036458334,
+         "max_abs": 0.1171875,
+         "rel_l2": 0.015097266349397887
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.22805477528089887,
+         "max_abs": 0.03125,
+         "rel_l2": 0.0023354372820013026
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.8801170888573232,
+         "max_abs": 0.125,
+         "rel_l2": 0.015116176237165341
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.8038921934185606,
+         "max_abs": 1.953125,
+         "rel_l2": 0.0831056800940877
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": 1.0,
+        "video": 0.8434343338012695
+       },
+       "wire_roundtrip": {
+        "elements": 811008.0,
+        "frac_changed": 0.9231289950284091,
+        "max_abs": 0.0625,
+        "rel_l2": 0.014932043976767418
+       }
+      }
+     },
+     "strict": {
+      "collectives": {
+       "calls": {
+        "all_reduce_tree": 2,
+        "gather_sequence": 8,
+        "heads_to_sequence": 2,
+        "reduce_scatter_sequence": 4,
+        "reduce_scatter_sequence_routes": 2
+       },
+       "dtypes": [
+        "bfloat16",
+        "float32"
+       ],
+       "events": [
+        [
+         "gather_sequence",
+         811008,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         98304,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         311296,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         360448,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         184320,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         405504,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         212992,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence",
+         638976,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         360448,
+         "bfloat16"
+        ],
+        [
+         "all_reduce_tree",
+         91136,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence_routes",
+         5898240,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         811008,
+         "bfloat16"
+        ],
+        [
+         "all_reduce_tree",
+         202752,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence_routes",
+         12976128,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         98304,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         212992,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         311296,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         638976,
+         "float32"
+        ]
+       ],
+       "recv_bytes": {
+        "all_reduce_tree": 293888,
+        "gather_sequence": 3162112,
+        "heads_to_sequence": 589824,
+        "reduce_scatter_sequence": 1703936,
+        "reduce_scatter_sequence_routes": 18874368
+       },
+       "total_calls": 18,
+       "total_recv_bytes": 24624128
+      }
+     }
+    }
+   },
+   "4": {
+    "layer0": {
+     "arms": {
+      "moe_fused": {
+       "not_applicable": "dense layer has no MoE"
+      },
+      "qkv_int8": {
+       "bytes_vs_strict": {
+        "qkv_gather": {
+         "int8": 606800,
+         "ratio": 0.50048828125,
+         "strict_bf16": 1212416
+        }
+       },
+       "collectives": {
+        "calls": {
+         "gather_quantized_rows": 1,
+         "gather_sequence": 7,
+         "heads_to_sequence": 2,
+         "reduce_scatter_sequence": 6
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32",
+         "int8+float32"
+        ],
+        "events": [
+         [
+          "gather_quantized_rows",
+          606800,
+          "int8+float32"
+         ],
+         [
+          "gather_sequence",
+          147456,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          466944,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          540672,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          141312,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          307200,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          344064,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          983040,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          540672,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          1130496,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          1212416,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          2457600,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          147456,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          344064,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          466944,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          983040,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "gather_quantized_rows": 606800,
+         "gather_sequence": 3522560,
+         "heads_to_sequence": 448512,
+         "reduce_scatter_sequence": 6242304
+        },
+        "total_calls": 16,
+        "total_recv_bytes": 10820176
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.8760616418087122,
+         "max_abs": 0.109375,
+         "rel_l2": 0.014574341855866757
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.8759679312657829,
+         "max_abs": 0.1082763671875,
+         "rel_l2": 0.01460242176272106
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.7632908676609849,
+         "max_abs": 0.125,
+         "rel_l2": 0.010455483096208133
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": null,
+        "video": null
+       },
+       "wire_roundtrip": {
+        "elements": 811008.0,
+        "frac_changed": 0.9189070884627525,
+        "max_abs": 0.0625,
+        "rel_l2": 0.014398370689489882
+       }
+      },
+      "qkv_int8+moe_fused": {
+       "not_applicable": "dense layer has no MoE"
+      }
+     },
+     "strict": {
+      "collectives": {
+       "calls": {
+        "gather_sequence": 8,
+        "heads_to_sequence": 2,
+        "reduce_scatter_sequence": 6
+       },
+       "dtypes": [
+        "bfloat16",
+        "float32"
+       ],
+       "events": [
+        [
+         "gather_sequence",
+         1212416,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         147456,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         466944,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         540672,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         141312,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         307200,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         344064,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence",
+         983040,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         540672,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         1130496,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         1212416,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         2457600,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         147456,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         344064,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         466944,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         983040,
+         "float32"
+        ]
+       ],
+       "recv_bytes": {
+        "gather_sequence": 4734976,
+        "heads_to_sequence": 448512,
+        "reduce_scatter_sequence": 6242304
+       },
+       "total_calls": 16,
+       "total_recv_bytes": 11425792
+      }
+     }
+    },
+    "layer1": {
+     "arms": {
+      "moe_fused": {
+       "bytes_vs_strict": {
+        "moe_reduce_scatter": {
+         "fused_bf16": 1794048,
+         "ratio": 0.0625,
+         "strict_fp32": 28704768
+        }
+       },
+       "collectives": {
+        "calls": {
+         "all_reduce_tree": 2,
+         "gather_sequence": 8,
+         "heads_to_sequence": 2,
+         "reduce_scatter_bf16_fused": 2,
+         "reduce_scatter_sequence": 4
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32"
+        ],
+        "events": [
+         [
+          "gather_sequence",
+          1212416,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          147456,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          466944,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          540672,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          141312,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          307200,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          344064,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          983040,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          540672,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          273408,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          565248,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          1212416,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          608256,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          1228800,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          147456,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          344064,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          466944,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          983040,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "all_reduce_tree": 881664,
+         "gather_sequence": 4734976,
+         "heads_to_sequence": 448512,
+         "reduce_scatter_bf16_fused": 1794048,
+         "reduce_scatter_sequence": 2654208
+        },
+        "total_calls": 18,
+        "total_recv_bytes": 10513408
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.26323571365870785,
+         "max_abs": 0.0625,
+         "rel_l2": 0.0026100059122103427
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.26420331242108586,
+         "max_abs": 0.0625,
+         "rel_l2": 0.00260213153828523
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": 1.0,
+        "video": 1.0
+       }
+      },
+      "qkv_int8": {
+       "bytes_vs_strict": {
+        "qkv_gather": {
+         "int8": 606800,
+         "ratio": 0.50048828125,
+         "strict_bf16": 1212416
+        }
+       },
+       "collectives": {
+        "calls": {
+         "all_reduce_tree": 2,
+         "gather_quantized_rows": 1,
+         "gather_sequence": 7,
+         "heads_to_sequence": 2,
+         "reduce_scatter_sequence": 4,
+         "reduce_scatter_sequence_routes": 2
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32",
+         "int8+float32"
+        ],
+        "events": [
+         [
+          "gather_quantized_rows",
+          606800,
+          "int8+float32"
+         ],
+         [
+          "gather_sequence",
+          147456,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          466944,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          540672,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          141312,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          307200,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          344064,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          983040,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          540672,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          273408,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence_routes",
+          9043968,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          1212416,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          608256,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence_routes",
+          19660800,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          147456,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          344064,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          466944,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          983040,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "all_reduce_tree": 881664,
+         "gather_quantized_rows": 606800,
+         "gather_sequence": 3522560,
+         "heads_to_sequence": 448512,
+         "reduce_scatter_sequence": 2654208,
+         "reduce_scatter_sequence_routes": 28704768
+        },
+        "total_calls": 18,
+        "total_recv_bytes": 36818512
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.8803304036458334,
+         "max_abs": 0.1171875,
+         "rel_l2": 0.015097266349397889
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.8801170888573232,
+         "max_abs": 0.125,
+         "rel_l2": 0.015116176237165338
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.8030044093276515,
+         "max_abs": 1.95703125,
+         "rel_l2": 0.08309807815582072
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": 1.0,
+        "video": 0.8434343338012695
+       },
+       "wire_roundtrip": {
+        "elements": 811008.0,
+        "frac_changed": 0.9231289950284091,
+        "max_abs": 0.0625,
+        "rel_l2": 0.014932043976767418
+       }
+      },
+      "qkv_int8+moe_fused": {
+       "bytes_vs_strict": {
+        "moe_reduce_scatter": {
+         "fused_bf16": 1794048,
+         "ratio": 0.0625,
+         "strict_fp32": 28704768
+        },
+        "qkv_gather": {
+         "int8": 606800,
+         "ratio": 0.50048828125,
+         "strict_bf16": 1212416
+        }
+       },
+       "collectives": {
+        "calls": {
+         "all_reduce_tree": 2,
+         "gather_quantized_rows": 1,
+         "gather_sequence": 7,
+         "heads_to_sequence": 2,
+         "reduce_scatter_bf16_fused": 2,
+         "reduce_scatter_sequence": 4
+        },
+        "dtypes": [
+         "bfloat16",
+         "float32",
+         "int8+float32"
+        ],
+        "events": [
+         [
+          "gather_quantized_rows",
+          606800,
+          "int8+float32"
+         ],
+         [
+          "gather_sequence",
+          147456,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          466944,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          540672,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          141312,
+          "bfloat16"
+         ],
+         [
+          "heads_to_sequence",
+          307200,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          344064,
+          "float32"
+         ],
+         [
+          "reduce_scatter_sequence",
+          983040,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          540672,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          273408,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          565248,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          1212416,
+          "bfloat16"
+         ],
+         [
+          "all_reduce_tree",
+          608256,
+          "float32"
+         ],
+         [
+          "reduce_scatter_bf16_fused",
+          1228800,
+          "bfloat16"
+         ],
+         [
+          "gather_sequence",
+          147456,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          344064,
+          "float32"
+         ],
+         [
+          "gather_sequence",
+          466944,
+          "bfloat16"
+         ],
+         [
+          "reduce_scatter_sequence",
+          983040,
+          "float32"
+         ]
+        ],
+        "recv_bytes": {
+         "all_reduce_tree": 881664,
+         "gather_quantized_rows": 606800,
+         "gather_sequence": 3522560,
+         "heads_to_sequence": 448512,
+         "reduce_scatter_bf16_fused": 1794048,
+         "reduce_scatter_sequence": 2654208
+        },
+        "total_calls": 18,
+        "total_recv_bytes": 9907792
+       },
+       "drift": {
+        "audio": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "av": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_k": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "caption_kv_v": {
+         "elements": 315392.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_ak": {
+         "elements": 102400.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "raw_k": {
+         "elements": 811008.0,
+         "frac_changed": 0.8803304036458334,
+         "max_abs": 0.1171875,
+         "rel_l2": 0.015097266349397889
+        },
+        "reference_kv_k": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "reference_kv_v": {
+         "elements": 364544.0,
+         "frac_changed": 0.0,
+         "max_abs": 0.0,
+         "rel_l2": 0.0
+        },
+        "refs": {
+         "elements": 364544.0,
+         "frac_changed": 0.26323571365870785,
+         "max_abs": 0.0625,
+         "rel_l2": 0.0026100059122103427
+        },
+        "v": {
+         "elements": 811008.0,
+         "frac_changed": 0.8801170888573232,
+         "max_abs": 0.125,
+         "rel_l2": 0.015116176237165338
+        },
+        "video": {
+         "elements": 811008.0,
+         "frac_changed": 0.8045284386837122,
+         "max_abs": 1.95703125,
+         "rel_l2": 0.08310767326898578
+        }
+       },
+       "router_index_sets_agree": {
+        "refs": 1.0,
+        "video": 0.8434343338012695
+       },
+       "wire_roundtrip": {
+        "elements": 811008.0,
+        "frac_changed": 0.9231289950284091,
+        "max_abs": 0.0625,
+        "rel_l2": 0.014932043976767418
+       }
+      }
+     },
+     "strict": {
+      "collectives": {
+       "calls": {
+        "all_reduce_tree": 2,
+        "gather_sequence": 8,
+        "heads_to_sequence": 2,
+        "reduce_scatter_sequence": 4,
+        "reduce_scatter_sequence_routes": 2
+       },
+       "dtypes": [
+        "bfloat16",
+        "float32"
+       ],
+       "events": [
+        [
+         "gather_sequence",
+         1212416,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         147456,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         466944,
+         "bfloat16"
+        ],
+        [
+         "gather_sequence",
+         540672,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         141312,
+         "bfloat16"
+        ],
+        [
+         "heads_to_sequence",
+         307200,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         344064,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence",
+         983040,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         540672,
+         "bfloat16"
+        ],
+        [
+         "all_reduce_tree",
+         273408,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence_routes",
+         9043968,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         1212416,
+         "bfloat16"
+        ],
+        [
+         "all_reduce_tree",
+         608256,
+         "float32"
+        ],
+        [
+         "reduce_scatter_sequence_routes",
+         19660800,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         147456,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         344064,
+         "float32"
+        ],
+        [
+         "gather_sequence",
+         466944,
+         "bfloat16"
+        ],
+        [
+         "reduce_scatter_sequence",
+         983040,
+         "float32"
+        ]
+       ],
+       "recv_bytes": {
+        "all_reduce_tree": 881664,
+        "gather_sequence": 4734976,
+        "heads_to_sequence": 448512,
+        "reduce_scatter_sequence": 2654208,
+        "reduce_scatter_sequence_routes": 28704768
+       },
+       "total_calls": 18,
+       "total_recv_bytes": 37424128
+      }
+     }
+    }
+   }
+  }
+ },
+ "row": 37,
+ "schema": "rlkernel.vs3.row37_quantized_collectives_audit.v1"
+}
