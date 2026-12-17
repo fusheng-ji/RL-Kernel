@@ -81,24 +81,29 @@ def _identity(weights: Path, layers: int) -> dict:
 
 
 def _rollout_equivalence(fx, inputs, kernels, adapter, tensors) -> dict:
+    """Velocity / latent bytes and noise digests against ``streaming.rollout``'s own ledger."""
     from rl_engine.models.vidu_s3 import streaming as S
-    from rl_engine.validation.models.vidu_s3_trajectory import EntryKey
+    from rl_engine.validation.models.vidu_s3_trajectory import EntryKey, tensor_digest
 
     ro = S.rollout(fx, inputs, kernels=kernels, keep=True, record_layers=False)
+    noise = {e.key.chunk: e.digest for e in ro.ledger.noise}  # the ledger keeps noise digests only
     mismatches = []
     for index in range(adapter.num_steps):
         chunk, step = adapter.chunk_step(index)
-        pairs = [
-            (f"{index}.{n}.video", EntryKey(chunk, step, -1, "video", n))
-            for n in ("velocity", "latent")
-        ]
-        if step == adapter.evals:
-            pairs.append((f"{index}.draw.video", EntryKey(chunk, -1, -1, "noise", "chunk_noise")))
-        for ours, key in pairs:
-            want = ro.ledger.tensor(key)
-            if want is None or not torch.equal(want.cpu(), tensors[ours].cpu()):
-                mismatches.append(ours)
-    return {"compared_steps": adapter.num_steps, "mismatches": mismatches, "pass": not mismatches}
+        for n in ("velocity", "latent"):
+            want = ro.ledger.tensor(EntryKey(chunk, step, -1, "video", n))
+            if want is None or not torch.equal(want.cpu(), tensors[f"{index}.{n}.video"].cpu()):
+                mismatches.append(f"{index}.{n}.video")
+        if step == adapter.evals and noise.get(chunk) != tensor_digest(
+            tensors[f"{index}.draw.video"]
+        ):
+            mismatches.append(f"{index}.draw.video")
+    return {
+        "compared_steps": adapter.num_steps,
+        "compared_noise_draws": len(noise),
+        "mismatches": mismatches,
+        "pass": not mismatches and len(noise) == inputs.num_chunks - 1,
+    }
 
 
 def main() -> None:

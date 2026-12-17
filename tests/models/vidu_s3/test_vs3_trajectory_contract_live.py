@@ -11,7 +11,7 @@ from rl_engine.contracts.trajectory import comparison as cmp
 from rl_engine.models.vidu_s3 import streaming as S
 from rl_engine.models.vidu_s3.joint_attention import JointAttention
 from rl_engine.reference.vidu_s3.block import GOLDEN, Kernels
-from rl_engine.validation.models.vidu_s3_trajectory import EntryKey
+from rl_engine.validation.models.vidu_s3_trajectory import EntryKey, tensor_digest
 from rl_engine.validation.trajectory import replay as rp
 from rl_engine.validation.trajectory.adapters.vidu_s3_live import ViduS3MiniLiveAdapter
 
@@ -65,8 +65,8 @@ def test_capture_equals_streaming_rollout_bitwise(session, reference):
             got = tensors[f"{index}.{name}.video"]
             assert want is not None and torch.equal(want.cpu(), got), (index, name)
         if step == a.evals:
-            noise = ro.ledger.tensor(EntryKey(chunk, -1, -1, "noise", "chunk_noise"))
-            assert noise is None or torch.equal(noise.cpu(), tensors[f"{index}.draw.video"])
+            noise = {e.key.chunk: e.digest for e in ro.ledger.noise}
+            assert noise[chunk] == tensor_digest(tensors[f"{index}.draw.video"]), index
 
 
 @pytest.mark.parametrize("mode", ["forced", "free_running"])
