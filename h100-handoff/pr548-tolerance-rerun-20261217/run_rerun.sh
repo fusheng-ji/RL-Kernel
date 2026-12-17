@@ -11,17 +11,23 @@
 #   bash run_rerun.sh <src> <trainer-python> <checkpoint> <ref> <step3 results> <out dir>
 # <src>: clean checkout at 0f2cc3e05. <ref>: the frozen reference directory step 3 used (it holds
 # acceptance.json). <step3 results>: step 3's `candidate-report-only` directory. <out dir>: new.
-# Environment (optional): JOBS=4 comparisons at a time, CAP_COMPARE=7200 seconds each.
+# Environment (optional): JOBS=4 comparisons at a time, CAP_COMPARE=7200 seconds each,
+# RESUME=1 to continue in an existing <out dir>: comparisons whose .json exists are skipped
+# (compare_fixed writes its output only when it finishes, so a killed one has none).
 set -uo pipefail
 src=$1 python_bin=$2 checkpoint=$3 ref=$4 results=$5 out=$6
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 expected=0f2cc3e05afff146c406d2d7ae086c345b194c91
 JOBS=${JOBS:-4} CAP_COMPARE=${CAP_COMPARE:-7200}
-[[ ! -e $out ]] || { echo "out dir exists" >&2; exit 2; }
+RESUME=${RESUME:-0}
+[[ ! -e $out || $RESUME == 1 ]] || { echo "out dir exists (RESUME=1 to continue)" >&2; exit 2; }
 cd "$src" || exit 2
 [[ $(git rev-parse HEAD) == "$expected" ]] || { echo "<src> is not at $expected" >&2; exit 2; }
 [[ -z $(git status --porcelain --untracked-files=no) ]] || { echo "source tree is not clean" >&2; exit 2; }
 mkdir -p "$out"
+if [[ -f $out/commit.txt && $(cat "$out/commit.txt") != "$expected" ]]; then
+  echo "out dir was started at another commit" >&2; exit 2
+fi
 git rev-parse HEAD > "$out/commit.txt"
 sha256sum "$ref/acceptance.json" | cut -d' ' -f1 > "$out/acceptance-sha256.txt"
 export PYTHONPATH="$src" PYTHONNOUSERSITE=1 CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4
@@ -46,11 +52,13 @@ for engine in megatron deepspeed; do
     fi
   done
 done
-log "begin: $(wc -l < "$jobs_file") comparisons, $JOBS at a time, cap ${CAP_COMPARE}s each"
+log "begin: $(wc -l < "$jobs_file") comparisons, $JOBS at a time, cap ${CAP_COMPARE}s each, resume $RESUME"
 
 compare() {  # <name> <left> <right> <bounds> <flag>
   local name=$1 flag=()
   [[ $5 == - ]] || flag=("$5")
+  if [[ -f $out/$name.json ]]; then log "skip $name (output exists)"; return 0; fi
+  rm -f "$out/$name.rc" "$out/$name.seconds"
   log "begin $name"
   local t0=$(date +%s)
   timeout --signal=TERM --kill-after=120 "$CAP_COMPARE" "$python_bin" \
