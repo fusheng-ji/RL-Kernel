@@ -1,0 +1,78 @@
+mode=strict capture=window concurrency=24 cpu_sampling=True
+tokens/s untraced=518.1275 traced=492.76375 running=[24]
+steps=163 step_us=48760.3 busy_us=46292.2 idle_us=2468.1 (traced; node tracing adds overhead)
+inter-graph gap us {"mean": 1203.927472392638, "median": 1204.226, "p90": 1209.634}
+host sync calls/step=1.00 us/step=32596.0
+kernels/step in graph=5052.0 outside=31.0
+
+family                          us/step  kernels/step
+attention                        6310.0          96.0
+router                           2022.9         144.0
+moe_expert_gemm                 21382.8         335.1
+dense_gemm                       3594.0         416.9
+attnres_norm_gate                4002.5         842.0
+conv_cache_gather_scatter        2896.0        1022.0
+lm_head                          1247.4           3.0
+logprob                             0.0           0.0
+other                            4570.1        2224.0
+
+top kernels: us/step, launches/step, family, name, shape
+  20853.6    95.5 moe_expert_gemm            device_kernel [grid 132x1x1 block 384x1x1]
+   5909.9    48.0 attention                  _ink2_attn_fwd_kernel [grid 49x8x1 block 128x1x1]
+   3266.7   208.5 dense_gemm                 device_kernel [grid 132x1x1 block 384x1x1]
+   1400.5    96.0 attnres_norm_gate          _blend_kernel [grid 1x18x1 block 128x1x1]
+   1275.6    48.0 router                     radixSortKVInPlace [grid 1x1x1 block 32x1x1]
+   1168.1   737.0 other                      elementwise_kernel [grid 1x1x1 block 128x1x1]
+   1164.9   192.0 attnres_norm_gate          _skinny_partial_kernel [grid 1x4x1 block 128x1x1]
+   1017.1   349.0 conv_cache_gather_scatter  index_elementwise_kernel [grid 144x1x1 block 128x1x1]
+    947.2   192.0 conv_cache_gather_scatter  _short_conv_fwd_kernel [grid 1x8x1 block 128x1x1]
+    932.8    48.0 other                      CatArrayBatchedCopy_vectorized [grid 4224x4x1 block 128x1x1]
+    759.4     1.0 lm_head                    _lm_head_stats_kernel [grid 1x64x1 block 256x1x1]
+    677.8    48.0 router                     _grouped_gemm_kernel [grid 132x1x1 block 256x1x1]
+    636.9   521.0 other                      vectorized_elementwise_kernel [grid 1x1x1 block 128x1x1]
+    491.4   242.0 other                      searchsorted_cuda_kernel [grid 1x1x1 block 24x1x1]
+    483.3     1.0 lm_head                    _grouped_gemm_kernel [grid 132x1x1 block 256x1x1]
+    468.2   240.0 conv_cache_gather_scatter  vectorized_gather_kernel [grid 24x2x1 block 256x1x1]
+    452.6    88.0 attnres_norm_gate          _attn_res_fwd1_kernel [grid 24x1x1 block 128x1x1]
+    400.0    48.0 attention                  _rel_proj_fwd_kernel [grid 18x4x1 block 128x1x1]
+    361.7   192.0 conv_cache_gather_scatter  _next_state_kernel [grid 24x8x1 block 128x1x1]
+    349.0   395.0 other                      elementwise_kernel_with_index [grid 1x1x1 block 64x1x1]
+    327.2   208.4 dense_gemm                 prepare_grouped_gemm_data [grid 1x1x1 block 1x1x1]
+    303.6    48.0 other                      warpMergeSortKVInPlace [grid 24x1x1 block 32x1x1]
+    239.6   144.0 attnres_norm_gate          _clip_fwd_kernel [grid 36x1x1 block 128x1x1]
+    228.5     1.0 other                      triton_red_fused__to_copy_add__4... [grid 24x1x1 block 512x1x1]
+    217.4    32.0 attnres_norm_gate          _attn_res_fwd_kernel [grid 24x1x1 block 128x1x1]
+    214.2    96.0 attnres_norm_gate          _rstd_kernel [grid 24x1x1 block 256x1x1]
+    186.7    96.0 other                      _fold_kernel [grid 1x1x1 block 128x1x1]
+    176.0    96.0 attnres_norm_gate          _out_norm_kernel [grid 1x18x1 block 128x1x1]
+    166.1   120.0 other                      unrolled_elementwise_kernel [grid 1x1x1 block 128x1x1]
+    165.0    48.0 moe_expert_gemm            _softcap_swiglu_kernel [grid 216x1x1 block 128x1x1]
+    161.5    95.6 moe_expert_gemm            prepare_grouped_gemm_data [grid 1x1x1 block 128x1x1]
+    125.7    48.0 moe_expert_gemm            _merge_fwd_kernel [grid 24x5x1 block 128x1x1]
+    101.8    49.0 conv_cache_gather_scatter  _scatter_gather_elementwise_kernel [grid 1x1x1 block 128x1x1]
+     77.0    48.0 moe_expert_gemm            _block_schedule_kernel [grid 129x1x1 block 128x1x1]
+     73.7    48.0 attnres_norm_gate          _residual_kernel [grid 54x1x1 block 128x1x1]
+     69.4    48.0 router                     vectorized_elementwise_kernel [grid 3x1x1 block 128x1x1]
+     63.7    50.0 attnres_norm_gate          _rms_fwd_kernel [grid 12x1x1 block 256x1x1]
+     60.8     1.0 other                      cunn_SoftMaxForward [grid 24x1x1 block 1024x1x1]
+     12.3     1.0 other                      CatArrayBatchedCopy [grid 264x48x1 block 512x1x1]
+     11.2     1.0 other                      murmur_hash32_kernel [grid 24x197x1 block 128x1x1]
+
+host CUDA calls: count/step, us/step, name
+    1.00    32596.0 cudaEventSynchronize
+    1.00    10668.8 cudaGraphLaunch
+   21.00      239.2 cudaLaunchKernel
+   36.00       95.6 cudaEventQuery
+    6.00       94.2 cudaMemcpyAsync
+    6.00       64.9 cuLaunchKernelEx
+    3.00       23.2 cuLaunchKernel
+    6.00       20.4 cudaEventRecordWithFlags
+    1.00       16.1 cudaLaunchKernelExC
+    3.00       10.6 cudaStreamWaitEvent
+   12.00       10.1 cudaStreamIsCapturing
+   21.00        9.7 cuKernelGetName
+    3.00        6.7 cudaEventCreateWithFlags
+    3.00        5.2 cudaEventDestroy
+    2.00        4.0 cudaEventRecord
+
+CPU leaf samples in window: 0
