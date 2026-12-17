@@ -312,9 +312,12 @@ def main() -> None:
         if total < 150 * 2**30:
             result["not_run"].append("fp32_reference: needs about 135 GB of GPU memory")
         else:
-            del model
+            del a, model  # the last arm's adapter still holds the bf16 model
             gc.collect()
             torch.cuda.empty_cache()
+            left = torch.cuda.memory_allocated()
+            if left > 4 * 2**30:
+                raise RuntimeError(f"{left / 2**30:.1f} GiB still allocated before the FP32 load")
             result["e_quality"] = _fp32_quality(
                 load(torch.float32), base, noise, identity, grids, args, refs
             )
