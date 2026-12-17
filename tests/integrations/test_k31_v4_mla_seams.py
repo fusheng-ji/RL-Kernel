@@ -155,7 +155,8 @@ def test_trainer_packed_equals_rollout_chunked_prefill_and_decode(cpu_kernels, m
     monkeypatch.setattr(strict_full, "_active", lambda op: True)
     monkeypatch.setattr(strict_full, "_visit", lambda *a, **k: None)
     monkeypatch.setattr(full_seams, "_on", lambda seam: True)
-    monkeypatch.setattr(full_seams, "_bump", lambda seam: None)
+    bumps: list[str] = []
+    monkeypatch.setattr(full_seams, "_bump", bumps.append)
     monkeypatch.setattr(full_seams, "_CACHES", full_seams._RequestCaches())
 
     w = _weights()
@@ -188,3 +189,10 @@ def test_trainer_packed_equals_rollout_chunked_prefill_and_decode(cpu_kernels, m
     assert torch.equal(got.view(torch.int16), want.view(torch.int16))
     # top-k is smaller than the later rows' key ranges, so selection is exercised
     assert la > TOPK and lb > TOPK
+    # ledger: 5 forwards over 6 request chunks; the MLA seam's own q_a / kv_a norms (the
+    # rmsnorm kernel) and stable top-k (dsa_topk_select) count under those seams too
+    assert {s: bumps.count(s) for s in ("mla", "rmsnorm", "dsa_topk")} == {
+        "mla": 5,
+        "rmsnorm": 10,
+        "dsa_topk": 6,
+    }

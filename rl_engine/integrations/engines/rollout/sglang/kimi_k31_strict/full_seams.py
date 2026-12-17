@@ -852,6 +852,11 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
         latent = sm.mla_latent(
             x, lambda _v: qkv_a[:, q_lora:].contiguous(), attn.kv_a_layernorm.weight, d
         )
+        # q_a_layernorm / kv_a_layernorm ran above as the rmsnorm seam's kernel
+        # (``_C.rmsnorm_forward``) on the modules' weights, not as module calls: count them
+        # where the ledger expects one call per installed norm and forward
+        _bump("rmsnorm")
+        _bump("rmsnorm")
         ind = attn.indexer
         wk, wproj = _indexer_weights(ind, d.idx_dim)
         q8, w_eff, k8, ksc = sm.indexer_payload(
@@ -883,6 +888,7 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
                 p + 1,
                 d.topk,
             )
+            _bump("dsa_topk")  # the #932 stable top-k (dsa_topk_select), not SGLang's topk_func
             o[r0 : r0 + n] = sm.sparse_attention(q4[r0 : r0 + n], k_tab, v_tab, idx, scale=d.scale)
         gp, _ = attn.g_proj(x)
         gated = sm.mla_gated_output(o, gp, d)
