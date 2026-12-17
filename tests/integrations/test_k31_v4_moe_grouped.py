@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 RL-Kernel Contributors
+"""The rollout's grouped strict experts equal the per-expert strict experts, bitwise.
+
+``full_seams._experts_partials`` runs every (token, slot) of a layer in a few grouped
+det-GEMMs (groups = (adapter, expert), padded to 128-row tiles). Reference: one
+``sm.expert_mlp_partial`` per (token, slot) on that expert's dequantized weights and LoRA.
+
+On the CPU the det-GEMM is the K-tree fake (``test_k31_v4_lora_seams``) and the grouped GEMM
+its per-group loop; on the GPU both are the real kernels (``det_gemm_fwd_rhs_transposed`` vs
+``det_gemm_grouped_rhs_transposed``), which ``test_grouped_kernel_equals_per_group`` also pins
+shape by shape (SM90 tiles and the naive fallback).
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+
+import pytest
+import torch
+
+from rl_engine.integrations.common import kimi_k31_strict_math as sm
+
+from .test_k31_v4_lora_seams import _situ, _tree_linear
+
+LAT, INTER, E, TOPK, R = 64, 128, 6, 2, 32
+SCALES = (2.0, 4.0)
+
+
+def _rand(g, *shape, s=0.5, device="cpu"):
+    return (torch.randn(*shape, generator=g) * s).to(torch.bfloat16).to(device)
+
+
+def _case(device: str, t: int, seed: int = 0):
+    g = torch.Generator().manual_seed(seed)
+
+    def u8(*shape, lo=0, hi=256):
+        return torch.randint(lo, hi, shape, generator=g, dtype=torch.uint8).to(device)
+
+    raw = (u8(E, 2 * INTER, LAT // 2), u8(E, 2 * INTER, LAT // 32, lo=122, hi=129),
+           u8(E, LAT, INTER // 2), u8(E, LAT, INTER // 32, lo=122, hi=129))  # fmt: skip
+    # two adapter slots (0 and 2), slot 1 is a rank-0 base slot; shared-outer A of gate/up
+    gu_a = _rand(g, 3, 1, 2 * R, LAT, device=device)
+    gu_b = torch.stack([_rand(g, E, 2 * INTER, R, s=0.2) * s for s in (SCALES[0], 1, SCALES[1])])
+    d_a = _rand(g, 3, E, R, INTER, device=device)
+    x = _rand(g, t, LAT, s=1.0, device=device)
+    ids = torch.stack([torch.randperm(E, generator=g)[:TOPK] for _ in range(t)])
+    ids[0, 1] = -1  # a padded slot: no expert
+    ids[1, 0] = E  # another rank's expert
+    experts = types.SimpleNamespace(
+        gate_up_lora_a_weights=gu_a, gate_up_lora_b_weights=gu_b.to(device),
+        down_lora_a_weights=d_a,
+    )  # fmt: skip
+    tok = torch.arange(t)
+    adapters = [(0, SCALES[0], tok[tok % 3 == 0].to(device)),
+                (2, SCALES[1], tok[tok % 3 == 1].to(device))]  # fmt: skip
+    return x, ids.to(device), raw, experts, adapters
+
+
+def _reference(x, ids, raw, experts, adapters):
+    w13, s13, w2, s2 = raw
+    t, k = ids.shape
+    out = x.new_zeros((t, k, LAT))
+    inner = x.new_zeros((t, k, R))
+    which = {}
+    for i, (slot, scale, rows) in enumerate(adapters):
+        for r in rows.tolist():
+            which[r] = (slot, scale)
+    for tok in range(t):
+        for j in range(k):
+            e = int(ids[tok, j])
+            if not 0 <= e < E:
+                continue
+            w13e = sm.dequant_mxfp4(w13[e], s13[e], LAT)
+            w2e = sm.dequant_mxfp4(w2[e], s2[e], INTER)
+            lora = None
+            if tok in which:
+                slot, scale = which[tok]
+                gb = experts.gate_up_lora_b_weights[slot, e] / scale
+                lora = sm.ExpertLoRA(
+                    a13=experts.gate_up_lora_a_weights[slot, 0],
+                    b1=gb[:INTER], b3=gb[INTER:], a2=experts.down_lora_a_weights[slot, e],
+                    scale=scale,
+                )  # fmt: skip
+            o, a2x = sm.expert_mlp_partial(
+                x[tok : tok + 1], w13e[:INTER], w13e[INTER:], w2e,
+                sm.SITU_BETA, sm.SITU_LINEAR_BETA, lora,
+            )  # fmt: skip
+            out[tok, j] = o[0]
+            if a2x is not None:
+                inner[tok, j] = a2x[0]
+    return out, inner
+
+
+def _bits(t):
+    return t.contiguous().view(torch.int16)
+
+
+@pytest.fixture
+def full_seams(monkeypatch):
+    for name in ("sglang", "sglang.srt"):
+        monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
+    from rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict import full_seams as fs
+
+    monkeypatch.setattr(fs, "GROUP_CHUNK", 2)  # several chunks, adapter runs split across them
+    return fs
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_grouped_partials_equal_per_expert(full_seams, monkeypatch, device):
+    if device == "cuda":
+        if not torch.cuda.is_available():
+            pytest.skip("no GPU")
+        from rl_engine.backends.extension import _C
+
+        if not hasattr(_C, "det_gemm_grouped_rhs_transposed"):
+            pytest.fail("rl_engine._C lacks det_gemm_grouped_rhs_transposed: rebuild it")
+    else:
+        monkeypatch.setattr(sm, "det_tree_linear", _tree_linear)
+        monkeypatch.setattr(sm, "situ", _situ)
+    t = 140  # with top-2 over 6 experts some groups pass 128 rows (two tiles)
+    x, ids, raw, experts, adapters = _case(device, t)
+    out, inner, r = full_seams._experts_partials(x, ids, raw, experts, adapters)
+    want_out, want_inner = _reference(x, ids, raw, experts, adapters)
+    assert r == R
+    assert torch.equal(_bits(out), _bits(want_out))
+    assert torch.equal(_bits(inner), _bits(want_inner))
+    assert out.abs().sum() > 0 and inner.abs().sum() > 0
+
+
+@pytest.mark.parametrize(
+    "n,k",
+    [(768, 3584), (3584, 384), (384, 32), (64, 3584), (32, 384), (48, 96)],  # last two: naive
+)
+def test_grouped_kernel_equals_per_group(n, k):
+    if not torch.cuda.is_available():
+        pytest.skip("no GPU")
+    from rl_engine.backends.extension import _C
+
+    g = torch.Generator(device="cuda").manual_seed(n + k)
+    sizes = [1, 130, 5, 128]
+    padded = [(c + 127) // 128 * 128 for c in sizes]
+    w = (torch.randn(len(sizes), n, k, generator=g, device="cuda") * 0.3).to(torch.bfloat16)
+    x = torch.zeros(sum(padded), k, device="cuda", dtype=torch.bfloat16)
+    rg = torch.repeat_interleave(
+        torch.arange(len(sizes), dtype=torch.int32), torch.tensor(padded)
+    ).cuda()
+    rows, r0 = [], 0
+    for c, p in zip(sizes, padded):
+        x[r0 : r0 + c] = torch.randn(c, k, generator=g, device="cuda").to(torch.bfloat16)
+        rows.append((r0, c))
+        r0 += p
+    got = _C.det_gemm_grouped_rhs_transposed(x, w, rg)
+    for i, (r0, c) in enumerate(rows):
+        want = _C.det_gemm_fwd_rhs_transposed(x[r0 : r0 + c].contiguous(), w[i])
+        assert torch.equal(_bits(got[r0 : r0 + c]), _bits(want)), (n, k, i)

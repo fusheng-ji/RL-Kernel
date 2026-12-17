@@ -238,14 +238,14 @@ def test_routed_expert_lora_trainer_equals_rollout_tp2(env):
 
 def test_routed_expert_lora_sabotage_is_caught(env, monkeypatch):
     _, full_seams = env
-    native = full_seams._expert_lora
+    native = full_seams._group_lora
 
     def unscaled_b(experts, slot, scale, e):  # forgets that SGLang pre-scales the MoE B buffers
         lora = native(experts, slot, scale, e)
         lora.b1, lora.b3 = lora.b1 * scale, lora.b3 * scale
         return lora
 
-    monkeypatch.setattr(full_seams, "_expert_lora", unscaled_b)
+    monkeypatch.setattr(full_seams, "_group_lora", unscaled_b)
     case = _moe_case()
     want = _trainer_comb(*case)
     got = _rollout_comb(env, case)

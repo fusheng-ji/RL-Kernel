@@ -181,7 +181,7 @@ def _install_tp_reduce() -> int:
             @functools.wraps(native)
             def all_reduce(input_: torch.Tensor) -> torch.Tensor:
                 if _on("tp_reduce") and input_.is_cuda and input_.dtype == torch.bfloat16:
-                    if torch.cuda.is_current_stream_capturing():
+                    if torch.cuda.is_available() and torch.cuda.is_current_stream_capturing():
                         raise RuntimeError("strict v4 tp_reduce runs eagerly: --disable-cuda-graph")
                     _bump("tp_reduce")
                     out = sm.tp_tree_all_reduce(input_.contiguous(), coord.device_group)
@@ -376,51 +376,79 @@ def _install_lm_head() -> None:
 # ------------------------------------------------------------------- moe: raw MXFP4
 
 
-def _install_mxfp4_raw_keep() -> None:
-    """Keep the checkpoint MXFP4 bytes before ``prepare_moe_mxfp4_layer_for_marlin`` repacks
-    them (the repack allocates new tensors; the raw ones are only referenced here)."""
-    from sglang.srt.layers.quantization.compressed_tensors.schemes import (
-        compressed_tensors_w4a16_mxfp4_moe as mod,
-    )
+_MXFP4_NAMES = (
+    ("w13_weight",),
+    ("w13_weight_scale", "w13_weight_scale_inv"),
+    ("w2_weight",),
+    ("w2_weight_scale", "w2_weight_scale_inv"),
+)
 
-    cls = next(
-        v
-        for k, v in vars(mod).items()
-        if isinstance(v, type)
-        and hasattr(v, "process_weights_after_loading")
-        and "MXFP4" in k.upper()
-    )
+
+def _mxfp4_before_repack(layer: Any, reuse_storage: bool) -> tuple[torch.Tensor, ...]:
+    """``(w13, w13 scale, w2, w2 scale)`` as the Marlin repack receives them: w13 is
+    ``[gate; up]`` (de-interleaved already), unpadded. A repack that reuses the parameter
+    storage (in-place reload) would overwrite them, so those are copied."""
+    raw = []
+    for names in _MXFP4_NAMES:
+        t = next((getattr(layer, n) for n in names if getattr(layer, n, None) is not None), None)
+        if t is None:
+            raise RuntimeError(f"strict v4 moe: MXFP4 layer has no {names[0]}")
+        raw.append(t.data)
+    w13, _, w2, _ = raw
+    inter = getattr(layer, "intermediate_size_per_partition", w2.shape[2] * 2)
+    hidden = getattr(layer, "hidden_size", w2.shape[1])
+    if w13.shape[1] != 2 * inter or w2.shape[1] != hidden or w2.shape[2] * 2 != inter:
+        # Mxfp4MoEMethod pads I / H for Marlin; the loader's layout in the padding is not
+        # pinned here, so refuse rather than guess (K3.1 at TP<=8 needs no padding)
+        raise RuntimeError(
+            f"strict v4 moe: padded MXFP4 expert buffers {tuple(w13.shape)}/{tuple(w2.shape)} "
+            f"for I={inter}, H={hidden}"
+        )
+    for name in ("w13_weight_bias", "w2_weight_bias", "w13_bias", "w2_bias"):
+        b = getattr(layer, name, None)
+        if isinstance(b, torch.Tensor) and bool(b.data.any()):
+            raise RuntimeError(f"strict v4 moe: nonzero {name} (the strict experts have no bias)")
+    if reuse_storage:
+        raw = [t.clone() for t in raw]
+    return tuple(raw)
+
+
+def _keep_mxfp4(layer: Any, raw: tuple[torch.Tensor, ...]) -> None:
+    live = {
+        t.data_ptr()
+        for t in list(layer.parameters(recurse=False)) + list(layer.buffers(recurse=False))
+    }
+    if any(r.data_ptr() in live for r in raw):
+        raise RuntimeError("strict v4 moe: MXFP4 bytes repacked in place")
+    # tensors and a tuple of ints: plain attributes, not parameters / submodules
+    object.__setattr__(layer, "_rlk_mxfp4_raw", raw)
+    object.__setattr__(layer, "_rlk_mxfp4_fp", _fingerprint(raw))
+
+
+def _install_mxfp4_raw_keep() -> None:
+    """Keep the checkpoint MXFP4 bytes right before the Marlin repack.
+
+    Both MXFP4 MoE paths of this SGLang end in ``marlin_utils_fp4.
+    prepare_moe_mxfp4_layer_for_marlin`` (each imports it at call time):
+    ``Mxfp4MoEMethod`` (K3 builds ``Mxfp4Config`` for its routed experts) and the
+    compressed-tensors W4A16 MXFP4 scheme. The repack allocates new tensors unless it reuses
+    the storage (in-place reload); the raw ones are then only referenced here."""
+    from sglang.srt.layers.quantization import marlin_utils_fp4 as mod
 
     def make(native):
         @functools.wraps(native)
-        def process_weights_after_loading(self, layer):
-            raw = None
-            if _on("moe"):
-                raw = (
-                    layer.w13_weight_packed.data,
-                    layer.w13_weight_scale.data,
-                    layer.w2_weight_packed.data,
-                    layer.w2_weight_scale.data,
-                )
-            native(self, layer)
-            if raw is not None:
-                for r in raw:
-                    for name in ("w13_weight", "w2_weight", "w13_weight_scale", "w2_weight_scale"):
-                        t = getattr(layer, name, None)
-                        if isinstance(t, torch.Tensor) and t.data_ptr() == r.data_ptr():
-                            # repacked in place: the raw bytes are gone
-                            raw = None
-                            break
-                    if raw is None:
-                        break
-            if raw is None and _on("moe"):
-                raise RuntimeError("strict v4 moe: MXFP4 bytes repacked in place")
-            layer._rlk_mxfp4_raw = raw
-            layer._rlk_mxfp4_fp = None if raw is None else _fingerprint(raw)
+        def prepare_moe_mxfp4_layer_for_marlin(layer, *args, **kwargs):
+            if not _on("moe"):
+                return native(layer, *args, **kwargs)
+            reuse = bool(kwargs.get("reuse_parameter_storage", args[0] if args else False))
+            raw = _mxfp4_before_repack(layer, reuse)
+            out = native(layer, *args, **kwargs)
+            _keep_mxfp4(layer, raw)
+            return out
 
-        return process_weights_after_loading
+        return prepare_moe_mxfp4_layer_for_marlin
 
-    _patch(cls, "process_weights_after_loading", make)
+    _patch(mod, "prepare_moe_mxfp4_layer_for_marlin", make)
 
 
 # ------------------------------------------------------------------------- moe block
@@ -481,23 +509,154 @@ def _moe_lora_rows(experts: Any, t: int, device: torch.device):
     return rows
 
 
-def _expert_lora(experts: Any, slot: int, scale: float, e: int) -> sm.ExpertLoRA:
-    """Adapter ``slot``'s LoRA for local expert ``e`` from SGLang's MoE buffers (shared-outer
-    ``A`` of gate/up and ``B`` of down have an expert dim of 1; ``B`` buffers are pre-scaled)."""
+def _group_lora(experts: Any, slot: int, scale: float, e: torch.Tensor) -> sm.ExpertLoRA:
+    """Adapter ``slot``'s LoRA for local experts ``e`` (one per group), stacked, from SGLang's
+    MoE buffers: ``a13 [2r, in]`` (shared-outer: expert dim 1), ``b1 / b3 [G, I, r]``,
+    ``a2 [G, r, I]``, ``b2`` left to the caller. ``B`` buffers are pre-scaled: divided back."""
 
     def pick(buf: torch.Tensor) -> torch.Tensor:
-        return buf[slot, 0 if buf.shape[1] == 1 else e]
+        return buf[slot, torch.zeros_like(e) if buf.shape[1] == 1 else e]
 
     lora = sm.ExpertLoRA(scale=scale)
-    gu_b = pick(experts.gate_up_lora_b_weights)
-    inter = gu_b.shape[0] // 2
-    lora.a13 = pick(experts.gate_up_lora_a_weights)
-    lora.b1 = gu_b[:inter] / scale
-    lora.b3 = gu_b[inter:] / scale
+    a13 = experts.gate_up_lora_a_weights
+    if a13.shape[1] != 1:
+        raise RuntimeError("strict v4 moe: per-expert gate/up LoRA A needs shared-outer LoRAs")
+    lora.a13 = a13[slot, 0]
+    gu_b = pick(experts.gate_up_lora_b_weights) / scale
+    inter = gu_b.shape[1] // 2
+    lora.b1 = gu_b[:, :inter]
+    lora.b3 = gu_b[:, inter:]
     if getattr(experts, "down_lora_a_weights", None) is not None:
         lora.a2 = pick(experts.down_lora_a_weights)
-        lora.b2 = pick(experts.down_lora_b_weights) / scale
     return lora
+
+
+GROUP_ROWS = 128  # det-GEMM M tile: every group is padded to whole tiles
+GROUP_CHUNK = 128  # groups per dequant / GEMM pass (bounds the BF16 expert copies)
+
+
+def _bf16(t: torch.Tensor) -> torch.Tensor:
+    return t if t.dtype == torch.bfloat16 else t.to(torch.bfloat16)
+
+
+def _dequant(packed: torch.Tensor, scale: torch.Tensor, cols: int) -> torch.Tensor:
+    """``[G, rows, cols]`` BF16 experts: the LUT dequant is elementwise, so stacking the
+    experts' rows gives each expert's own dequant bit for bit."""
+    g, rows = packed.shape[:2]
+    flat = sm.dequant_mxfp4(packed.reshape(g * rows, -1), scale.reshape(g * rows, -1), cols)
+    return flat.view(g, rows, cols)
+
+
+def _experts_partials(
+    x: torch.Tensor,
+    ids: torch.Tensor,
+    raw: tuple[torch.Tensor, ...],
+    experts: Any,
+    adapters: list,
+) -> tuple[torch.Tensor, torch.Tensor | None, int]:
+    """Every (token, slot) of this rank's experts in a few grouped det-GEMMs.
+
+    Pairs are grouped by (adapter, expert): adapter groups first (adapter order), then the
+    base-only tokens; inside a group, ascending (token, slot). Each group's rows are padded to
+    whole 128-row tiles, so a grouped det-GEMM row has the bits of the per-expert det-GEMM
+    (rows never mix; the kernel and its K-tree are the per-expert ones). Returns the K-slice
+    partials ``out [t, k, latent]`` of ``w2 act`` and ``inner [t, k, r]`` of ``a2 act`` (per
+    (token, slot); zeros for other ranks' experts), and ``r``."""
+    w13, s13, w2, s2 = raw
+    t, k = ids.shape
+    latent = x.shape[1]
+    inter = w2.shape[2] * 2  # this rank's intermediate shard
+    n_local = w13.shape[0]
+    dev = x.device
+    out = x.new_zeros((t * k, w2.shape[1]))
+    r_max = 0
+    inner = None
+    if adapters and getattr(experts, "down_lora_a_weights", None) is not None:
+        r_max = experts.down_lora_a_weights.shape[2]
+        inner = x.new_zeros((t * k, r_max))
+
+    e_pair = ids.reshape(-1)
+    pair = torch.arange(t * k, device=dev)
+    valid = (e_pair >= 0) & (e_pair < n_local)
+    a_tok = torch.full((t,), len(adapters), dtype=torch.long, device=dev)
+    for i, (_slot, _scale, rows) in enumerate(adapters):
+        a_tok[rows.to(dev)] = i
+    a_pair = a_tok.repeat_interleave(k)
+    key = torch.where(valid, a_pair * n_local + e_pair, -1)
+    keep = key >= 0
+    key, pair = key[keep], pair[keep]
+    order = torch.sort(key * (t * k) + pair).indices  # by group, then (token, slot)
+    key, pair = key[order], pair[order]
+    counts = torch.bincount(key, minlength=(len(adapters) + 1) * n_local)
+    active = counts.nonzero().squeeze(1)
+    cnt = counts[active].cpu()  # the one host sync: group sizes
+    if active.numel() == 0:
+        return out.view(t, k, -1), None if inner is None else inner.view(t, k, -1), r_max
+    padded = (cnt + GROUP_ROWS - 1) // GROUP_ROWS * GROUP_ROWS
+    start_p = torch.cumsum(padded, 0) - padded
+    start_c = torch.cumsum(cnt, 0) - cnt
+    gid = torch.repeat_interleave(torch.arange(len(cnt)), cnt).to(dev)
+    dest = torch.arange(len(pair), device=dev) - start_c.to(dev)[gid] + start_p.to(dev)[gid]
+    n_rows = int(padded.sum())
+    xp = x.new_zeros((n_rows, latent))
+    xp[dest] = x[pair // k]
+    g_adapter = (active // n_local).tolist()
+    g_expert = active % n_local
+    start_list, padded_list = start_p.tolist(), padded.tolist()
+
+    n_groups = len(cnt)
+    yp = x.new_empty((n_rows, w2.shape[1]))
+    ip = x.new_zeros((n_rows, r_max)) if inner is not None else None
+    for c0 in range(0, n_groups, GROUP_CHUNK):
+        c1 = min(c0 + GROUP_CHUNK, n_groups)
+        r0 = start_list[c0]
+        r1 = start_list[c1 - 1] + padded_list[c1 - 1]
+        rg = torch.repeat_interleave(torch.arange(c1 - c0, dtype=torch.int32), padded[c0:c1]).to(
+            dev
+        )
+        e = g_expert[c0:c1]
+        xc = xp[r0:r1]
+        gu = sm.det_grouped_linear(xc, _dequant(w13[e], s13[e], latent), rg)
+        # adapter groups: the gate/up delta before SiTU (Miles' fc1 order), per adapter run
+        lo_g = c0
+        while lo_g < c1 and g_adapter[lo_g] < len(adapters):
+            hi_g = lo_g
+            while hi_g < c1 and g_adapter[hi_g] == g_adapter[lo_g]:
+                hi_g += 1
+            slot, scale, _rows = adapters[g_adapter[lo_g]]
+            lora = _group_lora(experts, slot, scale, g_expert[lo_g:hi_g])
+            a0 = start_list[lo_g] - r0
+            a1 = start_list[hi_g - 1] + padded_list[hi_g - 1] - r0
+            r = lora.a13.shape[0] // 2
+            joint = sm.strict_linear(xc[a0:a1], lora.a13)  # shared A: one row-invariant GEMM
+            rga = rg[a0:a1] - (lo_g - c0)
+            d = torch.cat(
+                [sm.det_grouped_linear(joint[:, :r].contiguous(), _bf16(lora.b1), rga),
+                 sm.det_grouped_linear(joint[:, r:].contiguous(), _bf16(lora.b3), rga)],
+                dim=-1,
+            )  # fmt: skip
+            gu[a0:a1] = sm.lora_add(gu[a0:a1], d, scale)
+            lo_g = hi_g
+        act = sm.situ(gu, sm.SITU_BETA, sm.SITU_LINEAR_BETA)
+        yp[r0:r1] = sm.det_grouped_linear(act, _dequant(w2[e], s2[e], inter), rg)
+        if ip is not None:
+            lo_g = c0
+            while lo_g < c1 and g_adapter[lo_g] < len(adapters):
+                hi_g = lo_g
+                while hi_g < c1 and g_adapter[hi_g] == g_adapter[lo_g]:
+                    hi_g += 1
+                slot, scale, _rows = adapters[g_adapter[lo_g]]
+                a2 = _group_lora(experts, slot, scale, g_expert[lo_g:hi_g]).a2
+                a0 = start_list[lo_g] - r0
+                a1 = start_list[hi_g - 1] + padded_list[hi_g - 1] - r0
+                if a2 is not None:
+                    rga = rg[a0:a1] - (lo_g - c0)
+                    ip[r0 + a0 : r0 + a1] = sm.det_grouped_linear(act[a0:a1], _bf16(a2), rga)
+                lo_g = hi_g
+    out[pair] = yp[dest]
+    if inner is not None and ip is not None:
+        inner[pair] = ip[dest]
+    return out.view(t, k, -1), None if inner is None else inner.view(t, k, -1), r_max
 
 
 def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
@@ -506,42 +665,15 @@ def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
     def forward(hidden_states: torch.Tensor, topk_output: Any, *args: Any, **kwargs: Any):
         if not _on("moe"):
             return native(hidden_states, topk_output, *args, **kwargs)
-        w13, s13, w2, s2 = _raw_bytes(experts)
+        raw = _raw_bytes(experts)
         x = hidden_states
         t = x.shape[0]
         ids = topk_output.topk_ids.long()
         w = topk_output.topk_weights.float()
-        latent = x.shape[1]
-        inter = w2.shape[2] * 2  # this rank's intermediate shard
         k = ids.shape[1]
-        out = x.new_zeros((t, k, w2.shape[1]))
         # token -> (adapter slot, scale); tokens without an adapter run the base experts only
         adapters = _moe_lora_rows(experts, t, x.device)
-        slot_of = torch.full((t,), -1, dtype=torch.long, device=x.device)
-        for i, (_slot, _scale, rows) in enumerate(adapters):
-            slot_of[rows] = i
-        r_max = 0
-        inner = None
-        if adapters and getattr(experts, "down_lora_a_weights", None) is not None:
-            r_max = experts.down_lora_a_weights.shape[2]
-            inner = x.new_zeros((t, k, r_max))
-        for e, tok, slot in sm.expert_plan(ids, 0, w13.shape[0]):
-            tok_d, slot_d = tok.to(x.device), slot.to(x.device)
-            w13e = sm.dequant_mxfp4(w13[e], s13[e], latent)
-            w2e = sm.dequant_mxfp4(w2[e], s2[e], inter)
-            half = w13e.shape[0] // 2
-            groups = slot_of[tok_d]
-            for g in sorted(set(groups.tolist())):
-                sel = (groups == g).nonzero().squeeze(1)
-                lora = None if g < 0 else _expert_lora(experts, adapters[g][0], adapters[g][1], e)
-                o, a2x = sm.expert_mlp_partial(
-                    x[tok_d[sel]], w13e[:half], w13e[half:], w2e,
-                    sm.SITU_BETA, sm.SITU_LINEAR_BETA, lora,
-                )  # fmt: skip
-                out.index_put_((tok_d[sel], slot_d[sel]), o)
-                if a2x is not None:
-                    assert inner is not None
-                    inner.index_put_((tok_d[sel], slot_d[sel]), a2x)
+        out, inner, r_max = _experts_partials(x, ids, raw, experts, adapters)
         group = get_tp_group()
         if group.world_size > 1:
             # per-slot K-slice partials -> the full-K expert outputs (subtree-aligned)
@@ -563,11 +695,36 @@ def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
     return forward
 
 
+def _install_moe_lora_wrapper() -> None:
+    """SGLang's LoRA manager wraps ``mlp.experts`` in ``FusedMoEWithLoRA`` after the model
+    loads (after :func:`install_model_seams` ran); with the ``triton`` LoRA backend and the
+    Marlin runner the wrapper runs its own fused LoRA MoE and never calls the base forward.
+    So the wrapper class is patched too: for a base layer the strict block owns, the strict
+    experts run with the wrapper's LoRA buffers."""
+    from sglang.srt.lora.layers import FusedMoEWithLoRA
+
+    def make(native):
+        @functools.wraps(native)
+        def forward(self, hidden_states, topk_output, **kwargs):
+            owner = getattr(self.base_layer, "_rlk_moe_owner", None)
+            if owner is None or not _on("moe"):
+                return native(self, hidden_states, topk_output, **kwargs)
+            fwd = _moe_experts_forward(owner, self, lambda *a, **k: native(self, *a, **k))
+            return fwd(hidden_states, topk_output, **kwargs)
+
+        return forward
+
+    _patch(FusedMoEWithLoRA, "forward", make)
+
+
 def _install_moe_block(mlp: Any) -> bool:
     experts = getattr(mlp, "experts", None)
     if experts is None or not getattr(mlp, "use_latent_moe", False):
         return False
-    if not hasattr(experts.forward, _PATCHED):
+    # ``mlp`` is the parent of ``experts``: a plain ``setattr`` would register it as a child
+    # module, closing a cycle in the module tree (``model.eval()`` then recurses forever).
+    object.__setattr__(getattr(experts, "base_layer", experts), "_rlk_moe_owner", mlp)
+    if not hasattr(experts, "base_layer") and not hasattr(experts.forward, _PATCHED):
         native = experts.forward
         fwd = _moe_experts_forward(mlp, experts, native)
         setattr(fwd, _PATCHED, native)
@@ -635,6 +792,24 @@ def _indexer_weights(ind: Any, idx_dim: int):
     return ind.wk.weight, ind.weights_proj.weight
 
 
+def _req_to_token(fb: Any) -> torch.Tensor:
+    """The ``[slots, ctx]`` request table (sizes the per-request caches). This SGLang keeps the
+    pool on the attention backend of the active forward context, not on ``ForwardBatch``."""
+    pool = None
+    try:
+        from sglang.srt.model_executor import forward_context as fc
+
+        if fc.has_forward_context():
+            pool = fc.get_req_to_token_pool()
+    except ImportError:
+        pass
+    if pool is None:
+        pool = getattr(fb, "req_to_token_pool", None)  # older revisions
+    if pool is None:
+        raise RuntimeError("strict v4 mla: no req_to_token pool (no forward context active)")
+    return pool.req_to_token
+
+
 def _token_requests(fb: Any, t: int) -> list[tuple[int, int, int]]:
     """``(batch row, first token, token count)`` per request in batch order."""
     if fb.forward_mode.is_decode():
@@ -653,7 +828,7 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
     def forward(positions, hidden_states, forward_batch, zero_allocator=None, **kwargs):
         if not _on("mla"):
             return native(positions, hidden_states, forward_batch, zero_allocator, **kwargs)
-        if torch.cuda.is_current_stream_capturing():
+        if torch.cuda.is_available() and torch.cuda.is_current_stream_capturing():
             raise RuntimeError("strict v4 mla runs eagerly: --disable-cuda-graph")
         nst = getattr(attn, "next_skip_topk", None)
         if nst:
@@ -683,7 +858,7 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
             q_an, x, ind.wq_b.weight, wk, ind.k_norm.weight, ind.k_norm.bias, wproj, d
         )
         fb = forward_batch
-        pool = fb.req_to_token_pool.req_to_token
+        pool = _req_to_token(fb)
         lat_c, k8_c, ksc_c = _CACHES.get(
             attn.layer_id, pool, latent.shape[1], k8.shape[1], k8.dtype, x.device
         )
@@ -762,6 +937,7 @@ def install_model_seams(model: torch.nn.Module, ctx: Any, seams: tuple[str, ...]
     if "mla" in seams:
         counts["mla"] = _install_mla(model)
     if "moe" in seams:
+        _install_moe_lora_wrapper()
         counts["moe"] = sum(
             _install_moe_block(m) for m in model.modules() if hasattr(m, "_reduce_latent")
         )
