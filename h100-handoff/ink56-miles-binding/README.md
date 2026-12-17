@@ -440,6 +440,78 @@ the per-node files, `job.out`; no `e3_eta.py` outputs) and the same exclusions (
 Redact as listed under "Return", with every path written as `<PATH>` (no `<HOME>`). Do not push: send the branch and
 commit to the coordinator.
 
+## E-pair. Native and strict 10 steps in one job on the same nodes (#879, added 2026-12-17)
+
+One job on one 2 x 4 H100 node pair runs native arm A for 10 steps and then strict arm B (strict trainer, native
+rollout, `ARITH=v3`) for 10 steps. Purpose: a same-node step-time and throughput comparison (the H100 ratio so far,
+E3 `armb1211` vs H6 `r0`, comes from different nodes and dates), plus gates, peak memory and dumps for both sides.
+Same code, launch layer, `<WORK>/h100.env`, recipe and pins as E3 and E-ladder; no token or gated download (the
+image, weights and dataset are the ones on `<WORK>` since arm A).
+
+`scripts/e2e/h6_pair_strict.sh <N>`: refuses first if `ARITH` is missing (94) or the TAG was used (95); records
+arm A's provenance (`native/native_launch_env.txt`: no `RL_KERNEL_INKLING2_*` variable, native and Miles commits);
+runs arm A = native `lib_train.sh` `run_miles N` with `--dump-details` into `$RUN/native/run/`; then sources
+`strict_stage.sh` (strict environment from here on only) and runs arm B exactly as `h6_short_strict.sh` does (`$RUN/run`,
+`$RUN/readback`). Arm A runs first so the strict switch never exists while it runs. Arm B runs even if arm A failed.
+Afterwards: `e3_gates.py` with `E3_STEPS=N` on arm B, and `scripts/e2e/e3_collect_pair.sh N` (both collector reports,
+the comparison, the mismatch counts).
+
+**Paths.** As in E-ladder (same `E3` / `RLK` / `NATIVE` / `THIS` exports), with `RLK` a fresh clone at the handoff
+commit the coordinator sends (`rl_engine` / `tests` trees as in section E), one fresh `TAG`, both nodes idle.
+Disk: two 10-step dumps, about 0.5 GB each.
+
+**Run** (own exclusive 2 x 4 allocation):
+
+```bash
+$SB --export=ALL,WORK=$WORK,THIS=$THIS,TAG=pair10s1217,ARITH=$ARITH,NCCL_EXTRA=$NCCL_EXTRA --time=05:30:00 \
+    $THIS/scripts/run_stage.sbatch $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/h6_pair_strict.sh 10
+```
+
+Run directory `$WORK/runs/h6_pair_strict-pair10s1217` (`RUN_DIR` below). Inside an existing allocation:
+`bash $THIS/scripts/run_stage.sbatch <stage> 10` with `TAG` set, as in section E.
+
+**Time** (from earlier runs on these nodes; native: H5 run a, launch to end of step 9 = 1 h 50 min, steps 1-9 =
+522-676 s; strict: E3 `armb1211`, launch to end of step 9 = 1 h 49 min):
+
+| Part | Estimate |
+|---|---|
+| Ray on both nodes, GPU check | 2-5 min |
+| arm A, 10 native steps incl. model load | about 1 h 50 min |
+| teardown between the arms (`kill_engines`) | 1-3 min |
+| arm B, 10 strict steps incl. model load and first-step Triton compile | about 1 h 50 min |
+| gates, two collector reports, comparison | 5-10 min |
+| **total wall** | **about 3 h 50 min to 4 h**; ask `--time=05:30:00` |
+
+**Exit codes** (job log `stage rc=`): 0 both arms ran (`native rc=0` in `native/native_rc.txt`, `h6 rc=0` in
+`h6_rc.txt`); otherwise arm A's code if it failed, else arm B's. 2 bad step count, 94 no `ARITH`, 95 TAG used (nothing
+ran); 96 a GPU of either node busy, 97 the worker node did not join Ray (from `node_entry.sh`, nothing ran).
+
+**Gates and reports by hand** (on node 0 inside the container, with `WORK` set; the job already runs both):
+
+```bash
+E3_STEPS=10 python3 $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/e3_gates.py $WORK/runs/h6_pair_strict-pair10s1217
+RUN=$WORK/runs/h6_pair_strict-pair10s1217 bash $RLK/h100-handoff/ink56-miles-binding/scripts/e2e/e3_collect_pair.sh 10
+```
+
+Outputs in `$RUN_DIR/reports/`: `h100_native_10_{perf,e2e}.json`, `h100_strict_10_{perf,e2e}.json`,
+`compare_10.json` (`performance.compare_performance(native, strict)`: tok/s, step time, prefill, decode and peak
+memory over steps 1-9, and `strict_over_native` ratios), `consistency_10.json` (rollout/trainer bit and value
+mismatches per arm). `e3_collect.log` ends with `native report rc=0`, `compare rc=0`, `consistency rc=0`.
+
+**Expected.** Arm A: `train rc=0` and trainer step lines 0-9 in `native/run/train.log`, `rl_kernel_env []` in
+`native/native_launch_env.txt`. Arm B: `train_ok`, `env_ok`, `readback_ok`, `contract_ok`, `all_gates` True, as in
+E-ladder. `strict_zero_mismatch` is False for arm B by design (native rollout). `e3_gates.json` `info.peak_mib` spans
+the whole job (both arms); the per-arm peak is in the perf reports and `compare_10.json`. Out of memory, a hang, or
+any red gate: keep the run and return it under `not-green-attempts/E3pair-$TAG/`; no rerun without a new TAG and the
+owner's word.
+
+**Return.** A local commit on a new results branch `handoff/h100-ink56-strict-results-pair-20261217` (from the tip of
+`handoff/h100-ink56-strict-results-20261204`), folder `results/miles-binding/E3pair-$TAG/`: the E-ladder file list
+plus `native/native_launch_env.txt`, `native/native_rc.txt`, `native/run/train.log`, `native/run/h100_config.txt`,
+`reports/compare_10.json`, `reports/consistency_10.json`, `reports/view_native/tz_offset.txt`. Not sent: `run/dump`,
+`native/run/dump` (keep both on the cluster), `ray_logs*/`, `triton/`, `tmp/`. Redact as listed under "Return", every
+path as `<PATH>` (no `<HOME>`). Do not push: send the branch and commit to the coordinator.
+
 ## Return
 
 Branch `handoff/h100-ink56-strict-results-20261204` (shared by the INK-56 handoffs), folder
@@ -495,6 +567,8 @@ Before pushing:
   `h3_strict.sh`, `h5_strict.sh`: the same for the native H3 / H5 stages (not part of this round).
 - `scripts/e2e/h6_short_strict.sh <N>`, `e3_collect_steps.sh <N>`: E-ladder (E3 at N steps, no checkpoints or
   exports) and its strict collector report.
+- `scripts/e2e/h6_pair_strict.sh <N>`, `e3_collect_pair.sh <N>`: E-pair (native then strict, N steps each, one job
+  on the same nodes), both collector reports and the same-node comparison.
 - `scripts/e2e/e3_gates.py`, `e3_eta.py`, `e3_view.py`, `e3_collect.sh`: E3 gates, progress / projected end, one-clock
   view of a stage directory, and the #1048 collector reports for E3 and arm A.
 - `reference/b200-rollout0.pt`: rollout 0 of a B200 native Miles run (256 samples; prompts, responses, tokens,
