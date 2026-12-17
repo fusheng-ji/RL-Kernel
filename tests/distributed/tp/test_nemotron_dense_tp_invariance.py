@@ -93,14 +93,23 @@ def _randn(shape, seed: int, device, scale: float = 1.0) -> torch.Tensor:
     return (torch.randn(*shape, generator=gen) * scale).to(device=device, dtype=torch.bfloat16)
 
 
+# RL_NEMOTRON_TP_COLLECT=1 records every mismatch and fails at the end (diagnostics).
+_COLLECT = os.environ.get("RL_NEMOTRON_TP_COLLECT") == "1"
+_FAILURES: list[str] = []
+
+
 def _eq(name: str, actual: torch.Tensor, expected: torch.Tensor) -> None:
     assert actual.shape == expected.shape, f"{name}: shape {actual.shape} vs {expected.shape}"
     if not torch.equal(actual, expected):
         diff = (actual.float() - expected.float()).abs()
-        raise AssertionError(
+        message = (
             f"{name}: not bitwise equal, {int((diff > 0).sum())}/{diff.numel()} differ, "
             f"max abs {float(diff.max()):.3e}"
         )
+        if not _COLLECT:
+            raise AssertionError(message)
+        _FAILURES.append(message)
+        print(f"[tp_invariance][fail] rank={dist.get_rank()} {message}", flush=True)
 
 
 def _shard(size: int, tp: int, rank: int) -> slice:
@@ -296,11 +305,14 @@ def _worker(rank: int, port: int) -> None:
                     _lm_head_case(t, tp, rank, group, coll, device)
                     if rank == 0:
                         print(
-                            f"[tp_invariance] tp={tp} T={t} dense OK {t1 - t0:.1f}s, "
-                            f"lm_head OK {time.time() - t1:.1f}s",
+                            f"[tp_invariance] tp={tp} T={t} dense done {t1 - t0:.1f}s, "
+                            f"lm_head done {time.time() - t1:.1f}s",
                             flush=True,
                         )
             dist.barrier()
+        dist.barrier()  # let every rank finish printing before one of them exits
+        if _FAILURES:
+            raise AssertionError(f"rank {rank}: {len(_FAILURES)} mismatches, listed above")
     except BaseException:
         traceback.print_exc()
         sys.stderr.flush()
