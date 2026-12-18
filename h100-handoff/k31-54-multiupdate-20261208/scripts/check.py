@@ -47,6 +47,59 @@ def readback(cell: Path) -> list:
     return out
 
 
+def ledger_through_updates(cell: Path) -> dict:
+    """Per rollout file: does the SGLang ledger keep counting across weight updates?
+
+    S3N2 runs with SGLang's base host copy off, so every update releases and resumes the
+    weights region. In r3 the ledger's counters came back zeroed after the first update.
+    Per rank: ``resets`` (cumulative) on the last line, and each seam's strict count on
+    the last line against the last line still at the first weight version.
+    """
+    out = {}
+    d = cell / "readback"
+    for f in sorted(d.glob("rollout-*.jsonl")) if d.is_dir() else []:
+        first_v = pre = last = None
+        n = 0
+        with f.open(errors="replace") as fh:
+            for ln in fh:
+                if not ln.strip():
+                    continue
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if idle(r) or not isinstance(r.get("ledger"), dict):
+                    continue
+                n += 1
+                v = r.get("weight_version")
+                if first_v is None:
+                    first_v = v
+                if v == first_v:
+                    pre = r
+                last = r
+        if last is None:
+            continue
+        seams_pre = (pre or {}).get("ledger", {}).get("seams", {})
+        seams_last = last["ledger"].get("seams", {})
+        ran = sorted(s for s, x in seams_pre.items() if x.get("strict"))
+        out[f.name] = {
+            "lines": n,
+            "first_weight_version": first_v,
+            "last_weight_version": last.get("weight_version"),
+            "resets": last["ledger"].get("resets"),
+            "forwards_pre_update": (pre or {}).get("ledger", {}).get("forwards"),
+            "forwards_last": last["ledger"].get("forwards"),
+            "seams_not_growing": [
+                s
+                for s in ran
+                if int(seams_last.get(s, {}).get("strict") or 0)
+                <= int(seams_pre[s].get("strict") or 0)
+            ],
+            "native_last": sum(int(x.get("native") or 0) for x in seams_last.values()),
+        }
+    return out
+
+
 def cell_gates(run: Path, name: str, ranks: int) -> tuple[dict, dict]:
     cell = run / name
     rc = (run / f"{name}.rc").read_text().split() if (run / f"{name}.rc").exists() else ["?", "?"]
@@ -164,6 +217,17 @@ def cell_gates(run: Path, name: str, ranks: int) -> tuple[dict, dict]:
         g["readback_strict"] = {"rollout", "trainer"} <= set(sides) and all(
             r.get("complete") and r.get("fallback_free") for r in rb
         )
+        lu = ledger_through_updates(cell)
+        info["ledger_through_updates"] = lu
+        # every serving rank saw an update, lost no counters, and kept counting after it
+        g["ledger_through_updates"] = bool(lu) and all(
+            x["resets"] == 0
+            and x["last_weight_version"] != x["first_weight_version"]
+            and x["forwards_last"] > (x["forwards_pre_update"] or 0)
+            and not x["seams_not_growing"]
+            and x["native_last"] == 0
+            for x in lu.values()
+        )
     return g, info
 
 
@@ -229,6 +293,11 @@ def main() -> int:
             # the 13-layer native cell is reported, not gated (stock SGLang / Miles kernels)
             gated = not (a.stage in ("s3", "s3n2") and info.get("arm") == "native")
             report[name] = {"gated": gated, "gates": g, **info}
+            # only S3N2 releases and resumes the weights at every update (base host copy
+            # off); with the copy on the weight version never moves, so elsewhere it is
+            # reported, not gated
+            if a.stage != "s3n2" and "ledger_through_updates" in g:
+                report[name]["ledger_through_updates_ok"] = g.pop("ledger_through_updates")
             if gated:
                 for k, v in g.items():
                     gates[f"{name}.{k}"] = bool(v)

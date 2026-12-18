@@ -45,14 +45,16 @@ about 3x to 5x.
 Order with two nodes `a` and `b`: F0 on `a`; then S1 on `a` and S3 on `b` at the same time; then S2 on
 either; then S4 on both. All stages use the same `<W>` and `<WORK>`, which both nodes must see.
 S3N2 replaces S3 after S3 failed twice on one node (see "S3 on two nodes (r3)" below); r4 reruns S3N2 with
-the ledger fix (see "S3N2 rerun (r4)").
+the ledger fix (see "S3N2 rerun (r4)"); r5 reruns it on #1008's own version of that fix (see "S3N2 on #1008's
+ledger (r5)").
 
 ## Tree
 
 `<W>` is the handoff branch's tip. Its parent is the code under test:
 * row 54's harness (runner, observers, evidence builder, charts);
 * merged with #1003 at `7f503b458` (`ARITH=v3`);
-* merged with #1008 at `4577efc9b`: every contract group bound in SGLang, a strict top-k logprob path for
+* merged with #1008's last head `d651e280e` (r5 on; r1-r4 ran on `4577efc9b`): every contract group bound in
+  SGLang, a strict top-k logprob path for
   score centering, and the `kda_conv` decode fix (CUDA-graph pad rows no longer touch a live request's conv
   state).
 
@@ -148,6 +150,8 @@ $SB --nodes=1 --gres=gpu:4 --time=01:30:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=
 $SB --nodes=2 --gres=gpu:4 --time=03:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s4,TAG=r1,IFNAME=<if> $S
 $SB --nodes=2 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W>,WORK=<WORK>,STAGE=s3n2,TAG=r3,IFNAME=<if> $S
 $SB --nodes=2 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W4>,WORK=<WORK>,STAGE=s3n2,TAG=r4,IFNAME=<if> $S
+$SB --nodes=1 --gres=gpu:1 --time=01:00:00 --export=ALL,W=<W5>,WORK=<WORK>,STAGE=f0,TAG=r5 $S
+$SB --nodes=2 --gres=gpu:4 --time=04:00:00 --export=ALL,W=<W5>,WORK=<WORK>,STAGE=s3n2,TAG=r5,IFNAME=<if> $S
 ```
 
 F0 must finish before the others start; S1, S2 and S3 may run on different nodes at the same time.
@@ -170,6 +174,17 @@ seams) and the forward count restarted from 1. The ledger's counters lived in SG
 with the base host copy off, SGLang restores only parameters (by the weight update) and registered buffers
 after a resume, so the counters came back as zeros. The tip registers them as buffers. Expected in r4: every
 rollout readback record after an update `complete` with nonzero strict counts, and `ledger.resets` 0.
+
+**S3N2 on #1008's ledger (r5).** Same steps from a new `<W5>` at this tip: `f0` with `TAG=r5` (it rebuilds
+`_C`, since `csrc/` changed; fixtures kept), then `s3n2` on two nodes with `TAG=r5` and `IFNAME`. Only S3N2
+reruns. Why: row 54 is now stacked on #1008's last head `d651e280e`, whose ledger replaced r4's. #1008 ported
+r4's fix onto its own ledger: one counts buffer plus slots and one (`rlk_ledger_counts`, `rlk_ledger_slots`,
+`rlk_ledger_one`), and inside a forward a host tally added to the device counters once per forward. That
+ledger has never been through a weights release and resume on a GPU; S3N2, with SGLang's base host copy off,
+releases and resumes at every update. New gate for the strict cell, `ledger_through_updates`, on every
+rollout rank: `ledger.resets` 0, the weight version moved past the first update, and the forward count and
+every seam's strict count still grew after it, with 0 native calls. r4 passed the same cells on `4577efc9b`
+(strict step-0 mean |d| 0.0331, native 0.0350).
 Inside an existing allocation of the image you can run a stage by hand, once per node:
 
 ```bash
@@ -213,6 +228,7 @@ finished that release in 15 s with the copy on. S3N2 keeps the copy off.
 | C.L | strict cells | trainer and rollout readback `complete` and `fallback_free` on every process that ran the model |
 | C.O | strict cells | no outlier sample: no sample's mean logprob gap above 3x its step's median |
 | C.S | S3, S3N2 | the cells used the recipe loss: score centering with `--rollout-top-logprobs-num 128` |
+| C.T | S3N2 strict (r5 on) | on every rollout rank the SGLang ledger survived the updates: `resets` 0, the weight version moved past the first update, forwards and every seam's strict count grew after it, 0 native calls |
 | N.C | S2 | the checker refuses both controls |
 | N.L | S2 | lag found from the control sync on (steps 2-4) and kept out of the kernel totals; 1 valid update before it |
 | N.V | S2 | skipped sync: version lag 1, 2, 3; stale adapter: version lag 0 and adapter lag 1 or more |
@@ -239,7 +255,7 @@ for st in f0 s1 s2 s3 s4; do
 done
 ```
 
-Collect the reruns the same way, under their own names (`k31-54-s3-r2`, `k31-54-s3n2-r3`, `k31-54-s3n2-r4`, ...).
+Collect the reruns the same way, under their own names (`k31-54-s3-r2`, `k31-54-s3n2-r3`, `k31-54-s3n2-r4`, `k31-54-f0-r5`, `k31-54-s3n2-r5`, ...).
 
 `collect.py` copies, per stage, the summary, gates, identity and stage logs, and per cell: `launch.json`,
 `row54/{report,checker,steps}.json`, the per-step token captures (gzipped, about 10 MB per cell), the last
