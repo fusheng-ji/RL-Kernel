@@ -1,0 +1,31 @@
+environment: {'gpu': 'NVIDIA B200', 'compute_capability': [10, 0], 'torch': '2.13.0+cu130', 'cuda': '13.0', 'diffusers': '0.42.0.dev0', 'triton': '3.7.1', 'python': '3.12.14', 'extension_in_checkout': True, 'world_size': 1}
+pytest reference: {'passed': 5}  gate: {'passed': 25, 'skipped': 1}
+PASS build
+PASS reference_test_5_passed
+PASS gate_tests_none_failed
+PASS capture
+PASS layouts_equal_lg
+PASS canonical_own_inputs_ok
+PASS canonical_b200_inputs_ok
+FAIL own_velocity_equals_lg
+
+report: inputs against the B200 capture
+t2i_upscaled: 20 tensors equal to B200, 0 differ
+  equal: image_rows.0 image_rows.1 image_rows.2 image_rows.3 image_rows.4 image_rows.5 prompt_embeds text_token_tags timestep_indices.0 timestep_indices.1 timestep_indices.2 timestep_indices.3 timestep_indices.4 timestep_indices.5 unique_timesteps.0 unique_timesteps.1 unique_timesteps.2 unique_timesteps.3 unique_timesteps.4 unique_timesteps.5
+  differ: -
+edit_two_refs: 20 tensors equal to B200, 0 differ
+  equal: image_rows.0 image_rows.1 image_rows.2 image_rows.3 image_rows.4 image_rows.5 prompt_embeds text_token_tags timestep_indices.0 timestep_indices.1 timestep_indices.2 timestep_indices.3 timestep_indices.4 timestep_indices.5 unique_timesteps.0 unique_timesteps.1 unique_timesteps.2 unique_timesteps.3 unique_timesteps.4 unique_timesteps.5
+  differ: -
+
+report: gradient norms per group, t2i_upscaled
+step 0: lora_A | lora_B | block_shards | boundary | pdd_head | image_rows | prompt_embeds
+  LG (H100, own inputs)       3026.1    2361.9    2644.3    2913.3    4573.3    2004.1     122.8
+  this run, own inputs        5433.9    4273.5    5393.9    5884.2    4575.4    4226.8     282.0
+  this run, B200 inputs       5433.9    4273.5    5393.9    5884.2    4575.4    4226.8     282.0
+  B200, B200 inputs        -
+step 4: lora_A | lora_B | block_shards | boundary | pdd_head | image_rows | prompt_embeds
+  LG (H100, own inputs)       9851.3    7695.0    7679.2   12232.6    4008.8   16978.9     529.7
+  this run, own inputs        1625.4    1265.7    1438.0    1725.2    3984.5    1572.1      95.4
+  this run, B200 inputs       1625.4    1265.7    1438.0    1725.2    3984.5    1572.1      95.4
+  B200, B200 inputs        -
+check exit=1

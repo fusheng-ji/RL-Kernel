@@ -1,0 +1,220 @@
+{
+ "schema": "rlkernel.h3_image.lora_gate_evidence.v1",
+ "contract": "h3-image-grad-v1",
+ "rfc_row": "h3_image_lora_gradient_gate",
+ "environment": {
+  "gpu": "NVIDIA B200",
+  "compute_capability": [
+   10,
+   0
+  ],
+  "torch": "2.13.0+cu130",
+  "cuda": "13.0",
+  "diffusers": "0.42.0.dev0",
+  "triton": "3.7.1",
+  "python": "3.12.14",
+  "extension_in_checkout": true,
+  "world_size": 1
+ },
+ "grid": {
+  "tp": 1,
+  "cp": 1,
+  "sp": false,
+  "cp_mode": "ring"
+ },
+ "spec": {
+  "trainable": [
+   "image_rows",
+   "prompt_embeds",
+   "proj_in.weight",
+   "proj_in.bias",
+   "context_embedder.weight",
+   "pdd_proj_out.0.weight",
+   "pdd_proj_out.0.bias",
+   "pdd_proj_out.1.weight",
+   "pdd_proj_out.1.bias",
+   "pdd_proj_out.2.weight",
+   "pdd_proj_out.2.bias",
+   "pdd_proj_out.3.weight",
+   "pdd_proj_out.3.bias",
+   "pdd_proj_out.4.weight",
+   "pdd_proj_out.4.bias",
+   "pdd_proj_out.5.weight",
+   "pdd_proj_out.5.bias"
+  ],
+  "train_blocks": [
+   0,
+   49
+  ],
+  "lora": true,
+  "lora_rank": 64,
+  "lora_alpha": 128,
+  "lora_seed": 0,
+  "lora_b_zero": false,
+  "lora_b_std": 0.02,
+  "checkpoint_blocks": true
+ },
+ "load_seconds": 84.9,
+ "readback": {
+  "contract": "h3-parallel-model-v1",
+  "parallel_contract": "h3-parallel-v2",
+  "rank": 0,
+  "tp": 1,
+  "cp": 1,
+  "sp": false,
+  "tp_rank": 0,
+  "cp_rank": 0,
+  "rank_order": "rank = cp_rank * tp + tp_rank (TP groups are consecutive ranks)",
+  "tp_group_ranks": [
+   0
+  ],
+  "cp_group_ranks": [
+   0
+  ],
+  "tp_collective": null,
+  "cp_mode": "ulysses",
+  "cp_contract": null,
+  "attention": "h3_full",
+  "kernels": {
+   "projection": "rl_engine.backends.cuda.model_specific.minimax_h3.adaln_projection.H3AdaLNProjectionCudaOp",
+   "norm": "rl_engine.backends.cuda.model_specific.minimax_h3.rmsnorm.H3RMSNormCudaOp",
+   "gate": "rl_engine.backends.cuda.model_specific.minimax_h3.gate_residual.H3GateResidualCudaOp",
+   "gemm": "rl_engine.backends.shared.triton.gemm.det_gemm.TritonDetGemmOp",
+   "qkv": "rl_engine.backends.cuda.model_specific.minimax_h3.projection.H3QKVGemmCudaOp",
+   "attention": "rl_engine.backends.cuda.attention.deterministic_attn.DeterministicAttentionOp",
+   "attention_h3": "rl_engine.backends.cuda.attention.h3_full_attention.H3FullAttentionOp",
+   "swiglu": "rl_engine.backends.cuda.activation.swiglu.SwiGLUCudaOp"
+  },
+  "image_contract": "h3-image-parallel-v1",
+  "output_gather": "h3-image-output-gather-v1",
+  "geometry": "h3-image-geometry-v1"
+ },
+ "fixtures": {
+  "t2i_upscaled": {
+   "layout_sha256": "5254cd8cc5c6c38b13fd24a0cf628d1d960b9128682b382005233fa0e86767e7",
+   "steps": {
+    "0": {
+     "inputs_sha256": {
+      "image_rows": "ba5df882e021035777217f08bfd8d9facc1de7375fc084a94e7fd512306a6b5d",
+      "prompt_embeds": "a9544148a9b9349ac686bfc9f434d581025f345425d4965f8f09572c46837cd8",
+      "unique_timesteps": "3c5a97652e6a18746916c939095e5ce4a3467c36a100cfe9dc2dee0730fa693f",
+      "timestep_indices": "5bf0b54ac501fe65c6a8f5aeebf336e6f85e075ec3e04c9a901d7f017a5523bc",
+      "upstream": "c156e5e9f4c8e783f31e9bd33c06bc89bee0d77f0886643cc3034870b8289010"
+     },
+     "velocity_sha256": "bc7c65485d35b942732239ef71dac0cd2d089e3fdf61db7acac002a1e949a5cd",
+     "gradients": 671,
+     "not_finite": [],
+     "zero": [],
+     "norms": {
+      "block_shards": 5393.8575702201,
+      "boundary": 5884.187783816855,
+      "image_rows": 4226.75641233773,
+      "lora_A": 5433.863128144908,
+      "lora_B": 4273.485850108256,
+      "pdd_head": 4575.409721141654,
+      "prompt_embeds": 282.0009190899075
+     },
+     "structure": {
+      "head": {
+       "contract_id": "h3-image-pdd-head-v1",
+       "step": 0,
+       "head": 0,
+       "sigma": "0x1.0000000000000p+0",
+       "sigma_next": "0x1.ef5f440000000p-1",
+       "timestep": "0x0.0p+0",
+       "weight_sha256": "29eee7d42047ca6108e889340fbfad667a06ccb76a4557979174f8d4f8cdf415",
+       "bias_sha256": "1fc1f36beef45f19425389c335ec46d063afc064e9ab3ad82e31aade397f6772",
+       "sealed": true,
+       "projection": {
+        "rfc_row": "video_output_projection_fp32",
+        "status": "interim",
+        "backend": "triton _det_gemm_fp32_kernel (FP32)"
+       }
+      },
+      "step": 0,
+      "unique_timesteps": "3c5a97652e6a18746916c939095e5ce4a3467c36a100cfe9dc2dee0730fa693f",
+      "timestep_indices": "5bf0b54ac501fe65c6a8f5aeebf336e6f85e075ec3e04c9a901d7f017a5523bc",
+      "layout_sha256": "5254cd8cc5c6c38b13fd24a0cf628d1d960b9128682b382005233fa0e86767e7",
+      "num_reference_rows": 0
+     },
+     "plan_sha256": "497b5078968a4f09bca4fbf6c7ded6a23fddd5310c772ef20166eb18e936db6e",
+     "base_frozen": true,
+     "seconds": 25.7,
+     "peak_memory_gib": 68.2,
+     "per_rank": [
+      {
+       "finite": true,
+       "nonzero": true,
+       "base_frozen": true,
+       "head_is_step": true,
+       "train_equals_rollout": true,
+       "same_plan_on_every_rank": true
+      }
+     ],
+     "ok": true
+    },
+    "4": {
+     "inputs_sha256": {
+      "image_rows": "310cd75ef85a4414d3121749a510c01856388a8c7a8973b0cb629b01c109d90b",
+      "prompt_embeds": "a9544148a9b9349ac686bfc9f434d581025f345425d4965f8f09572c46837cd8",
+      "unique_timesteps": "e0efa0c4c1386e48c69f23cc32101f5baa5fa016fad77bde856d0fdf2b045ce9",
+      "timestep_indices": "5bf0b54ac501fe65c6a8f5aeebf336e6f85e075ec3e04c9a901d7f017a5523bc",
+      "upstream": "38f7b9e011d3ed9cea6d7ed1caf2da8ecf148f22ea707e6979a172b86d020b05"
+     },
+     "velocity_sha256": "ed2b75c18edcb794e76c0a09083a6b09d08ec66f02356a209a3f29f5bb42b24e",
+     "gradients": 671,
+     "not_finite": [],
+     "zero": [],
+     "norms": {
+      "block_shards": 1438.0370633295586,
+      "boundary": 1725.2093744309661,
+      "image_rows": 1572.1457144190297,
+      "lora_A": 1625.416375012651,
+      "lora_B": 1265.7065108035529,
+      "pdd_head": 3984.538547125857,
+      "prompt_embeds": 95.438845944953
+     },
+     "structure": {
+      "head": {
+       "contract_id": "h3-image-pdd-head-v1",
+       "step": 4,
+       "head": 4,
+       "sigma": "0x1.10c7be0000000p-1",
+       "sigma_next": "0x1.db27780000000p-3",
+       "timestep": "0x1.de70840000000p-2",
+       "weight_sha256": "d17982400394f3cc233d5951eb785c2a6821c27ac58126294c349981f08906dd",
+       "bias_sha256": "53d532a6ac4be2df6c0186bf9e11b518af0766ef6522bcc42a3c253a19ba0dfa",
+       "sealed": true,
+       "projection": {
+        "rfc_row": "video_output_projection_fp32",
+        "status": "interim",
+        "backend": "triton _det_gemm_fp32_kernel (FP32)"
+       }
+      },
+      "step": 4,
+      "unique_timesteps": "e0efa0c4c1386e48c69f23cc32101f5baa5fa016fad77bde856d0fdf2b045ce9",
+      "timestep_indices": "5bf0b54ac501fe65c6a8f5aeebf336e6f85e075ec3e04c9a901d7f017a5523bc",
+      "layout_sha256": "5254cd8cc5c6c38b13fd24a0cf628d1d960b9128682b382005233fa0e86767e7",
+      "num_reference_rows": 0
+     },
+     "plan_sha256": "497b5078968a4f09bca4fbf6c7ded6a23fddd5310c772ef20166eb18e936db6e",
+     "base_frozen": true,
+     "seconds": 24.5,
+     "peak_memory_gib": 68.2,
+     "per_rank": [
+      {
+       "finite": true,
+       "nonzero": true,
+       "base_frozen": true,
+       "head_is_step": true,
+       "train_equals_rollout": true,
+       "same_plan_on_every_rank": true
+      }
+     ],
+     "ok": true
+    }
+   }
+  }
+ },
+ "ok": true
+}
