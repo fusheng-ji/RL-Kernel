@@ -284,6 +284,8 @@ def input_mismatches(lhs: Mapping[str, Any], rhs: Mapping[str, Any]) -> list[str
     for key in ("variant", "seed", "steps", "modalities", "shifts", "sigma_grids"):
         if lhs[key] != rhs[key]:
             problems.append(f"{key} differs")
+    if lhs.get("metadata", {}).get("sampler") != rhs.get("metadata", {}).get("sampler"):
+        problems.append("sampler differs")
     for modality in lhs["modalities"]:
         if lhs["initial_noise"].get(modality) != rhs["initial_noise"].get(modality):
             problems.append(f"initial noise differs for {modality}")

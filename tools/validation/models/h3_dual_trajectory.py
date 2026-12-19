@@ -2,9 +2,10 @@
 # Copyright (c) 2026 RL-Kernel Contributors
 """RFC #420 ``ws1_dual_trajectory``: two layouts of the same sampling run must agree bitwise.
 
-Both trajectories run the same multi-step flow-matching Euler sampler (``x += (s' - s) v``,
-FP32 latents, video + audio) on the full pinned 33B H3 and record it with the sealed
-trajectory artifact. They differ only in how the request is laid out for the model:
+Both trajectories run the same multi-step flow-matching Euler sampler (``x += (s - s') v``:
+the H3 velocity points to the data; FP32 latents, video + audio) on the full pinned 33B H3 and
+record it with the sealed trajectory artifact. They differ only in how the request is
+laid out for the model:
 
 * ``single``  - the request alone in the batch;
 * ``batched`` - the request as row 1 of a batch of 2 beside an unrelated request.
@@ -28,6 +29,9 @@ from rl_engine.validation.models.h3_full_model import FullModelTrace, full_model
 from tools.validation.models.h3_full_model import packed_inputs
 
 SIGMAS = (1.0, 0.75, 0.5, 0.25, 0.0)
+# Names the step direction and the timestep convention: ``input_mismatches`` compares it, so
+# artifacts of the earlier samplers (opposite velocity sign, sigma as timestep) are refused.
+SAMPLER = "euler-ode-data-ward-t=1-sigma"
 
 
 def sample(
@@ -57,7 +61,7 @@ def sample(
             "layout": layout,
             "candidate": candidate,
             "strict_boundaries": strict_boundaries,
-            "sampler": "euler-ode",
+            "sampler": SAMPLER,
         },
         keep_tensors=keep_tensors,
     )
@@ -82,13 +86,14 @@ def sample(
                 "hidden_states": hs,
                 "audio_hidden_states": ahs,
                 "encoder_hidden_states": es,
-                "timestep": torch.tensor([0.0, sigma], device=hs.device),
+                # row 0: the layout's stand-in for text rows; row 1: the generated rows
+                "timestep": torch.tensor([0.0, 1.0 - sigma], device=hs.device),
             }
             v_video, v_audio = model(**inputs)
             row = 0 if layout == "single" else 1
             v_video, v_audio = v_video[row : row + 1].float(), v_audio[row : row + 1].float()
-            video = video + (sigma_next - sigma) * v_video
-            audio = audio + (sigma_next - sigma) * v_audio
+            video = video + (sigma - sigma_next) * v_video
+            audio = audio + (sigma - sigma_next) * v_audio
             recorder.record_step(
                 step,
                 velocity={"video": v_video, "audio": v_audio},
@@ -130,6 +135,9 @@ def main() -> None:
     arms = (("provider", False), ("rlkernel_strict", True))
     if args.strict_only:
         arms = arms[1:]
+    if torch.cuda.get_device_capability(0) != (9, 0):  # the strict boundary rows are SM90-only
+        arms = tuple(arm for arm in arms if not arm[1])
+        result["not_run"] = ["rlkernel_strict: strict boundary rows are SM90-only"]
     for name, candidate in arms:
         recs = {}
         for layout in ("single", "batched"):

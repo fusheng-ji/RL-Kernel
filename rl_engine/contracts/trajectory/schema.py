@@ -20,6 +20,9 @@ reordered artifact fails :func:`verify`. The model, solver and numerical profile
 of the sealed content; :mod:`rl_engine.contracts.trajectory.comparison` refuses to compare
 trajectories that were given different inputs.
 
+The profile may claim a consistency tier (:mod:`rl_engine.contracts.trajectory.tiers`). The
+field is optional: artifacts without it stay valid, with the same bytes and hash.
+
 This generalises ``rlkernel.h3.trajectory.v1`` (RFC #420) and the Vidu S3 ledger
 (RFC #1015) without replacing them; their artifacts convert through
 ``rl_engine.validation.trajectory.adapters``.
@@ -32,6 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from rl_engine.contracts.trajectory import digest as dg
+from rl_engine.contracts.trajectory import tiers
 
 SCHEMA_VERSION = "rlkernel.denoising_trajectory.v1"
 # "not_recorded": the source recorder did not capture per-step draws (explicit absence).
@@ -97,6 +101,13 @@ class TrajectoryRecorder:
             raise ValueError(f"unknown digest convention {self.digest_convention!r}")
         if self.num_steps < 1:
             raise ValueError("num_steps must be >= 1")
+        if tiers.PROFILE_KEY in self.profile:
+            tiers.validate_claim(
+                self.profile[tiers.PROFILE_KEY],
+                streams=self.streams,
+                boundaries=self.boundaries,
+                rng_kind=self.rng_kind,
+            )
         if set(self.initial_state) != set(self.streams):
             raise ValueError(f"initial_state must cover exactly {self.streams}")
         self.grids: dict[str, list[str]] | None = None
@@ -212,6 +223,13 @@ def verify(artifact: Mapping[str, Any]) -> None:
     if artifact["digest_convention"] not in dg.DIGEST_CONVENTIONS:
         raise ValueError("unknown digest convention")
     streams = list(artifact["streams"])
+    if tiers.PROFILE_KEY in artifact["profile"]:
+        tiers.validate_claim(
+            artifact["profile"][tiers.PROFILE_KEY],
+            streams=streams,
+            boundaries=artifact["boundaries"],
+            rng_kind=artifact["rng"]["kind"],
+        )
     steps = artifact["num_steps"]
     records = artifact["step_records"]
     if len(records) != steps:

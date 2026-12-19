@@ -18,6 +18,10 @@ profile must name the same WS1 tolerance-contract fingerprint. In a strict profi
 step's dispatch witness must equal the declared dispatch (no silent fallback).
 
 The report is plain JSON (``rlkernel.trajectory_conformance.v1``).
+
+:func:`verify_tier` checks the consistency tier the rollout artifact claims
+(:mod:`rl_engine.contracts.trajectory.tiers`) and reports the highest tier reached
+(``rlkernel.trajectory_tier.v1``).
 """
 
 from __future__ import annotations
@@ -26,9 +30,11 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from rl_engine.contracts.trajectory import schema
+from rl_engine.contracts.trajectory import digest as dg
+from rl_engine.contracts.trajectory import schema, tiers
 
 REPORT_SCHEMA = "rlkernel.trajectory_conformance.v1"
+TIER_REPORT_SCHEMA = "rlkernel.trajectory_tier.v1"
 # Versioned epsilon for relative L2: ||c - r|| / max(||r||, REL_L2_EPS).
 REL_L2_EPS = 1e-12
 INPUT_KEYS = ("digest_convention", "streams", "boundaries", "state_boundary", "num_steps")
@@ -240,6 +246,294 @@ def compare(
     return report
 
 
+def _foreign_tensors(artifact: Mapping[str, Any], tensors: Mapping[str, Any]) -> list[str]:
+    """Keys of kept step tensors whose bytes are not the ones the artifact sealed."""
+
+    canonical = artifact["digest_convention"] == dg.CANONICAL
+    digest = dg.tensor_digest if canonical else dg.ledger_wrapped_digest
+    bad = []
+    for record in artifact["step_records"]:
+        index = record["index"]
+        sealed = {
+            schema.tensor_key(index, b, s): d
+            for b, per_stream in record["digests"].items()
+            for s, d in per_stream.items()
+        }
+        sealed.update({schema.draw_key(index, s): d["sha256"] for s, d in record["draws"].items()})
+        bad += [k for k, d in sealed.items() if k in tensors and digest(tensors[k]) != d]
+    return bad
+
+
+def _per_sample(std: Any, like: Any) -> Any:
+    """Noise std (one value, or one per sample) as FP64, broadcastable to ``like``."""
+
+    if std.numel() == 1:
+        return std.double().reshape(())
+    if like.ndim and std.numel() == like.shape[0]:
+        return std.double().reshape(-1, *[1] * (like.ndim - 1))
+    raise ValueError("needs one value per sample")
+
+
+def _mean_over_std(ref: Any, cand: Any, std: Any) -> float:
+    """Largest per-sample RMS of ``(cand - ref) / std``; a sample with zero std gives 0."""
+
+    import torch
+
+    scale = _per_sample(std, ref)
+    diff = cand.double() - ref.double()
+    ratio = torch.where(scale > 0, diff / scale, torch.zeros_like(diff))
+    return float(ratio.reshape(ratio.shape[0] if ratio.ndim else 1, -1).pow(2).mean(1).sqrt().max())
+
+
+def _correction_problem(
+    reference: Mapping[str, Any],
+    index: int,
+    stream: str,
+    ref_t: Mapping[str, Any],
+    cand_t: Mapping[str, Any],
+) -> tuple[str, str] | None:
+    """``(boundary, why)`` when one step's exported correction fields are unusable."""
+
+    import torch
+
+    mean_key = schema.tensor_key(index, tiers.PREV_SAMPLE_MEAN, stream)
+    std_key = schema.tensor_key(index, tiers.NOISE_STD_DEV, stream)
+    state_key = schema.tensor_key(index, reference["state_boundary"], stream)
+    for key, boundary in (
+        (mean_key, tiers.PREV_SAMPLE_MEAN),
+        (std_key, tiers.NOISE_STD_DEV),
+        (state_key, reference["state_boundary"]),
+    ):
+        for side, tensors in (("rollout", ref_t), ("replay", cand_t)):
+            if key not in tensors:
+                return boundary, f"{side} exports no tensor"
+            if not bool(torch.isfinite(tensors[key]).all()):
+                return boundary, f"{side} value is not finite"
+    mean, std, state = ref_t[mean_key], ref_t[std_key], ref_t[state_key]
+    if mean.shape != state.shape or cand_t[mean_key].shape != state.shape:
+        return tiers.PREV_SAMPLE_MEAN, "shape differs from the state"
+    try:
+        scale = _per_sample(std, state)
+    except ValueError as exc:
+        return tiers.NOISE_STD_DEV, str(exc)
+    if bool((scale < 0).any()):
+        return tiers.NOISE_STD_DEV, "negative"
+    draw = ref_t.get(schema.draw_key(index, stream))
+    if draw is not None:
+        # The fields must explain the sampled state: prev_sample = mean + std * noise, up to
+        # the rounding of one product, one sum and one cast in the coarsest dtype involved.
+        eps = max(torch.finfo(t.dtype).eps for t in (mean, std, state, draw))
+        noise = scale * draw.double()
+        slack = 2 * eps * (mean.double().abs() + noise.abs())
+        if bool(((state.double() - mean.double() - noise).abs() > slack).any()):
+            return tiers.PREV_SAMPLE_MEAN, "mean + std * noise is not the sampled state"
+    return None
+
+
+def verify_tier(
+    reference: Mapping[str, Any],
+    candidate: Mapping[str, Any],
+    *,
+    reference_tensors: Mapping[str, Any] | None = None,
+    candidate_tensors: Mapping[str, Any] | None = None,
+    expected_claim_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Check the tier claimed by ``reference`` (the rollout) against ``candidate`` (the replay).
+
+    ``verdict`` is ``pass`` or ``fail`` for the claimed tier, or ``unclaimed`` when neither
+    artifact claims one. ``reached`` is the highest tier the pair meets, whatever was
+    claimed (``bounded`` can only be reached where a bound was declared). A claim above it
+    fails, with ``first_violation`` naming the first boundary that breaks the claim and
+    ``first_divergence`` the first one that is not byte-equal.
+
+    The claim is read from the rollout artifact, sealed before any replay exists. A replay
+    that also claims must claim the same; a claim only the replay makes is accepted only with
+    ``expected_claim_sha256``, the :func:`tiers.claim_sha256` published before the run, which
+    is checked whenever it is given.
+
+    The claim applies only where both runs state conditions it declares (architecture,
+    precision, batch composition, parallel layout); outside them no tier is certified.
+
+    ``corrected`` certifies that the correction is *possible*, not that the error is small:
+    the sizes are in ``measured``, and ``noise_std_zero_steps`` lists the steps that have no
+    transition density, hence nothing to correct. It needs a replay from the rollout's own
+    states (``forced``), because a mean conditioned on another state is not comparable.
+    """
+
+    report: dict[str, Any] = {
+        "schema_version": TIER_REPORT_SCHEMA,
+        "reference": reference.get("label"),
+        "candidate": candidate.get("label"),
+        "reference_sha256": reference.get("artifact_sha256"),
+        "candidate_sha256": candidate.get("artifact_sha256"),
+        "mode": None,
+        "claimed": None,
+        "claim_sha256": None,
+        "reached": None,
+        "verdict": "fail",
+        "reasons": [],
+        "first_divergence": None,
+        "first_violation": None,
+        "streams": {},
+        "not_run": [],
+    }
+    reasons = report["reasons"]
+    ref_t: Mapping[str, Any] = reference_tensors or {}
+    cand_t: Mapping[str, Any] = candidate_tensors or {}
+    base = compare(
+        reference,
+        candidate,
+        reference_tensors=reference_tensors,
+        candidate_tensors=candidate_tensors,
+    )
+    if not base["steps"]:  # invalid artifact or different inputs: nothing was compared
+        reasons.extend(base["reasons"])
+        return report
+    mode = candidate["metadata"].get("mode", "capture")
+    report["mode"] = mode
+    report["not_run"].extend(base["not_run"])
+
+    ref_claim, cand_claim = tiers.claim_of(reference), tiers.claim_of(candidate)
+    claim = ref_claim if ref_claim is not None else cand_claim
+    if claim is not None:
+        report["claimed"], report["claim_sha256"] = claim["tier"], tiers.claim_sha256(claim)
+        if cand_claim is not None and cand_claim != claim:
+            reasons.append("rollout and replay claim different tiers or bounds")
+        if ref_claim is None and expected_claim_sha256 is None:
+            reasons.append("only the replay claims a tier, and no claim digest was published")
+    if expected_claim_sha256 is not None and report["claim_sha256"] != expected_claim_sha256:
+        reasons.append("the claim is not the one published before the run")
+    for side, artifact, tensors in (
+        ("reference", reference, ref_t),
+        ("candidate", candidate, cand_t),
+    ):
+        if claim is not None:
+            for why in tiers.outside_conditions(claim, artifact["profile"]):
+                reasons.append(f"{side} ran outside the declared conditions: {why}")
+        foreign = _foreign_tensors(artifact, tensors)
+        if foreign:
+            reasons.append(f"{side} tensors are not the sealed ones: {foreign[:3]}")
+        declared = artifact["profile"].get("dispatch")
+        if declared is not None and artifact["profile"].get("strict", True):
+            steps = [r["index"] for r in artifact["step_records"] if r["dispatch"] != declared]
+            if steps:
+                reasons.append(f"{side} did not run the declared dispatch at steps {steps}")
+    if reasons:  # not the claimed artifacts, conditions, execution or data: certify nothing
+        return report
+
+    boundaries, streams = reference["boundaries"], reference["streams"]
+    has_correction = {tiers.PREV_SAMPLE_MEAN, tiers.NOISE_STD_DEV} <= set(boundaries)
+    # tier -> stream -> first failure, in (step, boundary, stream) order
+    failures: dict[str, dict[str, dict[str, Any]]] = {t: {} for t in tiers.TIERS}
+
+    def fail(tier: str, step: int, boundary: str, stream: str, **why: Any) -> None:
+        failures[tier].setdefault(
+            stream, {"step": step, "boundary": boundary, "stream": stream, **why}
+        )
+
+    for stream in streams:
+        entry = None if claim is None else claim["streams"][stream]
+        bounds = {} if entry is None else entry.get("bounds", {})
+        measured: dict[str, dict[str, dict[str, Any]]] = {}
+        zero_std: list[int] = []
+        for step in base["steps"]:
+            index = step["step"]
+            std = ref_t.get(schema.tensor_key(index, tiers.NOISE_STD_DEV, stream))
+            stochastic = std is not None and bool((std > 0).any())
+            if has_correction and std is not None and not stochastic:
+                zero_std.append(index)
+            for boundary in boundaries:
+                got = step["boundaries"].get(boundary, {}).get(stream)
+                if got is None:
+                    continue  # sparse source record
+                values = {m: got[m] for m in ("max_abs", "rel_l2") if m in got}
+                if boundary == tiers.PREV_SAMPLE_MEAN and stochastic and "max_abs" in got:
+                    key = schema.tensor_key(index, boundary, stream)
+                    try:
+                        values[tiers.MEAN_OVER_STD] = _mean_over_std(ref_t[key], cand_t[key], std)
+                    except ValueError:
+                        pass  # malformed std: unmeasured here, so a bound on it fails below
+                for metric, value in values.items():
+                    best = measured.setdefault(boundary, {}).get(metric)
+                    if best is None or value > best["max"] or math.isnan(value):
+                        measured[boundary][metric] = {"max": value, "step": index}
+                if got["bitwise_equal"]:
+                    continue
+                fail("bitwise", index, boundary, stream, **values)
+                if boundary == tiers.NOISE_STD_DEV:
+                    for tier in ("bounded", "corrected"):
+                        fail(tier, index, boundary, stream, why="noise std must be byte-equal")
+                    continue
+                if not bounds:
+                    continue
+                if not values or got["nonfinite_reference"] or got["nonfinite_candidate"]:
+                    fail("bounded", index, boundary, stream, why="not measurable or not finite")
+                    continue
+                for metric, limit in bounds[boundary].items():
+                    if metric == tiers.MEAN_OVER_STD and std is not None and not stochastic:
+                        continue  # undefined at zero std; the state's own bound covers the step
+                    value = values.get(metric)
+                    if value is None or not value <= limit:
+                        fail(
+                            "bounded",
+                            index,
+                            boundary,
+                            stream,
+                            metric=metric,
+                            value=value,
+                            bound=limit,
+                        )
+            if has_correction:
+                problem = _correction_problem(reference, index, stream, ref_t, cand_t)
+                if problem is not None:
+                    fail("corrected", index, problem[0], stream, why=problem[1])
+        if not bounds:
+            fail("bounded", 0, boundaries[0], stream, why="no bound declared")
+        if not has_correction:
+            fail("corrected", 0, tiers.PREV_SAMPLE_MEAN, stream, why="not exported")
+        elif len(zero_std) == len(base["steps"]):
+            fail("corrected", 0, tiers.NOISE_STD_DEV, stream, why="no stochastic step")
+        if mode != "forced" and stream in failures["bitwise"]:
+            fail("corrected", 0, boundaries[0], stream, why=f"needs a forced replay, got {mode}")
+        report["streams"][stream] = {
+            "claimed": None if entry is None else entry["tier"],
+            "reached": next((t for t in tiers.TIERS if stream not in failures[t]), None),
+            "measured": measured,
+            "noise_std_zero_steps": zero_std,
+        }
+
+    def first(found: list[dict[str, Any]]) -> dict[str, Any] | None:
+        if not found:
+            return None
+        order = {b: i for i, b in enumerate(boundaries)}
+        return min(
+            found,
+            key=lambda f: (f["step"], order.get(f["boundary"], -1), streams.index(f["stream"])),
+        )
+
+    report["reached"] = tiers.weakest([e["reached"] for e in report["streams"].values()])
+    report["first_divergence"] = first(list(failures["bitwise"].values()))
+    if claim is None:
+        report["verdict"] = "unclaimed"
+        return report
+    broken = {}
+    for stream in streams:
+        tier = claim["streams"][stream]["tier"]
+        if stream in failures[tier]:
+            broken[stream] = failures[tier][stream]
+    report["first_violation"] = first(list(broken.values()))
+    for stream, at in broken.items():
+        got = report["streams"][stream]
+        reasons.append(
+            f"{stream} claims {got['claimed']} but reaches {got['reached'] or 'no tier'}: "
+            f"step {at['step']} {at['boundary']}.{stream}"
+            + (f" ({at['why']})" if "why" in at else "")
+        )
+    if not reasons:
+        report["verdict"] = "pass"
+    return report
+
+
 def resolve_strict_tolerance(op_class: str, dtype: Any, backend_profile: str | None = None) -> Any:
     """The WS1 bitwise cell (``forward_invariance``) for one op class and dtype."""
 
@@ -254,4 +548,12 @@ def resolve_strict_tolerance(op_class: str, dtype: Any, backend_profile: str | N
     )
 
 
-__all__ = ["REL_L2_EPS", "REPORT_SCHEMA", "compare", "input_mismatches", "resolve_strict_tolerance"]
+__all__ = [
+    "REL_L2_EPS",
+    "REPORT_SCHEMA",
+    "TIER_REPORT_SCHEMA",
+    "compare",
+    "input_mismatches",
+    "resolve_strict_tolerance",
+    "verify_tier",
+]

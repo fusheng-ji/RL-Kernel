@@ -443,6 +443,10 @@ def get_extensions():
             # The ROCm dispatcher falls back to PyTorch SDPA for this operator.
             cuda_sources.append("csrc/cuda/attention/prefix_shared_attention.cu")
             cuda_sources.append("csrc/cuda/conditioning/conditioning_noise_mix.cu")
+            # FP8 activation quantization for DeepGEMM (uses cuda_fp8.h).
+            cuda_sources.append("csrc/cuda/quant/fp8_group_quant.cu")
+            # Batch-invariant FP32 projections of quantized DiTs (PTX mul/add.rn.f32).
+            cuda_sources.append("csrc/cuda/gemm/ordered_gemm_fp32.cu")
 
         nvcc_flags = ["-O3", "-Xfatbin", "-compress-all"]
         if use_fast_math:

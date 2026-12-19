@@ -4,8 +4,7 @@
 """Live MiniMax-H3 adapter for the shared trajectory contract (RFC #420 stack).
 
 Runs the full H3 transformer as a multi-step flow-matching Euler ODE sampler
-(``x += (s' - s) v``, FP32 latents, video + audio) exactly as
-``tools/validation/models/h3_dual_trajectory.py`` does (with per-modality timesteps
+(``x += (s - s') v``, FP32 latents, video + audio, per-modality timesteps
 ``t = 1 - sigma``), behind the
 ``DenoisingAdapter`` protocol so the shared capture / forced / free-running replay and
 comparison apply. Sigma grids come from the H3 reference schedule
@@ -16,7 +15,16 @@ unrelated request (``batched``). ``execution`` selects the provider's own kernel
 (``provider``) or the RL-Kernel candidate ops (``candidate``), optionally with the strict
 boundary rows (``strict_boundaries``; SM90-only today). Each step runs in its own
 ``full_model_execution`` context, and the dispatch witness is the candidate ops' actual
-backends after the step. The sampler is deterministic: ``rng_kind == "none"``.
+backends after the step.
+
+The H3 velocity points to the data (``x0 = x + sigma v``), the opposite of the usual flow
+convention, so a step towards smaller sigma *adds* ``(s - s') v``. The solver record names
+the convention: artifacts recorded before this was corrected do not compare with new ones.
+
+``sampler`` is the deterministic ``euler_ode`` above (``rng_kind == "none"``) or ``cps``, the
+stochastic H3 transition of the verl-omni recipe (``minimax_h3.transition``). CPS draws one
+sealed per-sample noise per step and exports the two fields a ``corrected`` consistency tier
+needs, ``rollout_prev_sample_mean`` and ``rollout_noise_std_dev``, as boundaries.
 """
 
 from __future__ import annotations
@@ -27,8 +35,12 @@ from typing import Any
 
 import torch
 
+from rl_engine.contracts.trajectory import tiers
+
 LAYOUTS = ("single", "batched")
+BATCH = {"single": "single", "batched": "row1_of_2"}  # batch composition each layout runs
 EXECUTIONS = ("provider", "candidate")
+SAMPLERS = ("euler_ode", "cps")
 
 
 def h3_sigma_grids(num_steps: int, shifts: Mapping[str, float]) -> dict[str, list[float]]:
@@ -64,9 +76,7 @@ class H3LiveAdapter:
     """``DenoisingAdapter`` over the full H3 transformer (see module docstring)."""
 
     streams = ("video", "audio")
-    boundaries = ("velocity", "latent")
     state_boundary = "latent"
-    rng_kind = "none"
 
     def __init__(
         self,
@@ -81,11 +91,15 @@ class H3LiveAdapter:
         strict_boundaries: bool = False,
         perturb_step: int | None = None,
         input_dtype: torch.dtype = torch.bfloat16,
+        sampler: str = "euler_ode",
+        noise_seed: int = 0,
     ) -> None:
         if layout not in LAYOUTS:
             raise ValueError(f"layout must be one of {LAYOUTS}")
         if execution not in EXECUTIONS:
             raise ValueError(f"execution must be one of {EXECUTIONS}")
+        if sampler not in SAMPLERS:
+            raise ValueError(f"sampler must be one of {SAMPLERS}")
         if strict_boundaries and execution != "candidate":
             raise ValueError("strict_boundaries applies to candidate execution only")
         self.model, self.base, self.noise = model, base, noise
@@ -96,6 +110,11 @@ class H3LiveAdapter:
         self._identity = dict(model_identity)
         self._grids = {s: list(sigma_grids[s]) for s in self.streams}
         self.num_steps = len(self._grids["video"]) - 1
+        self.sampler, self.noise_seed = sampler, noise_seed
+        cps = sampler == "cps"
+        self.rng_kind = "materialized" if cps else "none"
+        exported = (tiers.PREV_SAMPLE_MEAN, tiers.NOISE_STD_DEV) if cps else ()
+        self.boundaries: tuple[str, ...] = ("velocity", *exported, "latent")
         self.other = {
             k: torch.randn(v.shape, generator=torch.Generator().manual_seed(77 + i)).to(v.device)
             for i, (k, v) in enumerate(noise.items())
@@ -117,11 +136,40 @@ class H3LiveAdapter:
 
     # --- identity / inputs ------------------------------------------------------------
 
+    def run_conditions(self) -> dict[str, str]:
+        """What this run executes under, for ``profile["run_conditions"]``."""
+
+        arch = "cpu"
+        if self.noise["video"].is_cuda:
+            major, minor = torch.cuda.get_device_capability(self.noise["video"].device)
+            arch = f"sm{major}{minor}"
+        return {
+            "arch": arch,
+            "precision": str(self.input_dtype).split(".")[-1],
+            "batch": BATCH[self.layout],
+            "parallel": "none",
+        }
+
     def describe_model(self) -> Mapping[str, Any]:
         return dict(self._identity)
 
     def describe_solver(self) -> Mapping[str, Any]:
-        return {"family": "flow_euler_ode", "num_steps": self.num_steps, "fp32_latents": True}
+        if self.sampler == "cps":
+            from rl_engine.models.minimax_h3 import transition
+
+            return {
+                "family": "flow_cps",
+                "contract": transition.CONTRACT,
+                "noise_level": transition.NOISE_LEVEL,
+                "num_steps": self.num_steps,
+                "fp32_latents": True,
+            }
+        return {
+            "family": "flow_euler_ode",
+            "velocity": "data_ward",
+            "num_steps": self.num_steps,
+            "fp32_latents": True,
+        }
 
     def sigma_grids(self) -> Mapping[str, list[float]]:
         return {s: list(g) for s, g in self._grids.items()}
@@ -133,12 +181,44 @@ class H3LiveAdapter:
         return {}
 
     def draw(self, index: int) -> Mapping[str, Any]:
-        return {}
+        if self.sampler != "cps":
+            return {}
+        from rl_engine.models.minimax_h3.transition import step_noise
+
+        return {
+            s: step_noise(self.noise_seed, index, 0, s, tuple(self.noise[s].shape[1:]))[None]
+            for s in self.streams
+        }
 
     def dispatch_witness(self) -> Mapping[str, str]:
         return dict(self._witness)
 
     # --- step -------------------------------------------------------------------------
+
+    def _cps_outputs(
+        self,
+        index: int,
+        state: Mapping[str, Any],
+        velocity: Mapping[str, Any],
+        draws: Mapping[str, Any],
+    ) -> dict[str, dict[str, Any]]:
+        from rl_engine.models.minimax_h3.transition import h3_sample_previous_step
+
+        outputs: dict[str, dict[str, Any]] = {b: {} for b in self.boundaries}
+        for s in self.streams:
+            x_prev, _, mean, std, _ = h3_sample_previous_step(
+                state[s],
+                velocity[s],
+                torch.tensor(self._grids[s], dtype=torch.float32),
+                index,
+                noise=draws[s],
+                return_log_prob=False,
+            )
+            outputs["velocity"][s] = velocity[s]
+            outputs[tiers.PREV_SAMPLE_MEAN][s] = mean
+            outputs[tiers.NOISE_STD_DEV][s] = std  # CPS: the effective std, no sqrt(dt)
+            outputs["latent"][s] = x_prev
+        return outputs
 
     def step(
         self,
@@ -196,8 +276,12 @@ class H3LiveAdapter:
             if self.execution == "candidate"
             else {"execution": "provider"}
         )
-        next_video = video + (sig_v_next - sig_v) * v_video
-        next_audio = audio + (sig_a_next - sig_a) * v_audio
+        if self.sampler == "cps":
+            state = {"video": video, "audio": audio}
+            velocity = {"video": v_video, "audio": v_audio}
+            return self._cps_outputs(index, state, velocity, draws), {}
+        next_video = video + (sig_v - sig_v_next) * v_video
+        next_audio = audio + (sig_a - sig_a_next) * v_audio
         return (
             {
                 "velocity": {"video": v_video, "audio": v_audio},
@@ -207,4 +291,12 @@ class H3LiveAdapter:
         )
 
 
-__all__ = ["EXECUTIONS", "LAYOUTS", "H3LiveAdapter", "checkpoint_identity", "h3_sigma_grids"]
+__all__ = [
+    "BATCH",
+    "EXECUTIONS",
+    "LAYOUTS",
+    "SAMPLERS",
+    "H3LiveAdapter",
+    "checkpoint_identity",
+    "h3_sigma_grids",
+]

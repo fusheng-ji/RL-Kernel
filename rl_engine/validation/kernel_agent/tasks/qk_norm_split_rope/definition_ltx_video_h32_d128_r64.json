@@ -1,0 +1,166 @@
+{
+  "name": "qk_norm_split_rope_fwd_bwd_ltx_video_h32_d128_r64",
+  "op_type": "qk_norm_split_rope",
+  "description": "BI track. QK-RMSNorm followed by a split rotary embedding on q and k, forward and backward. Besides speed, q_out, k_out, grad_q and grad_k must be bitwise invariant across batch composition, batch order and sequence splits, and every output bitwise repeatable. Parameters: LTX-2.5 video attention as in the public LTX-2 code; widths are code defaults, the gated 2.5 header was not read; operator evidence only, no LTX trajectory.",
+  "axes": {
+    "B": {
+      "type": "var",
+      "description": "requests in the batch"
+    },
+    "S": {
+      "type": "var",
+      "description": "tokens per request"
+    },
+    "H": {
+      "type": "const",
+      "value": 32,
+      "description": "attention heads"
+    },
+    "D": {
+      "type": "const",
+      "value": 128,
+      "description": "channels per head"
+    },
+    "N": {
+      "type": "const",
+      "value": 4096,
+      "description": "norm row width: D (per head) or H * D (whole projection)"
+    },
+    "R": {
+      "type": "const",
+      "value": 64,
+      "description": "rotated channel pairs per head: (i, i + R)"
+    },
+    "T": {
+      "type": "const",
+      "value": 32,
+      "description": "heads with their own rotary table"
+    }
+  },
+  "custom_inputs_entrypoint": "generate_inputs",
+  "inputs": {
+    "q": {
+      "shape": [
+        "B",
+        "S",
+        "H",
+        "D"
+      ],
+      "dtype": "bfloat16"
+    },
+    "k": {
+      "shape": [
+        "B",
+        "S",
+        "H",
+        "D"
+      ],
+      "dtype": "bfloat16"
+    },
+    "weight_q": {
+      "shape": [
+        "N"
+      ],
+      "dtype": "bfloat16"
+    },
+    "weight_k": {
+      "shape": [
+        "N"
+      ],
+      "dtype": "bfloat16"
+    },
+    "cos": {
+      "shape": [
+        "S",
+        "T",
+        "R"
+      ],
+      "dtype": "float32"
+    },
+    "sin": {
+      "shape": [
+        "S",
+        "T",
+        "R"
+      ],
+      "dtype": "float32"
+    },
+    "eps": {
+      "shape": null,
+      "dtype": "float32"
+    },
+    "round_cross": {
+      "shape": null,
+      "dtype": "bool"
+    },
+    "grad_q_out": {
+      "shape": [
+        "B",
+        "S",
+        "H",
+        "D"
+      ],
+      "dtype": "bfloat16"
+    },
+    "grad_k_out": {
+      "shape": [
+        "B",
+        "S",
+        "H",
+        "D"
+      ],
+      "dtype": "bfloat16"
+    }
+  },
+  "outputs": {
+    "q_out": {
+      "shape": [
+        "B",
+        "S",
+        "H",
+        "D"
+      ],
+      "dtype": "bfloat16"
+    },
+    "k_out": {
+      "shape": [
+        "B",
+        "S",
+        "H",
+        "D"
+      ],
+      "dtype": "bfloat16"
+    },
+    "grad_q": {
+      "shape": [
+        "B",
+        "S",
+        "H",
+        "D"
+      ],
+      "dtype": "bfloat16"
+    },
+    "grad_k": {
+      "shape": [
+        "B",
+        "S",
+        "H",
+        "D"
+      ],
+      "dtype": "bfloat16"
+    },
+    "grad_weight_q": {
+      "shape": [
+        "N"
+      ],
+      "dtype": "bfloat16"
+    },
+    "grad_weight_k": {
+      "shape": [
+        "N"
+      ],
+      "dtype": "bfloat16"
+    }
+  },
+  "reference": "# SPDX-License-Identifier: Apache-2.0\n# Copyright (c) 2026 RL-Kernel Contributors\n\"\"\"FP32 golden of QK-RMSNorm followed by a split rotary embedding, forward and backward.\n\nSelf-contained on purpose: this file is also the ``reference`` string of the SOL-ExecBench /\nFlashInfer-Trace definitions. Statistics and gradients are computed in FP64; the storage\nroundings the model performs (normalised value, tables, first product, and the second product\nwhen ``round_cross``) are kept, and the last addition is returned in FP32.\n\"\"\"\n\nimport torch\n\n\ndef _split(x, pairs):\n    return x[..., :pairs], x[..., pairs : 2 * pairs], x[..., 2 * pairs :]\n\n\ndef _tables(cos, sin, dtype):\n    \"\"\"``[S, T, R]`` tables rounded to the activation dtype, broadcast over the batch.\"\"\"\n    return cos.to(dtype).double()[None], sin.to(dtype).double()[None]\n\n\ndef _norm(x, weight, eps):\n    \"\"\"FP64 rows ``(..., N)``, their reciprocal RMS, and the rows' flat view of ``weight``.\"\"\"\n    rows = x.double().flatten(-2).unflatten(-1, (-1, weight.shape[0]))\n    rstd = torch.rsqrt(rows.square().mean(-1, keepdim=True) + eps)\n    return rows, rstd, weight.double()\n\n\ndef forward(q, k, weight_q, weight_k, cos, sin, eps, round_cross):\n    \"\"\"``(q_out, k_out)`` in FP32; inputs are ``[B, S, H, D]``.\"\"\"\n    c, s = _tables(cos, sin, q.dtype)\n    pairs = cos.shape[-1]\n    outputs = []\n    for x, weight in ((q, weight_q), (k, weight_k)):\n        rows, rstd, w = _norm(x, weight, eps)\n        y = (rows * rstd * w).to(x.dtype).reshape(x.shape).double()\n        low, high, tail = _split(y, pairs)\n\n        def rounded(value, dtype=x.dtype):\n            return value.to(dtype).double()\n\n        cross_low, cross_high = high * s, low * s\n        if round_cross:\n            cross_low, cross_high = rounded(cross_low), rounded(cross_high)\n        out = (rounded(low * c) - cross_low, rounded(high * c) + cross_high, tail)\n        outputs.append(torch.cat(out, dim=-1).float())\n    return tuple(outputs)\n\n\ndef backward(grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, eps):\n    \"\"\"``(grad_q, grad_k, grad_weight_q, grad_weight_k)`` in FP32 (roundings pass through).\"\"\"\n    c, s = _tables(cos, sin, q.dtype)\n    pairs = cos.shape[-1]\n    grads, weight_grads = [], []\n    for g, x, weight in ((grad_q_out, q, weight_q), (grad_k_out, k, weight_k)):\n        low, high, tail = _split(g.double(), pairs)\n        d_norm = torch.cat((low * c + high * s, high * c - low * s, tail), dim=-1)\n        rows, rstd, w = _norm(x, weight, eps)\n        d_norm = d_norm.reshape(rows.shape)\n        dot = (d_norm * w * rows).mean(-1, keepdim=True)\n        grads.append((rstd * w * d_norm - rows * rstd**3 * dot).reshape(x.shape).float())\n        weight_grads.append((d_norm * rows * rstd).flatten(0, -2).sum(0).float())\n    return (*grads, *weight_grads)\n\n\ndef generate_inputs(axes_and_scalars, device):\n    \"\"\"Every input: activations, weights near one, unit-circle tables, cotangents, scalars.\"\"\"\n    a = axes_and_scalars\n    batch, seq, heads, dim = a[\"B\"], a[\"S\"], a[\"H\"], a[\"D\"]\n    g = torch.Generator().manual_seed(200 + batch * 1009 + seq)\n\n    def normal(*shape):\n        return torch.randn(*shape, generator=g)\n\n    angle = normal(seq, a[\"T\"], a[\"R\"]) * 20\n    out = {\n        \"weight_q\": 1 + 0.2 * normal(a[\"N\"]),\n        \"weight_k\": 1 + 0.2 * normal(a[\"N\"]),\n        \"cos\": angle.cos(),\n        \"sin\": angle.sin(),\n    }\n    for name in (\"q\", \"k\", \"grad_q_out\", \"grad_k_out\"):\n        out[name] = normal(batch, seq, heads, dim) * torch.exp(normal(batch, seq, heads, 1))\n    tables = (\"cos\", \"sin\")\n    out = {\n        n: t.to(device, torch.float32 if n in tables else torch.bfloat16) for n, t in out.items()\n    }\n    # the per-head parameter set rounds both products and uses the larger eps\n    per_head = a[\"N\"] == a[\"D\"]\n    return {**out, \"eps\": 1e-5 if per_head else 1e-6, \"round_cross\": per_head}\n\n\ndef run(q, k, weight_q, weight_k, cos, sin, eps, round_cross, grad_q_out, grad_k_out):\n    \"\"\"One problem, both directions: outputs in the activation dtype.\"\"\"\n    out = forward(q, k, weight_q, weight_k, cos, sin, eps, round_cross)\n    grads = backward(grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, eps)\n    return tuple(t.to(q.dtype) for t in (*out, *grads))\n"
+}
