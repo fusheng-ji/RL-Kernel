@@ -93,6 +93,12 @@ class Layout:
 
     ``sample`` is the row block the trajectory follows — the one the rollout recorded and
     the recompute must reproduce whatever sits beside it.
+
+    ``rows`` is the request's full token count, but not every module sees all of it: a text
+    token refiner, for instance, is called with that request's text rows alone. What a module's
+    rows have in common is that the samples are equal-sized blocks in batch order, so the
+    sample's block is read from the row count of the call at hand; ``rows`` only has to divide
+    it the same way (same batch, same order).
     """
 
     batch: int = 1
@@ -102,12 +108,13 @@ class Layout:
     def slice(self, total_rows: int) -> slice:
         if self.rows <= 0:
             return slice(0, total_rows)
-        if self.batch * self.rows != total_rows:
-            raise ValueError(f"layout {self.batch}x{self.rows} does not cover {total_rows} rows")
         if not 0 <= self.sample < self.batch:
             raise ValueError(f"sample {self.sample} outside batch {self.batch}")
-        start = self.sample * self.rows
-        return slice(start, start + self.rows)
+        if total_rows % self.batch:
+            raise ValueError(f"{total_rows} rows do not divide into {self.batch} equal samples")
+        per_sample = total_rows // self.batch
+        start = self.sample * per_sample
+        return slice(start, start + per_sample)
 
 
 @dataclass
