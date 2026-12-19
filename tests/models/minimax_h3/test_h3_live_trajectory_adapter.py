@@ -125,3 +125,26 @@ def test_ode_sampler_is_unchanged():
     )
     assert (ode.boundaries, ode.rng_kind, ode.draw(0)) == (("velocity", "latent"), "none", {})
     assert ode.describe_solver()["family"] == "flow_euler_ode"
+
+
+def test_declared_h3_bounds_are_a_valid_claim_calibrated_on_other_seeds():
+    import json
+    from pathlib import Path
+
+    from tools.validation.models import h3_consistency_tiers as tool
+
+    path = Path(tool.__file__).with_name("h3_consistency_bounds.json")
+    declared = json.loads(path.read_text())
+    claim = declared["claim"]
+    assert tiers.claim_sha256(claim) == declared["claim_sha256"]
+    tiers.validate_claim(
+        claim,
+        streams=("video", "audio"),
+        boundaries=_adapter().boundaries,
+        rng_kind="materialized",
+    )
+    assert not set(declared["calibration"]["seeds"]) & set(tool.REPORT_SEEDS)
+    for stream, worst in declared["calibration"]["largest"].items():
+        for boundary, metric in tool.BOUNDED_METRIC.items():
+            bound = claim["streams"][stream]["bounds"][boundary][metric]
+            assert bound == tool._round_up(tool.SAFETY * worst[boundary])

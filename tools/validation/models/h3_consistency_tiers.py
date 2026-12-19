@@ -10,7 +10,7 @@ the request alone in the batch. Each stage runs in its own process:
    value over seeds and steps of the *forced* replay, rounded up to two significant digits.
    Commit that file before stage 2. The free-running replay is measured but not bounded: on
    some seeds its error jumps by six orders of magnitude at one step, so any bound that covers
-   it is empty. ``fork`` in the output tests why (see :func:`_fork`).
+   it is empty (see :func:`_fork`).
    A claim declares its conditions: GPU architecture, precision, batch composition and
    parallel layout. Every run seals the ones it ran under.
 2. ``rollout``: on the report seeds, capture and seal one rollout per claim.
@@ -50,6 +50,7 @@ from rl_engine.validation.trajectory.adapters.h3_live import (
 CALIBRATION_SEEDS = tuple(range(1001, 1017))
 REPORT_SEEDS = (420539, 420540, 420541, 420542)
 SAFETY = 4.0
+JUMP = 1e-3
 SHIFTS = {"video": 12.0, "audio": 3.0}
 STREAMS = ("video", "audio")
 # Metric of each bounded boundary (the noise std is byte-equal in every tier).
@@ -82,10 +83,12 @@ OBSERVED = {"bounded_free": ("candidate", "batched", "free_running", "bounded")}
 
 
 def _fork(report: dict, ref_t: dict, cand_t: dict) -> dict:
-    """Does the free-running error jump exactly when a model input changes?
+    """Where a free-running replay leaves the 1e-7 level, and whether a model input changed.
 
     The sampler keeps FP32 latents and the model reads them in BF16. While the FP32 difference
-    stays inside one BF16 rounding interval, the model sees identical inputs.
+    stays inside one BF16 rounding interval, the model sees identical inputs. A changed BF16
+    input is needed for a jump but does not always cause one. ``JUMP`` only labels this
+    diagnostic; no verdict uses it.
     """
 
     def flips(step: int) -> int:
@@ -104,12 +107,16 @@ def _fork(report: dict, ref_t: dict, cand_t: dict) -> dict:
     steps = range(sum(k.endswith(".velocity.video") for k in ref_t))
     first = next((k for k in steps if k > 0 and flips(k)), None)
     before = [error(k) for k in steps if first is None or k < first]
+    jump = next((k for k in steps if error(k) > JUMP), None)
     return {
         "reached": report["reached"],
         "first_step_with_changed_bf16_input": first,
         "changed_elements": 0 if first is None else flips(first),
         "velocity_rel_l2_max_before": max(before),
         "velocity_rel_l2_at_that_step": None if first is None else error(first),
+        "jump_step": jump,
+        "changed_elements_at_jump": None if not jump else flips(jump),
+        "velocity_rel_l2_at_jump": None if jump is None else error(jump),
     }
 
 
