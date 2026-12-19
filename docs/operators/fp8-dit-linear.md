@@ -157,10 +157,18 @@ batch-invariant by freezing the global scale, or by making it a per-row quantity
 
 ## Scope
 
-Quantized: the DiT blocks' `to_q / to_k / to_v / to_out` and feed-forward projections.
-Left alone: timestep, patch and output projections (FP32), AdaLN modulation and its
-`linear`, the text `context_embedder`, and any weight whose shape is not a multiple of 128
-(`swap_linears` names each module it skips and why).
+Quantized: the `to_q / to_k / to_v / to_out` and feed-forward projections of the DiT blocks
+**and of the text token refiner** — 312 modules on H3, not 300. The refiner carries the same
+linears, but is called with the request's text rows alone, and that small row count is where
+cuBLAS stops being row-subset invariant; leaving it out is enough to break the trajectory at
+a realistic layout (see below). The rule that follows from the measurements: quantize every
+linear in the forward, especially the ones with few rows, not only the obviously expensive
+ones.
+
+Left alone: timestep and patch projections, AdaLN modulation and its `linear`, the text
+`context_embedder`, and any weight whose shape is not a multiple of 128 (`swap_linears` names
+each module it skips and why). The output projections stay FP32 but go through
+`ordered_linear_fp32`, because cuBLAS changes kernel with the row count there too.
 
 ## Accuracy
 
@@ -209,10 +217,12 @@ way, which left the states of steps 1-3 off the H3 path. An earlier edition of t
 reported the per-step drift, log-prob and KL from that path; step 0 and every bitwise
 verdict are the same on both, because they do not depend on where the later states lie.
 
-One B200, the H3 fixture (12 packed rows), 4 Euler steps, all 300 block linears in FP8 and
-the two FP32 output heads through `ordered_linear_fp32`; the request is captured alone and
-replayed as row 1 of a batch of two
-(`tools/validation/models/h3_fp8_trajectory.py`, on the H3 trajectory branch):
+One B200, the H3 fixture (12 packed rows), 4 Euler steps, the tool's default recipe — the 312
+block and refiner linears in FP8, the two output heads through `ordered_linear_fp32` — with
+the request captured alone and replayed as row 1 of a batch of two
+(`tools/validation/models/h3_fp8_trajectory.py`, on the H3 trajectory branch). The default is
+that recipe because it is the one that replays bitwise; `--no-quantize-refiner` and
+`--no-ordered-fp32-heads` take it apart, which is how the rows further down were measured:
 
 | Arm | Verdict |
 | --- | --- |
@@ -234,18 +244,20 @@ FL2VA layouts (`H3_BLOCK_LAYOUTS`, `--layout-preset`) the blocks alone are **not
 Step-0 velocity, relative L2 of the batched replay against the single-request capture
 (`pass` = bitwise equal):
 
-| Packed rows | unquantized BF16 arm | FP8 blocks | FP8 blocks, record off | FP8 blocks + refiner |
+| Packed rows | unquantized BF16 arm | blocks only (`--no-quantize-refiner`) | blocks only, record off | default (blocks + refiner) |
 | --- | --- | --- | --- | --- |
-| 12 (fixture) | 3.5e-7 | **pass** | **pass** | — |
-| 264 (`tiny`) | 1.8e-2 | 4.7e-2 | 9.2e-2 | — |
-| 925 (`small`) | 7.4e-3 | 2.9e-2 | 3.1e-2 | — |
+| 12 (fixture) | 3.5e-7 | **pass** | **pass** | **pass** |
+| 264 (`tiny`) | 1.8e-2 | 4.7e-2 | 9.2e-2 | not run |
+| 925 (`small`) | 7.4e-3 | 2.9e-2 | 3.1e-2 | not run |
 | 3160 (`medium`) | 6.6e-3 | 2.4e-2 | 2.9e-2 | **pass** |
 
 The unquantized arm fails at every realistic size, so the divergence is not caused by the
-quantization. The last column is the resolution: cover the text token refiner's linears too
-(`--quantize-refiner`, 312 modules instead of 300) and the whole trajectory is bitwise again
-at 3160 rows — forced, free-running and with the record off — while the altered-scale control
-still fails (0.116) and the unquantized arm still diverges by 6.6e-3.
+quantization. The last column is the resolution and the reason it is the default: with the
+refiner's linears covered, the whole trajectory is bitwise at 3160 rows — forced,
+free-running and with the record off — while the altered-scale control still fails (0.116)
+and the unquantized arm still diverges by 6.6e-3. The two middle columns are what the same
+run does with `--no-quantize-refiner`; `tiny` and `small` were measured that way only, so the
+default recipe has not been run at those two sizes.
 
 #### Which module, and why
 
@@ -336,7 +348,7 @@ then score that same `x_prev`. Both have the same `std` — it is a function of 
 alone, not of the policy — so the KL between the two step distributions is exactly
 `|mean_bf16 - mean_fp8|^2 / (2 std^2)`.
 
-Same B200 run as above (4 steps, all 300 block linears in FP8, FP32 heads, the 12-row
+Same B200 run as above (4 steps, the 300 block linears in FP8, FP32 heads, the 12-row
 fixture). `log_prob` is the scheduler's own convention: the mean of `-(x_prev - mean)^2`, with
 no normaliser, so the delta is a difference of means, not of normalised log densities.
 
@@ -372,11 +384,26 @@ Reward, loss and convergence are NOT RUN: they need training runs.
 | --- | --- |
 | `tests/ops/gemm/test_fp8_dit_linear_golden.py` | the golden on the CPU: exactness of the quantizers, batch invariance, replay, the STE formulas, the ordered FP32 GEMM |
 | `tests/ops/gemm/test_fp8_dit_linear_cuda.py` | the CUDA path: the gates fail closed, the replay quantizer and ordered GEMM are byte-equal to the golden, batch invariance of forward and `dx`, the forward-error bound, run-to-run equality |
-| `tests/validation/trajectory/test_quant_record.py` | record/replay across a whole synthetic trajectory, with the controls |
+| `tests/validation/trajectory/test_quant_record.py` | record/replay across a whole synthetic trajectory, with the controls, and which rows of a call belong to the sample |
 | `tests/validation/trajectory/test_quant_record_cuda.py` | the same trajectory on the GPU kernels |
 
 ```bash
 python -m pytest tests/ops/gemm/test_fp8_dit_linear_golden.py tests/ops/gemm/test_fp8_dit_linear_cuda.py tests/validation/trajectory -q
+```
+
+On the live model, with a checkpoint and one B200 (H3 trajectory branch), the default recipe
+and its two diagnostics:
+
+```bash
+python tools/validation/models/h3_fp8_trajectory.py --checkpoint "$CKPT" --output "$OUT" --layout-preset medium --steps 4 --bf16-reference
+```
+
+```bash
+python tools/validation/models/h3_first_divergence.py --checkpoint "$CKPT" --layout-preset medium
+```
+
+```bash
+python tools/validation/models/h3_batch_probe.py --rows 120
 ```
 
 ## Known limitations
@@ -384,9 +411,11 @@ python -m pytest tests/ops/gemm/test_fp8_dit_linear_golden.py tests/ops/gemm/tes
 - SM90 is gated and compiles (`nvcc -arch=sm_90` on both `.cu` files), but **has not been
   run**: every number here is SM100.
 - Trajectory-level batch invariance on the live H3 needs *every* small-row-count linear in
-  the forward, not just the blocks': at realistic layouts the text token refiner has to be
-  swapped too (`--quantize-refiner`). The unquantized BF16 model is not layout-invariant at
-  any realistic size, under the provider's kernels or the candidate ops.
+  the forward, not just the blocks': the text token refiner is swapped too, which is why the
+  tool does it by default. The unquantized BF16 model is not layout-invariant at any
+  realistic size, under the provider's kernels or the candidate ops.
+- The default recipe is shown bitwise at 12 and 3160 rows; `tiny` (264) and `small` (925)
+  have been run with the blocks alone only.
 - FP8 blocks do not combine with `--execution candidate`: that path replays blocks from named
   weights and bypasses the swapped modules.
 - ROCm: not implemented, not run.
