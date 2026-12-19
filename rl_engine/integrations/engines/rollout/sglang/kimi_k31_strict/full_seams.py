@@ -262,14 +262,38 @@ def _dense_lora_rows(backend: Any, t: int, device: torch.device, r: int):
     ]
 
 
+def _row_host_group(host: Any) -> Any:
+    """The coordinator of the ranks a row-parallel ``host`` is sharded over.
+
+    Under DP attention (``attn_tp < tp``) attention hosts are sharded over the attention-TP
+    group and each DP group holds its own rows, while other hosts may use the whole TP group:
+    reducing an attention output over the TP group would add rows of other DP groups. So the
+    group is the one whose size is the host's ``tp_size``; no match is refused. A host with no
+    ``tp_size`` keeps the TP group. Without DP attention both groups are the same ranks."""
+    from sglang.srt.distributed import get_tp_group
+
+    tp = get_tp_group()
+    size = getattr(host, "tp_size", None)
+    if size is None or size == tp.world_size:
+        return tp
+    from sglang.srt.distributed import parallel_state as ps
+
+    getter = getattr(ps, "get_attn_tp_group", None)
+    attn = None if getter is None else getter()
+    if attn is not None and size == attn.world_size:
+        return attn
+    raise RuntimeError(
+        f"strict v4 LoRA: row host TP {size} is neither the TP group ({tp.world_size}) nor the "
+        f"attention-TP group ({None if attn is None else attn.world_size})"
+    )
+
+
 def strict_forward_with_base(backend: Any, layer: Any, x: torch.Tensor, base_fn: Callable[[], Any],
                              lora_a: torch.Tensor, lora_b: torch.Tensor, offsets: Any,
                              reduce: bool = False) -> torch.Tensor:  # fmt: skip
     """``base + s B (A x)`` per active adapter and output slice, in the order Miles uses for the
     host (see :data:`ROW_REDUCE_FIRST` / :data:`ROW_PER_RANK`). ``reduce``: the row host wants
     the reduced output back (SGLang passed ``all_reduce``); else the caller reduces later."""
-    from sglang.srt.distributed import get_tp_group
-
     base = base_fn()
     r = int(lora_b.shape[-1])
     rows = _dense_lora_rows(backend, x.shape[0], x.device, r)
@@ -280,12 +304,8 @@ def strict_forward_with_base(backend: Any, layer: Any, x: torch.Tensor, base_fn:
     if is_row and mode is None:
         raise RuntimeError(f"strict v4 LoRA: row host {type(host).__name__} has no order")
     if is_row and mode == ROW_REDUCE_FIRST:
-        coord = get_tp_group()
-        world = coord.world_size if getattr(host, "tp_size", coord.world_size) > 1 else 1
-        if world not in (1, coord.world_size):
-            raise RuntimeError(
-                f"strict v4 LoRA: row host TP {world} != TP group {coord.world_size}"
-            )
+        coord = _row_host_group(host) if getattr(host, "tp_size", 2) > 1 else None
+        world = 1 if coord is None else coord.world_size
         full = base if world == 1 else sm.tp_tree_all_reduce(base.contiguous(), coord.device_group)
         out = full.clone()
         for slot, scale, idx in rows:
@@ -306,7 +326,7 @@ def strict_forward_with_base(backend: Any, layer: Any, x: torch.Tensor, base_fn:
             d = sm.lora_delta(xs, lora_a[slot, i * r : (i + 1) * r], lora_b[slot, lo:hi])
             out[idx, lo:hi] = sm.lora_add(base[idx, lo:hi], d, scale)
     if reduce and is_row and getattr(host, "tp_size", 2) > 1:
-        coord = get_tp_group()
+        coord = _row_host_group(host)
         if coord.world_size > 1:
             out = sm.tp_tree_all_reduce(out.contiguous(), coord.device_group)
     return out
