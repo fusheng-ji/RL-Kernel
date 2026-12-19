@@ -4,8 +4,7 @@
 """Live MiniMax-H3 adapter for the shared trajectory contract (RFC #420 stack).
 
 Runs the full H3 transformer as a multi-step flow-matching Euler ODE sampler
-(``x += (s' - s) v``, FP32 latents, video + audio) exactly as
-``tools/validation/models/h3_dual_trajectory.py`` does (with per-modality timesteps
+(``x += (s - s') v``, FP32 latents, video + audio, with per-modality timesteps
 ``t = 1 - sigma``), behind the
 ``DenoisingAdapter`` protocol so the shared capture / forced / free-running replay and
 comparison apply. Sigma grids come from the H3 reference schedule
@@ -121,7 +120,12 @@ class H3LiveAdapter:
         return dict(self._identity)
 
     def describe_solver(self) -> Mapping[str, Any]:
-        return {"family": "flow_euler_ode", "num_steps": self.num_steps, "fp32_latents": True}
+        return {
+            "family": "flow_euler_ode",
+            "velocity": "data_ward",
+            "num_steps": self.num_steps,
+            "fp32_latents": True,
+        }
 
     def sigma_grids(self) -> Mapping[str, list[float]]:
         return {s: list(g) for s, g in self._grids.items()}
@@ -196,8 +200,8 @@ class H3LiveAdapter:
             if self.execution == "candidate"
             else {"execution": "provider"}
         )
-        next_video = video + (sig_v_next - sig_v) * v_video
-        next_audio = audio + (sig_a_next - sig_a) * v_audio
+        next_video = video + (sig_v - sig_v_next) * v_video
+        next_audio = audio + (sig_a - sig_a_next) * v_audio
         return (
             {
                 "velocity": {"video": v_video, "audio": v_audio},

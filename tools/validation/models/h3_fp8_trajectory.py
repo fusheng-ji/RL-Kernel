@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from safetensors.torch import save_file
+from safetensors.torch import load_file, save_file
 from torch import Tensor, nn
 
 from rl_engine.contracts.trajectory import comparison as cmp
@@ -149,6 +149,25 @@ def _series(report: dict) -> dict:
     return out
 
 
+def _velocity_gap(reference: dict, candidate: dict) -> dict:
+    """Per-step relative L2 of a candidate's velocities against the FP32 reference's.
+
+    Both arms were evaluated at the same states (both are forced replays of the BF16 arm),
+    so this is a local error, not a path divergence.
+    """
+
+    gaps: dict = {}
+    for key, ref in reference.items():
+        if ".velocity." not in key or key not in candidate:
+            continue
+        step, _, stream = key.split(".")
+        exact, other = ref.double(), candidate[key].double()
+        scale = exact.norm()
+        rel = float("nan") if scale == 0 else float((other - exact).norm() / scale)
+        gaps.setdefault(f"velocity.{stream}", []).append((int(step), rel))
+    return {stream: [rel for _, rel in sorted(pairs)] for stream, pairs in sorted(gaps.items())}
+
+
 def _save(out: Path, name: str, artifact: dict, tensors: dict) -> None:
     (out / f"{name}.json").write_text(json.dumps(artifact, indent=1, sort_keys=True) + "\n")
     save_file({k: v.contiguous() for k, v in tensors.items()}, str(out / f"{name}.safetensors"))
@@ -168,6 +187,12 @@ def main() -> None:
     parser.add_argument("--ordered-fp32-heads", action="store_true")
     parser.add_argument("--bf16-reference", action="store_true")
     parser.add_argument(
+        "--fp32-only",
+        action="store_true",
+        help="run only the FP32 reference arm, in its own process: it needs the memory "
+        "the BF16 and FP8 arms hold, and reads their saved artifacts from --output",
+    )
+    parser.add_argument(
         "--layout-rows", type=int, default=0, help="packed rows per sample (0: read)"
     )
     args = parser.parse_args()
@@ -180,10 +205,11 @@ def main() -> None:
     torch.backends.cudnn.allow_tf32 = False
     args.output.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
+    dtype = torch.float32 if args.fp32_only else torch.bfloat16
     model = (
         MiniMaxH3Transformer3DModel.from_pretrained(
             str(args.checkpoint / "transformer"),
-            torch_dtype=torch.bfloat16,
+            torch_dtype=dtype,
             local_files_only=True,
             low_cpu_mem_usage=True,
         )
@@ -219,6 +245,45 @@ def main() -> None:
             execution=execution,
             **kw,
         )
+
+    # --- the FP32 reference, in its own process ------------------------------------
+    if args.fp32_only:
+        result["arm"] = "fp32-reference"
+        profile32 = rp.build_profile(
+            "h3_provider_fp32",
+            strict=True,
+            dispatch=live("provider").declared_dispatch,
+            extra={"dtype": "float32"},
+        )
+        t0 = time.perf_counter()
+        single = rp.capture(live("provider"), profile32, num_steps=args.steps, label="fp32-single")
+        result["capture_seconds"] = time.perf_counter() - t0
+        _save(args.output, "fp32-reference", *single)
+        # The quality rows need one shared state per step, so the reference is also replayed
+        # forced on the BF16 arm's states, exactly as the FP8 arm was. The comparison verdict
+        # is "fail" by construction: the arms declare different dtypes.
+        bf16_artifact = json.loads((args.output / "bf16-reference.json").read_text())
+        bf16_tensors = load_file(str(args.output / "bf16-reference.safetensors"))
+        forced32, artifact32, tensors32 = rp.replay(
+            live("provider"),
+            bf16_artifact,
+            bf16_tensors,
+            mode="forced",
+            profile=profile32,
+            label="fp32-forced-on-bf16",
+        )
+        _save(args.output, "fp32-forced-on-bf16", artifact32, tensors32)
+        result["fp32_forced_on_bf16"] = {
+            "expected": "input mismatch: the arms differ by construction (dtype)",
+            **_short(forced32),
+        }
+        result["versus_fp32"] = {
+            name: _velocity_gap(tensors32, load_file(str(args.output / f"{name}.safetensors")))
+            for name in ("bf16-reference", "fp8-forced-on-bf16")
+            if (args.output / f"{name}.safetensors").exists()
+        }
+        print(json.dumps(result, default=str), flush=True)
+        return
 
     # --- the unquantized arm, for the quality rows ---------------------------------
     bf16_ref = None
