@@ -1,6 +1,6 @@
 # Versioned Diffusion Trajectory Contract
 
-Status: first round. CPU tests and one MiniMax-H3 tool. H100 and ROCm: NOT RUN.
+Status: first round. CPU tests and MiniMax-H3 on one B200. H100 and ROCm: NOT RUN.
 
 ## Scope
 
@@ -73,9 +73,41 @@ or writes weights without raising its version, produces a record that shows it a
 
 ## MiniMax-H3
 
-`adapters/h3_policy.py` runs the full transformer. The two output heads need a pinned FP32 GEMM
-(`h3-projection-gemm-v1`): with `nn.Linear`, cuBLASLt picks another kernel when the batch size
-changes, and the ratio gate fails. With a LoRA, the candidate blocks run one sample at a time.
+`adapters/h3_policy.py` runs the full transformer. With `nn.Linear`, cuBLASLt picks another kernel
+when the batch size changes, so the same sample gets other bits in another batch.
+`layout_dependence` calls every submodule on identical inputs, batched and alone, and lists those
+whose output changes. Findings on one B200 (full weights, synthetic inputs, packed rows 12 and 264):
+
+| Operator | Depends on the batch | Pin |
+|---|---|---|
+| `proj_out`, `audio_proj_out` | batch 2, 3, 4; both sizes | `head="pinned"` (`h3-projection-gemm-v1`) |
+| `context_embedder`, text refiner | 12 rows: from batch 3; 264 rows: refiner from batch 2 | `text="pinned"` (RL-Kernel text path) |
+| provider `transformer_blocks.*.attn.to_out` | 12 rows: from batch 3; 264 rows: none | `per_sample=("transformer_blocks", "norm_out")` |
+
+A probe with batch 2 alone can miss the text path and the provider blocks. `norm_out` did not depend
+on the batch; the tested configuration ran it per sample as well.
+
+Step-0 gate, rollout in one batch of 4, training in batches `[0]`, `[2, 1]`, `[3]`, 10 steps, 80
+transitions per cell, no LoRA. Cells give the transitions whose bits differ:
+
+| Configuration | 12 rows | 264 rows |
+|---|---|---|
+| provider, native | 80, fail | 80, fail |
+| provider, heads | 80, fail | 80, fail |
+| provider, heads + text | 80, fail | **0, pass** |
+| provider, heads + text + per-sample blocks | **0, pass** | **0, pass** |
+| candidate, native | 80, fail | 80, fail |
+| candidate, heads | 80, fail | 80, fail |
+| candidate, text | 60, fail | 80, fail |
+| candidate, heads + text | **0, pass** | **0, pass** |
+
+A pass holds for the tested sizes and batches only; run the gate for a new geometry. The table says
+which arm reproduces itself, not which arm is closer to the exact result.
+
+Versioned recompute used 264 rows, a rank-8 LoRA and two policy-gradient updates. Both arms
+recomputed all 12 samples bit for bit at lag 2, 1 and 0: alone with autograd, in pairs, and in a
+fresh process. Every negative control was refused or failed the gate. With a LoRA, the candidate
+blocks run one sample at a time.
 
 ## Use
 
