@@ -1,0 +1,357 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 RL-Kernel Contributors
+"""Block-scaled FP8 DiT linears on the live MiniMax-H3, recorded and replayed (G7 + N3).
+
+The H3 block stack runs on one packed sequence and its batch axis is a pure replication
+axis, so the same request as row 0 alone or as row 1 of two must give the same velocity.
+This tool replaces the blocks' attention and feed-forward projections with
+:class:`~rl_engine.kernels.ops.cuda.matmul.fp8_dit_linear.Fp8DitLinear`, optionally the two
+FP32 output heads with the batch-invariant FP32 linear, and runs the shared trajectory
+contract over the result:
+
+1. ``reference``  — capture, request alone (``single``), activation scales recorded;
+2. ``repeat``     — a second capture in the same process (run-to-run);
+3. ``batched_*``  — forced and free-running replay with the request as row 1 of two,
+   quantizing under the recorded scales (the N3 property);
+4. ``no_record``  — the same replay with the record switched off (the control);
+5. ``altered``    — the same replay with one recorded scale multiplied by 2^20, which
+   flushes that group to zero (the control that must fail).
+
+What is quantized and what is not is reported module by module: the refiner blocks, the
+AdaLN modulation, ``context_embedder`` and the patch projections keep their own precision.
+
+``--bf16-reference`` also captures the unquantized arm, so the FP8 arm's per-step velocity
+error against it is reported beside the controls. A difference between the two arms is the
+cost of the format, not an error of either one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import torch
+from safetensors.torch import save_file
+from torch import Tensor, nn
+
+from rl_engine.contracts.trajectory import comparison as cmp
+from rl_engine.contracts.trajectory import schema
+from rl_engine.kernels.ops.cuda.matmul.fp8_dit_linear import Fp8DitLinear, ordered_linear_fp32
+from rl_engine.validation.trajectory import replay as rp
+from rl_engine.validation.trajectory.adapters.h3_live import (
+    H3LiveAdapter,
+    checkpoint_identity,
+    h3_sigma_grids,
+)
+from rl_engine.validation.trajectory.quant_linear import swap_linears
+from rl_engine.validation.trajectory.quant_record import QuantScaleStore
+
+BLOCK_TARGETS = (
+    "attn.to_q",
+    "attn.to_k",
+    "attn.to_v",
+    "attn.to_out.0",
+    "ff.net.0.proj",
+    "ff.net.2",
+)
+FP32_HEADS = ("proj_out", "audio_proj_out")
+
+
+class OrderedFp32Linear(nn.Module):
+    """``nn.Linear`` whose FP32 reduction order does not depend on the row count.
+
+    The H3 output heads are FP32 modules and the model reads ``weight.dtype``, so the
+    parameters stay where they were; only the GEMM changes.
+    """
+
+    def __init__(self, linear: nn.Linear) -> None:
+        super().__init__()
+        self.weight = nn.Parameter(linear.weight.detach().clone(), requires_grad=False)
+        self.bias = (
+            None
+            if linear.bias is None
+            else nn.Parameter(linear.bias.detach().clone(), requires_grad=False)
+        )
+        self.in_features, self.out_features = linear.in_features, linear.out_features
+
+    def forward(self, x: Tensor) -> Tensor:
+        bias = None if self.bias is None else self.bias.float()
+        return ordered_linear_fp32(x.float(), self.weight.float(), bias)
+
+
+class QuantTrajectoryAdapter:
+    """:class:`H3LiveAdapter` with the scale store pointed at the right step and rows."""
+
+    def __init__(self, inner: H3LiveAdapter, store: QuantScaleStore, *, rows: int) -> None:
+        self.inner, self.store, self.rows = inner, store, rows
+        for name in ("streams", "boundaries", "state_boundary", "rng_kind", "num_steps"):
+            setattr(self, name, getattr(inner, name))
+        self.declared_dispatch = dict(inner.declared_dispatch)
+
+    def describe_model(self) -> Any:
+        return self.inner.describe_model()
+
+    def describe_solver(self) -> Any:
+        return self.inner.describe_solver()
+
+    def sigma_grids(self) -> Any:
+        return self.inner.sigma_grids()
+
+    def initial_state(self) -> Any:
+        return self.inner.initial_state()
+
+    def initial_solver_state(self) -> Any:
+        return self.inner.initial_solver_state()
+
+    def draw(self, index: int) -> Any:
+        return self.inner.draw(index)
+
+    def dispatch_witness(self) -> Any:
+        return self.inner.dispatch_witness()
+
+    def step(self, index: int, state: Any, draws: Any, solver_state: Any) -> Any:
+        batch = 1 if self.inner.layout == "single" else 2
+        sample = 0 if self.inner.layout == "single" else 1
+        self.store.at_step(index).set_layout(batch=batch, rows=self.rows, sample=sample)
+        return self.inner.step(index, state, draws, solver_state)
+
+
+def _short(report: dict) -> dict:
+    out = {k: report.get(k) for k in ("verdict", "class", "mode", "reasons", "first_divergence")}
+    if out["first_divergence"]:
+        out["first_divergence"] = {
+            k: v
+            for k, v in out["first_divergence"].items()
+            if k in ("step", "boundary", "stream", "max_abs", "rel_l2", "mismatch_count")
+        }
+    return out
+
+
+def _series(report: dict) -> dict:
+    """Per-step relative L2 of each boundary, for the quality rows."""
+
+    out: dict = {}
+    for boundary in ("velocity", "latent"):
+        for stream in ("video", "audio"):
+            series = [
+                step["boundaries"][boundary][stream].get("rel_l2") for step in report["steps"]
+            ]
+            values = [v for v in series if v is not None]
+            out[f"{boundary}.{stream}"] = {
+                "per_step": values,
+                "max": max(values) if values else None,
+            }
+    return out
+
+
+def _save(out: Path, name: str, artifact: dict, tensors: dict) -> None:
+    (out / f"{name}.json").write_text(json.dumps(artifact, indent=1, sort_keys=True) + "\n")
+    save_file({k: v.contiguous() for k, v in tensors.items()}, str(out / f"{name}.safetensors"))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=420539)
+    parser.add_argument("--steps", type=int, default=4)
+    parser.add_argument("--video-shift", type=float, default=12.0)
+    parser.add_argument("--audio-shift", type=float, default=3.0)
+    parser.add_argument(
+        "--layers", type=int, default=0, help="quantize the first N blocks (0: all)"
+    )
+    parser.add_argument("--ordered-fp32-heads", action="store_true")
+    parser.add_argument("--bf16-reference", action="store_true")
+    parser.add_argument(
+        "--layout-rows", type=int, default=0, help="packed rows per sample (0: read)"
+    )
+    args = parser.parse_args()
+
+    from diffusers import MiniMaxH3Transformer3DModel
+
+    from tools.validation.models.h3_full_model import packed_inputs
+
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    args.output.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    model = (
+        MiniMaxH3Transformer3DModel.from_pretrained(
+            str(args.checkpoint / "transformer"),
+            torch_dtype=torch.bfloat16,
+            local_files_only=True,
+            low_cpu_mem_usage=True,
+        )
+        .to("cuda")
+        .eval()
+    )
+    base = {k: (v.detach() if torch.is_tensor(v) else v) for k, v in packed_inputs("cuda").items()}
+    gen = torch.Generator().manual_seed(args.seed)
+    noise = {
+        "video": torch.randn(base["hidden_states"].shape, generator=gen).cuda(),
+        "audio": torch.randn(base["audio_hidden_states"].shape, generator=gen).cuda(),
+    }
+    identity = {**checkpoint_identity(args.checkpoint), "seed": args.seed}
+    grids = h3_sigma_grids(args.steps, {"video": args.video_shift, "audio": args.audio_shift})
+    rows = args.layout_rows or int(base["token_tags"].shape[-1])
+    capability = torch.cuda.get_device_capability(0)
+    result: dict = {
+        "device": {"name": torch.cuda.get_device_name(0), "capability": list(capability)},
+        "torch": torch.__version__,
+        "steps": args.steps,
+        "packed_rows_per_sample": rows,
+        "load_seconds": time.perf_counter() - started,
+        "not_run": [],
+    }
+
+    def live(execution: str, **kw: Any) -> H3LiveAdapter:
+        return H3LiveAdapter(
+            model,
+            base,
+            noise,
+            model_identity=identity,
+            sigma_grids=grids,
+            execution=execution,
+            **kw,
+        )
+
+    # --- the unquantized arm, for the quality rows ---------------------------------
+    bf16_ref = None
+    if args.bf16_reference:
+        plain = live("provider")
+        profile = rp.build_profile(
+            "h3_provider_bf16",
+            strict=True,
+            dispatch=plain.declared_dispatch,
+            extra={"dtype": "bfloat16"},
+        )
+        t0 = time.perf_counter()
+        bf16_ref = rp.capture(plain, profile, num_steps=args.steps, label="bf16-single")
+        result["bf16_arm"] = {"capture_seconds": time.perf_counter() - t0}
+        _save(args.output, "bf16-reference", *bf16_ref)
+        batched, _, _ = rp.replay(
+            live("provider", layout="batched"),
+            *bf16_ref,
+            mode="forced",
+            profile=profile,
+            label="bf16-batched-forced",
+        )
+        result["bf16_arm"]["batched_forced"] = _short(batched)
+        print("bf16", json.dumps(result["bf16_arm"], default=str)[:800], flush=True)
+
+    # --- quantize -------------------------------------------------------------------
+    store = QuantScaleStore(mode="record")
+
+    def select(name: str, module: nn.Linear) -> bool:
+        if not name.startswith("transformer_blocks."):
+            return False
+        parts = name.split(".", 2)
+        if args.layers and int(parts[1]) >= args.layers:
+            return False
+        return parts[2] in BLOCK_TARGETS
+
+    swap = swap_linears(
+        model, select, build=Fp8DitLinear.from_dense, store=store, mask_saturation=False
+    )
+    heads = []
+    if args.ordered_fp32_heads:
+        for name in FP32_HEADS:
+            setattr(model, name, OrderedFp32Linear(getattr(model, name)))
+            heads.append(name)
+    result["swap"] = {
+        "replaced_count": len(swap.replaced),
+        "skipped_count": len(swap.skipped),
+        "replaced_examples": swap.replaced[:6],
+        "skipped_examples": {k: v for k, v in swap.skipped.items() if "not selected" not in v},
+        "ordered_fp32_heads": heads,
+    }
+    print("swap", json.dumps(result["swap"], default=str)[:1200], flush=True)
+
+    quant_profile = rp.build_profile(
+        "h3_provider_fp8_blocks",
+        strict=True,
+        dispatch={"execution": "provider", "linears": "fp8_dit_linear"},
+        extra={"dtype": "bfloat16", "quantization": "e4m3/ue8m0 block-scaled"},
+    )
+
+    def quant_adapter(st: QuantScaleStore, **kw: Any) -> QuantTrajectoryAdapter:
+        return QuantTrajectoryAdapter(live("provider", **kw), st, rows=rows)
+
+    t0 = time.perf_counter()
+    ref, ref_t = rp.capture(
+        quant_adapter(store), quant_profile, num_steps=args.steps, label="fp8-single"
+    )
+    result["capture_seconds"] = time.perf_counter() - t0
+    metadata = store.save(args.output / "fp8-scales.safetensors")
+    sealed = schema.seal_dict({**ref, "metadata": {**ref["metadata"], "quant": metadata}})
+    schema.verify(sealed)
+    _save(args.output, "fp8-reference", sealed, ref_t)
+    result["record"] = {
+        "modules": len(metadata["modules"]),
+        "scale_bytes": metadata["bytes"],
+        "sidecar_MiB": (args.output / "fp8-scales.safetensors").stat().st_size / 2**20,
+        "artifact_sha256": sealed["artifact_sha256"],
+    }
+    print("record", json.dumps(result["record"]), flush=True)
+
+    # --- repeat, in the same process --------------------------------------------------
+    rep, rep_t = rp.capture(
+        quant_adapter(QuantScaleStore(mode="off")),
+        quant_profile,
+        num_steps=args.steps,
+        label="fp8-repeat",
+    )
+    result["repeat"] = _short(
+        cmp.compare(sealed, rep, reference_tensors=ref_t, candidate_tensors=rep_t, mode="repeat")
+    )
+    print("repeat", json.dumps(result["repeat"], default=str)[:600], flush=True)
+
+    def replay_arm(label: str, st: QuantScaleStore, mode: str, **kw: Any) -> dict:
+        report, _, _ = rp.replay(
+            quant_adapter(st, layout="batched", **kw),
+            sealed,
+            ref_t,
+            mode=mode,
+            profile=quant_profile,
+            label=label,
+        )
+        (args.output / f"{label}.report.json").write_text(json.dumps(report, indent=1) + "\n")
+        out = _short(report)
+        out["replays"], out["misses"] = st.replays, st.misses[:3]
+        print(label, json.dumps(out, default=str)[:700], flush=True)
+        return out
+
+    def loaded() -> QuantScaleStore:
+        return QuantScaleStore.load(args.output / "fp8-scales.safetensors", metadata)
+
+    arms: dict = {}
+    for mode in rp.MODES:
+        arms[f"batched_{mode}"] = replay_arm(f"fp8-batched-{mode}", loaded(), mode)
+    arms["no_record"] = replay_arm("fp8-batched-no-record", QuantScaleStore(mode="off"), "forced")
+    altered = loaded()
+    key = sorted(altered.scales)[0]
+    altered.scales[key] = altered.scales[key] * 2.0**20
+    arms["altered_scale"] = replay_arm("fp8-batched-altered", altered, "forced")
+    arms["altered_scale"]["altered_key"] = key
+    result["arms"] = arms
+
+    if bf16_ref is not None:
+        quality = cmp.compare(
+            bf16_ref[0],
+            sealed,
+            reference_tensors=bf16_ref[1],
+            candidate_tensors=ref_t,
+            mode="cross_arm",
+        )
+        result["fp8_vs_bf16"] = {**_short(quality), **_series(quality)}
+        (args.output / "fp8-vs-bf16.report.json").write_text(json.dumps(quality, indent=1) + "\n")
+
+    (args.output / "report.json").write_text(json.dumps(result, indent=1, default=str) + "\n")
+    print(json.dumps(result, default=str)[:4000])
+
+
+if __name__ == "__main__":
+    main()
