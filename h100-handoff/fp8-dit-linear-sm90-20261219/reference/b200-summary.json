@@ -1,0 +1,218 @@
+{
+ "what": "the B200 (SM100) answers this handoff compares against, from the runs of 2026-12-19",
+ "gpu": "NVIDIA B200, capability [10, 0], torch 2.13.0+cu130",
+ "backend": {
+  "backend": "deepgemm_sm100",
+  "note": "SM90 must print deepgemm_sm90 instead"
+ },
+ "stages": {
+  "probe": {
+   "not_row_invariant": {
+    "attn.to_q.default": [],
+    "attn.to_q.cublaslt": [],
+    "attn.to_out.0.default": [
+     60
+    ],
+    "attn.to_out.0.cublaslt": [
+     4,
+     8,
+     16
+    ],
+    "ff.net.0.proj.default": [
+     8
+    ],
+    "ff.net.0.proj.cublaslt": [],
+    "ff.net.2.default": [
+     60,
+     120,
+     128
+    ],
+    "ff.net.2.cublaslt": [
+     4,
+     8,
+     16
+    ]
+   },
+   "batch_question_failing": {
+    "12": [
+     "linear.attn.to_out.0.cublaslt",
+     "linear.ff.net.2.cublaslt"
+    ],
+    "264": [],
+    "925": [],
+    "3160": []
+   },
+   "note": "the window is a property of the BLAS and the architecture; SM90's is unknown"
+  },
+  "traj": {
+   "default-fixture": {
+    "rows": 12,
+    "replaced": 312,
+    "repeat": "pass",
+    "batched_forced": "pass",
+    "batched_free_running": "pass",
+    "no_record": "pass",
+    "altered_scale": {
+     "verdict": "fail",
+     "rel_l2": 0.278114538175083
+    },
+    "unquantized_bf16": {
+     "verdict": "fail",
+     "rel_l2": 3.505788687977092e-07
+    }
+   },
+   "default-medium": {
+    "rows": 3160,
+    "replaced": 312,
+    "repeat": "pass",
+    "batched_forced": "pass",
+    "batched_free_running": "pass",
+    "no_record": "pass",
+    "altered_scale": {
+     "verdict": "fail",
+     "rel_l2": 0.11598469906605814
+    },
+    "unquantized_bf16": {
+     "verdict": "fail",
+     "rel_l2": 0.006587264095880916
+    }
+   },
+   "default-tiny": {
+    "rows": 264,
+    "replaced": 312,
+    "repeat": "pass",
+    "batched_forced": "pass",
+    "batched_free_running": "pass",
+    "no_record": "pass",
+    "altered_scale": {
+     "verdict": "fail",
+     "rel_l2": 0.22461442183105326
+    },
+    "unquantized_bf16": {
+     "verdict": "fail",
+     "rel_l2": 0.018411619412926197
+    }
+   },
+   "default-small": {
+    "rows": 925,
+    "replaced": 312,
+    "repeat": "pass",
+    "batched_forced": "pass",
+    "batched_free_running": "pass",
+    "no_record": "pass",
+    "altered_scale": {
+     "verdict": "fail",
+     "rel_l2": 0.08759824142850159
+    },
+    "unquantized_bf16": {
+     "verdict": "fail",
+     "rel_l2": 0.007312326369990774
+    }
+   },
+   "no-refiner-medium": {
+    "rows": 3160,
+    "replaced": 300,
+    "batched_forced": {
+     "verdict": "fail",
+     "rel_l2": 0.0244
+    },
+    "note": "the control: without the refiner the trajectory diverges"
+   },
+   "first_divergence_fixture": {
+    "index": 998,
+    "module": "proj_out",
+    "class": "Linear"
+   },
+   "first_divergence_medium": {
+    "index": 18,
+    "module": "token_refiner.refiner_blocks.0.ff.net.2",
+    "class": "Linear"
+   }
+  },
+  "bench": {
+   "ms": {
+    "to_q/M1024": {
+     "bf16_torch": 0.0595,
+     "fp32_torch": 1.606,
+     "fp8_group": 0.0708,
+     "fp8_group_gemm_only": 0.0591,
+     "fp8_per_tensor": 0.0687,
+     "fp8_backward_dx": 0.4915,
+     "fp8_backward_dw": 0.1951,
+     "bf16_backward_dx_torch": 0.0571
+    },
+    "to_q/M4608": {
+     "bf16_torch": 0.2273,
+     "fp32_torch": 5.7174,
+     "fp8_group": 0.1653,
+     "fp8_group_gemm_only": 0.142,
+     "fp8_per_tensor": 0.1613,
+     "fp8_backward_dx": 0.7493,
+     "fp8_backward_dw": 0.6734,
+     "bf16_backward_dx_torch": 0.2331
+    },
+    "to_out/M1024": {
+     "bf16_torch": 0.0608,
+     "fp32_torch": 1.5375,
+     "fp8_group": 0.0709,
+     "fp8_group_gemm_only": 0.0609,
+     "fp8_per_tensor": 0.0696,
+     "fp8_backward_dx": 0.4903,
+     "fp8_backward_dw": 0.2011,
+     "bf16_backward_dx_torch": 0.0581
+    },
+    "to_out/M4608": {
+     "bf16_torch": 0.2376,
+     "fp32_torch": 6.507,
+     "fp8_group": 0.1691,
+     "fp8_group_gemm_only": 0.1406,
+     "fp8_per_tensor": 0.1658,
+     "fp8_backward_dx": 0.7478,
+     "fp8_backward_dw": 0.7331,
+     "bf16_backward_dx_torch": 0.2219
+    },
+    "ff_up/M1024": {
+     "bf16_torch": 0.2175,
+     "fp32_torch": 5.6391,
+     "fp8_group": 0.141,
+     "fp8_group_gemm_only": 0.1337,
+     "fp8_per_tensor": 0.1405,
+     "fp8_backward_dx": 1.8714,
+     "fp8_backward_dw": 0.5062,
+     "bf16_backward_dx_torch": 0.2179
+    },
+    "ff_up/M4608": {
+     "bf16_torch": 0.8885,
+     "fp32_torch": 22.6118,
+     "fp8_group": 0.5489,
+     "fp8_group_gemm_only": 0.5234,
+     "fp8_per_tensor": 0.5449,
+     "fp8_backward_dx": 3.0591,
+     "fp8_backward_dw": 1.8424,
+     "bf16_backward_dx_torch": 0.9294
+    },
+    "ff_down/M1024": {
+     "bf16_torch": 0.1307,
+     "fp32_torch": 3.242,
+     "fp8_group": 0.103,
+     "fp8_group_gemm_only": 0.0837,
+     "fp8_per_tensor": 0.1002,
+     "fp8_backward_dx": 0.9291,
+     "fp8_backward_dw": 0.3521,
+     "bf16_backward_dx_torch": 0.1113
+    },
+    "ff_down/M4608": {
+     "bf16_torch": 0.4849,
+     "fp32_torch": 12.9579,
+     "fp8_group": 0.3293,
+     "fp8_group_gemm_only": 0.2726,
+     "fp8_per_tensor": 0.3197,
+     "fp8_backward_dx": 1.3721,
+     "fp8_backward_dw": 1.3075,
+     "bf16_backward_dx_torch": 0.4411
+    }
+   },
+   "note": "5 warmup, 20 repeat; rel_vs_fp64 on B200: BF16 1.7e-3, FP8 3.75e-2, FP32 7e-7"
+  }
+ }
+}
