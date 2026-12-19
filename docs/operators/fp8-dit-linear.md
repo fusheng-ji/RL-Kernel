@@ -165,6 +165,31 @@ Transient peak memory of the FP8 forward is above BF16's (it holds the FP8 copy,
 and the FP32 accumulator); the saving is in the weights, which are half of BF16 plus
 `N*K/16384` scale bytes.
 
+## On the live MiniMax-H3
+
+One B200, the H3 fixture (12 packed rows), 4 Euler steps, all 300 block linears in FP8 and
+the two FP32 output heads through `ordered_linear_fp32`; the request is captured alone and
+replayed as row 1 of a batch of two
+(`tools/validation/models/h3_fp8_trajectory.py`, on the H3 trajectory branch):
+
+| Arm | Verdict |
+| --- | --- |
+| repeat, same process | bitwise equal |
+| batched replay, forced, under the recorded scales | bitwise equal |
+| batched replay, free-running | bitwise equal |
+| batched replay, record off | bitwise equal (group scales are row-local) |
+| batched replay, one recorded scale x 2^20 | diverges at step 0, rel L2 0.45 |
+| the unquantized BF16 arm, same batched replay | **diverges**, rel L2 3.5e-7, max 2.4e-6 |
+
+The last row is the point of the FP32 heads: with the blocks in FP8 but the heads left on
+cuBLAS the FP8 arm diverges by the same 3.5e-7, because cuBLAS changes kernel with the row
+count. The whole quantized trajectory is layout-invariant where the BF16 one is not.
+
+Quality on that fixture is **not** measured: the FP8 arm's per-step velocity differs from
+the BF16 arm by 26-42 % relative L2, but BF16 already differs from FP32 by 12-20 % on these
+12 ill-conditioned rows. A quality number needs a realistic layout and an FP32 reference
+(about 135 GB of GPU memory); that has NOT been run.
+
 ## Tests
 
 | Test | What it covers |
