@@ -24,6 +24,13 @@ STEPS = 6
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "trajectory"
 BITWISE = {"tier": "bitwise"}
 CORRECTED = {"tier": "corrected"}
+CONDITIONS = {
+    "arch": ["cpu"],
+    "precision": ["float32"],
+    "batch": ["single"],
+    "parallel": ["none"],
+}
+RAN = {name: values[0] for name, values in CONDITIONS.items()}
 MEAN, STD = tiers.PREV_SAMPLE_MEAN, tiers.NOISE_STD_DEV
 
 
@@ -39,11 +46,14 @@ def _bounded(limit: float = 1e-4, mean_over_std: float = 1e-3) -> dict:
 
 
 def _claim(video: dict, audio: dict | None = None) -> dict:
-    return tiers.declare({"video": video, "audio": video if audio is None else audio})
+    streams = {"video": video, "audio": video if audio is None else audio}
+    return tiers.declare(streams, CONDITIONS)
 
 
-def _profile(claim: dict | None) -> dict:
-    extra = {} if claim is None else {tiers.PROFILE_KEY: copy.deepcopy(claim)}
+def _profile(claim: dict | None, **ran: str) -> dict:
+    extra: dict = {tiers.RUN_CONDITIONS_KEY: {**RAN, **ran}}
+    if claim is not None:
+        extra[tiers.PROFILE_KEY] = copy.deepcopy(claim)
     return rp.build_profile("cpu_fp32_synthetic", dispatch=DECLARED_DISPATCH, extra=extra)
 
 
@@ -170,6 +180,62 @@ def test_different_inputs_certify_no_tier():
     assert "input mismatch: sigma grids differ" in report["reasons"]
 
 
+# --- declared conditions -----------------------------------------------------------------
+
+
+def _run(claim: dict, rollout: dict, replay: dict) -> dict:
+    ref, ref_t = rp.capture(_adapter(), _profile(claim, **rollout), num_steps=STEPS)
+    profile = _profile(claim, **replay)
+    _, cand, cand_t = rp.replay(_adapter(), ref, ref_t, mode="forced", profile=profile)
+    return _verify((ref, ref_t, cand, cand_t))
+
+
+@pytest.mark.parametrize("side", ["reference", "candidate"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("arch", "sm90"), ("precision", "bfloat16"), ("batch", "row1_of_2"), ("parallel", "tp2")],
+)
+def test_tier_is_not_applied_outside_its_declared_conditions(name, value, side):
+    # the outputs are byte-equal: only the conditions disqualify the run
+    rollout, replay = ({name: value}, {}) if side == "reference" else ({}, {name: value})
+    report = _run(_claim(BITWISE), rollout, replay)
+    assert (report["verdict"], report["reached"]) == ("fail", None)
+    assert report["reasons"] == [
+        f"{side} ran outside the declared conditions: "
+        f"{name} {value!r} is not in the declared {CONDITIONS[name]}"
+    ]
+
+
+def test_claim_across_two_batch_layouts_covers_both():
+    claim = _claim(BITWISE)
+    claim["conditions"]["batch"] = ["single", "row1_of_2"]
+    assert _run(claim, {}, {"batch": "row1_of_2"})["verdict"] == "pass"
+
+
+def test_run_that_states_no_conditions_is_refused():
+    ref, ref_t, cand, cand_t = _pair(_claim(BITWISE))
+    silent = copy.deepcopy(cand)
+    del silent["profile"][tiers.RUN_CONDITIONS_KEY]
+    report = _verify((ref, ref_t, schema.seal_dict(silent), cand_t))
+    assert report["verdict"] == "fail"
+    assert "states no run_conditions" in report["reasons"][0]
+
+
+@pytest.mark.parametrize(
+    ("conditions", "match"),
+    [
+        ({}, "exactly the conditions"),
+        ({k: v for k, v in CONDITIONS.items() if k != "parallel"}, "exactly the conditions"),
+        ({**CONDITIONS, "arch": []}, "must list the values"),
+        ({**CONDITIONS, "arch": "cpu"}, "must list the values"),
+    ],
+)
+def test_incomplete_conditions_are_rejected_before_sealing(conditions, match):
+    claim = {**_claim(BITWISE), "conditions": conditions}
+    with pytest.raises(ValueError, match=match):
+        rp.capture(_adapter(), _profile(claim), num_steps=STEPS)
+
+
 # --- incomplete claims are never sealed ---------------------------------------------------
 
 
@@ -210,13 +276,15 @@ def test_incomplete_claim_is_rejected_before_sealing(entry, match):
 
 
 def test_headline_tier_and_stream_coverage_are_checked():
-    over = {"tier": "bitwise", "streams": _claim(_bounded(), BITWISE)["streams"]}
+    over = {**_claim(_bounded(), BITWISE), "tier": "bitwise"}
     with pytest.raises(ValueError, match="headline tier"):
         rp.capture(_adapter(), _profile(over), num_steps=STEPS)
     with pytest.raises(ValueError, match="cover exactly the streams"):
-        rp.capture(_adapter(), _profile(tiers.declare({"video": BITWISE})), num_steps=STEPS)
+        rp.capture(
+            _adapter(), _profile(tiers.declare({"video": BITWISE}, CONDITIONS)), num_steps=STEPS
+        )
     with pytest.raises(ValueError, match="needs a tier"):
-        tiers.declare({"video": {"tier": "close_enough"}})
+        tiers.declare({"video": {"tier": "close_enough"}}, CONDITIONS)
 
 
 def test_corrected_claim_needs_exported_fields_and_a_stochastic_sampler():
