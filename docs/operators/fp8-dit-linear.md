@@ -225,6 +225,41 @@ the BF16 arm by 26-42 % relative L2, but BF16 already differs from FP32 by 12-20
 12 ill-conditioned rows. A quality number needs a realistic layout and an FP32 reference
 (about 135 GB of GPU memory); that has NOT been run.
 
+### What it does to the log-probability and the KL
+
+Drift says how far two arms are apart; an RL run cares what that does to the quantity it
+optimises. `tools/validation/models/h3_fp8_logprob.py` scores the pair through the H3 CPS
+transition (`rl_engine/models/minimax_h3/transition.py`, `sde_type="cps"`,
+`noise_level=0.8`): the FP8 arm is replayed *forced* on the BF16 arm's states, so both
+velocities are evaluated at the same `x_t`; the BF16 arm is the behaviour policy and draws
+`x_prev = mean_bf16 + std * eps` with the batch-invariant per-sample `step_noise`; both arms
+then score that same `x_prev`. Both have the same `std` — it is a function of `sigma_prev`
+alone, not of the policy — so the KL between the two step distributions is exactly
+`|mean_bf16 - mean_fp8|^2 / (2 std^2)`.
+
+Same B200 run as above (4 steps, all 300 block linears in FP8, FP32 heads, the 12-row
+fixture). `log_prob` is the scheduler's own convention: the mean of `-(x_prev - mean)^2`, with
+no normaliser, so the delta is a difference of means, not of normalised log densities.
+
+| Step | `std` | Δ log-prob (video) | KL video, nats/sample (per element) | Δ log-prob (audio) | KL audio, nats/sample (per element) |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0.925 / 0.856 | +1.13e-3 | 0.045 (1.17e-4) | -7.33e-3 | 0.088 (6.9e-4) |
+| 1 | 0.878 / 0.713 | -1.53e-3 | 0.174 (4.54e-4) | +8.03e-3 | 0.817 (6.4e-3) |
+| 2 | 0.761 / 0.476 | -2.94e-3 | 1.447 (3.77e-3) | -1.55e-2 | 8.07 (6.3e-2) |
+| 3 | 0 / 0 | -5.96e-2 | not defined | -3.87e-2 | not defined |
+
+Read it as it is: the KL grows as `sigma_prev` falls, because the same velocity gap is
+divided by a smaller `std`, and the last step is deterministic (`std == 0`), so its KL is not
+defined and only the log-prob delta exists. The per-sample numbers are small because this
+fixture's samples are small (384 video and 128 audio elements); the per-element column is the
+one to compare across shapes. The local velocity gap at the shared state is 0.348 / 0.250 /
+0.260 / 0.222 (video) and 0.329 / 0.449 / 0.445 / 0.258 (audio) relative L2 — large, and a
+property of this ill-conditioned 12-row fixture, on which BF16 itself sits 12-20 % from FP32.
+This is therefore a measurement of FP8 against BF16, not against the truth: an FP32 reference
+is NOT RUN.
+
+Reward, loss and convergence are NOT RUN: they need training runs.
+
 ## Tests
 
 | Test | What it covers |
