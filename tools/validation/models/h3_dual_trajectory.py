@@ -2,9 +2,10 @@
 # Copyright (c) 2026 RL-Kernel Contributors
 """RFC #420 ``ws1_dual_trajectory``: two layouts of the same sampling run must agree bitwise.
 
-Both trajectories run the same multi-step flow-matching Euler sampler (``x += (s' - s) v``,
-FP32 latents, video + audio) on the full pinned 33B H3 and record it with the sealed
-trajectory artifact. They differ only in how the request is laid out for the model:
+Both trajectories run the same multi-step flow-matching Euler sampler (``x += (s - s') v``:
+the H3 velocity points to the data; FP32 latents, video + audio) on the full pinned 33B H3 and
+record it with the sealed trajectory artifact. They differ only in how the request is
+laid out for the model:
 
 * ``single``  - the request alone in the batch;
 * ``batched`` - the request as row 1 of a batch of 2 beside an unrelated request.
@@ -57,7 +58,7 @@ def sample(
             "layout": layout,
             "candidate": candidate,
             "strict_boundaries": strict_boundaries,
-            "sampler": "euler-ode",
+            "sampler": "euler-ode-data-ward",
         },
         keep_tensors=keep_tensors,
     )
@@ -87,8 +88,8 @@ def sample(
             v_video, v_audio = model(**inputs)
             row = 0 if layout == "single" else 1
             v_video, v_audio = v_video[row : row + 1].float(), v_audio[row : row + 1].float()
-            video = video + (sigma_next - sigma) * v_video
-            audio = audio + (sigma_next - sigma) * v_audio
+            video = video + (sigma - sigma_next) * v_video
+            audio = audio + (sigma - sigma_next) * v_audio
             recorder.record_step(
                 step,
                 velocity={"video": v_video, "audio": v_audio},

@@ -50,6 +50,11 @@ those two modules to `video_input_projection_fp32` / `video_output_projection_fp
   binding that ran. `time_proj` uses the provider in this harness.
 - Parameter-gradient fingerprints are GPU-side position-weighted checksums, not SHA-256.
 - Sampler is the deterministic Euler ODE; the stochastic `cps` transition is a separate row.
+- The dual-trajectory numbers here were measured with the opposite velocity sign
+  (`x += (s' - s) v`, while H3 predicts `x0 = x + s v`). Both layouts took the same path, so the
+  bitwise / differing verdicts hold for it, but it is not the H3 denoising path. The tool now
+  uses the right sign; the rerun has not been done. It still passes `s` as the timestep, where
+  H3 expects `1 - s`.
 
 ## Hopper evidence chart
 
