@@ -37,7 +37,7 @@ from rl_engine.kernels.ops.pytorch.quant.fp8_dit_linear import (
     Fp8DitLinearOp,
     per_tensor_scales,
 )
-from rl_engine.validation.trajectory.quant_linear import QuantizedLinear
+from rl_engine.validation.trajectory.quant_linear import QuantizedLinear, set_store
 from rl_engine.validation.trajectory.quant_record import QuantScaleStore
 
 SCHEMES = ("group", "per_tensor")
@@ -126,6 +126,12 @@ class SyntheticQuantFlow(nn.Module):
             "seed": self.seed,
             "dtype": str(self.dtype).removeprefix("torch."),
         }
+
+    def use_store(self, store: QuantScaleStore | None) -> None:
+        """Run the next steps against another store (record, replay or off)."""
+
+        self.store = store
+        set_store(self, store)
 
     def describe_layout(self) -> Mapping[str, Any]:
         """The run's batch layout, for ``metadata``."""

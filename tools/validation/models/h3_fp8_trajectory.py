@@ -46,7 +46,7 @@ from rl_engine.validation.trajectory.adapters.h3_live import (
     checkpoint_identity,
     h3_sigma_grids,
 )
-from rl_engine.validation.trajectory.quant_linear import swap_linears
+from rl_engine.validation.trajectory.quant_linear import set_store, swap_linears
 from rl_engine.validation.trajectory.quant_record import QuantScaleStore
 
 BLOCK_TARGETS = (
@@ -278,6 +278,9 @@ def main() -> None:
     )
 
     def quant_adapter(st: QuantScaleStore, **kw: Any) -> QuantTrajectoryAdapter:
+        """Point the swapped linears at ``st`` and wrap a live adapter around them."""
+
+        set_store(model, st)
         return QuantTrajectoryAdapter(live("provider", **kw), st, rows=rows)
 
     t0 = time.perf_counter()

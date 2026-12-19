@@ -16,7 +16,9 @@ exactly where the record is wrong. Both gradients come from the op, so this file
 numerics of its own.
 
 :func:`swap_linears` replaces the ``nn.Linear`` modules a predicate selects, in place, and
-reports what it replaced and what it left alone — a quantized model is only honest about
+reports what it replaced and what it left alone; :func:`set_store` points the ones already
+in a model at another store, which is how one process runs the rollout, the recompute and
+the unrecorded control over the same weights — a quantized model is only honest about
 its own coverage if the modules it skipped are named.
 """
 
@@ -140,6 +142,17 @@ class QuantizedLinear(nn.Module):
         return out.view(*x.shape[:-1], self.out_features).to(x.dtype)
 
 
+def set_store(model: nn.Module, store: QuantScaleStore | None) -> int:
+    """Point every :class:`QuantizedLinear` in ``model`` at ``store``; returns how many."""
+
+    count = 0
+    for module in model.modules():
+        if isinstance(module, QuantizedLinear):
+            module.store = store
+            count += 1
+    return count
+
+
 @dataclass
 class SwapReport:
     """What :func:`swap_linears` did, by name."""
@@ -195,4 +208,4 @@ def swap_linears(
     return report
 
 
-__all__ = ["Fp8LinearOp", "QuantizedLinear", "SwapReport", "swap_linears"]
+__all__ = ["Fp8LinearOp", "QuantizedLinear", "SwapReport", "set_store", "swap_linears"]
