@@ -4,8 +4,7 @@
 """Live MiniMax-H3 adapter for the shared trajectory contract (RFC #420 stack).
 
 Runs the full H3 transformer as a multi-step flow-matching Euler ODE sampler
-(``x += (s' - s) v``, FP32 latents, video + audio) exactly as
-``tools/validation/models/h3_dual_trajectory.py`` does (with per-modality timesteps
+(``x += (s - s') v``, FP32 latents, video + audio, per-modality timesteps
 ``t = 1 - sigma``), behind the
 ``DenoisingAdapter`` protocol so the shared capture / forced / free-running replay and
 comparison apply. Sigma grids come from the H3 reference schedule
@@ -17,6 +16,10 @@ unrelated request (``batched``). ``execution`` selects the provider's own kernel
 boundary rows (``strict_boundaries``; SM90-only today). Each step runs in its own
 ``full_model_execution`` context, and the dispatch witness is the candidate ops' actual
 backends after the step.
+
+The H3 velocity points to the data (``x0 = x + sigma v``), the opposite of the usual flow
+convention, so a step towards smaller sigma *adds* ``(s - s') v``. The solver record names
+the convention: artifacts recorded before this was corrected do not compare with new ones.
 
 ``sampler`` is the deterministic ``euler_ode`` above (``rng_kind == "none"``) or ``cps``, the
 stochastic H3 transition of the verl-omni recipe (``minimax_h3.transition``). CPS draws one
@@ -161,7 +164,12 @@ class H3LiveAdapter:
                 "num_steps": self.num_steps,
                 "fp32_latents": True,
             }
-        return {"family": "flow_euler_ode", "num_steps": self.num_steps, "fp32_latents": True}
+        return {
+            "family": "flow_euler_ode",
+            "velocity": "data_ward",
+            "num_steps": self.num_steps,
+            "fp32_latents": True,
+        }
 
     def sigma_grids(self) -> Mapping[str, list[float]]:
         return {s: list(g) for s, g in self._grids.items()}
@@ -272,8 +280,8 @@ class H3LiveAdapter:
             state = {"video": video, "audio": audio}
             velocity = {"video": v_video, "audio": v_audio}
             return self._cps_outputs(index, state, velocity, draws), {}
-        next_video = video + (sig_v_next - sig_v) * v_video
-        next_audio = audio + (sig_a_next - sig_a) * v_audio
+        next_video = video + (sig_v - sig_v_next) * v_video
+        next_audio = audio + (sig_a - sig_a_next) * v_audio
         return (
             {
                 "velocity": {"video": v_video, "audio": v_audio},

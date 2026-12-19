@@ -52,9 +52,8 @@ def _adapter(drift: float = 1.0, **kw) -> H3LiveAdapter:
         noise,
         model_identity={"name": "stand-in"},
         sigma_grids=h3_sigma_grids(STEPS, {"video": 12.0, "audio": 3.0}),
-        sampler="cps",
         noise_seed=7,
-        **kw,
+        **{"sampler": "cps", **kw},
     )
 
 
@@ -114,17 +113,21 @@ def test_cps_replay_meets_or_breaks_its_claim(tier, drift, layout, verdict, reac
     assert report["streams"]["video"]["noise_std_zero_steps"] == [STEPS - 1]
 
 
-def test_ode_sampler_is_unchanged():
-    adapter = _adapter()
-    ode = H3LiveAdapter(
-        adapter.model,
-        adapter.base,
-        adapter.noise,
-        model_identity={"name": "stand-in"},
-        sigma_grids=adapter.sigma_grids(),
-    )
+def test_ode_steps_follow_the_data_ward_velocity():
+    """Each step is the provider scheduler's ``x' = r x + (1 - r) x0`` with ``r = s' / s`` and
+    ``x0 = x + s v``, and the last one lands on ``x0``."""
+
+    ode = _adapter(sampler="euler_ode")
     assert (ode.boundaries, ode.rng_kind, ode.draw(0)) == (("velocity", "latent"), "none", {})
-    assert ode.describe_solver()["family"] == "flow_euler_ode"
+    artifact, t = rp.capture(ode, {"profile_id": "stand_in"}, num_steps=STEPS)
+    assert artifact["solver"]["velocity"] == "data_ward"
+    for s, grid in ode.sigma_grids().items():
+        for k in range(STEPS):
+            x, v = (t[schema.tensor_key(*key, s)] for key in ((k - 1, "latent"), (k, "velocity")))
+            x0, r = x + grid[k] * v, grid[k + 1] / grid[k]
+            expected = r * x + (1 - r) * x0
+            torch.testing.assert_close(t[schema.tensor_key(k, "latent", s)], expected)
+        torch.testing.assert_close(t[schema.tensor_key(STEPS - 1, "latent", s)], x0)
 
 
 def test_declared_h3_bounds_are_a_valid_claim_calibrated_on_other_seeds():
