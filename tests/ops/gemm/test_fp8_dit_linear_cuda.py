@@ -37,7 +37,6 @@ from rl_engine.kernels.ops.pytorch.quant.fp8_dit_linear import (
     ordered_matmul_fp32,
     per_tensor_scales,
 )
-from rl_engine.kernels.ops.pytorch.quant.fp8_group_quant import fp8_group_quant
 
 fp8_dit_linear = pytest.importorskip(
     "rl_engine.kernels.ops.cuda.matmul.fp8_dit_linear", reason="CUDA build not importable"
@@ -142,9 +141,7 @@ class TestGate:
     @pytest.mark.parametrize("shape", [(BLOCK, BLOCK + 1), (BLOCK + 1, BLOCK)])
     def test_a_shape_off_the_block_grid_raises(self, shape: tuple[int, int]) -> None:
         with pytest.raises(ValueError, match="multiples of"):
-            Fp8DitLinear.from_dense(
-                torch.zeros(*shape, device="cuda", dtype=torch.bfloat16) + 0.1
-            )
+            Fp8DitLinear.from_dense(torch.zeros(*shape, device="cuda", dtype=torch.bfloat16) + 0.1)
 
 
 @requires_backend
@@ -178,9 +175,10 @@ class TestAgainstTheGolden:
         q, scales = op.quantize(x)
         got = op.forward_fp32(q, scales)
         want = golden.forward_fp32(q, scales)
-        exact = dequantize_activation(q, scales).double() @ dequantize_weight_blocks(
-            op.qw, op.sw
-        ).double().t()
+        exact = (
+            dequantize_activation(q, scales).double()
+            @ dequantize_weight_blocks(op.qw, op.sw).double().t()
+        )
         scale = float(exact.abs().max())
         # Both add the same exact products; only the order differs. K additions of FP32
         # cannot drift by more than ~K * 2^-24 of the largest partial sum.
@@ -212,9 +210,7 @@ class TestAgainstTheGolden:
         bias = torch.randn(40, generator=gen, device="cuda")
         got = fp8_dit_linear.ordered_linear_fp32(a, b, bias)
         assert torch.equal(got, ordered_matmul_fp32(a, b.t(), bias))
-        assert torch.equal(
-            fp8_dit_linear.ordered_linear_fp32(a, b), ordered_matmul_fp32(a, b.t())
-        )
+        assert torch.equal(fp8_dit_linear.ordered_linear_fp32(a, b), ordered_matmul_fp32(a, b.t()))
 
     @requires_ordered_gemm
     def test_the_ordered_fp32_gemm_keeps_the_leading_shape(self) -> None:
