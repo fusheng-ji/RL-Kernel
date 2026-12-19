@@ -110,7 +110,9 @@ class QuantTrajectoryAdapter:
         return self.inner.draw(index)
 
     def dispatch_witness(self) -> Any:
-        return self.inner.dispatch_witness()
+        """The live adapter's witness, plus the linears this wrapper swapped in."""
+
+        return {**self.inner.dispatch_witness(), "linears": "fp8_dit_linear"}
 
     def step(self, index: int, state: Any, draws: Any, solver_state: Any) -> Any:
         batch = 1 if self.inner.layout == "single" else 2
