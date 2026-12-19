@@ -85,6 +85,41 @@ the sample was generated with the weights the trainer holds, so a versioned reco
 window 0. The engine merges the LoRA: the training side must then score with merged weights too, or
 the two sides run different kernels.
 
+## End-to-End Check
+
+An adapter is accepted when one run of the real framework passes the sequence below. It needs few
+samples and two trainer updates, not convergence.
+
+| # | Event | Expected |
+|---|---|---|
+| 1 | Trainer publishes version 1; the engine installs it | both sides report the same SHA-256 |
+| 2 | Rollout batch A on version 1 | every step measured version 1; `version_lag` 0 |
+| 3 | Recompute A on the trainer before any update, in other micro-batches | ratio exactly 1, all bits equal |
+| 4 | Rollout batch B starts on version 1 | |
+| 5 | Trainer updates on A and publishes version 2 **while B is between two denoising steps** | sync deferred (pin) or B aborted and retried whole; never installed between two steps |
+| 6 | B ends | every step measured version 1; `version_lag` 1; the engine now holds version 2 |
+| 7 | Rollout batch C on version 2, then update, publish and install version 3 | C records version 2 |
+| 8 | Rollout batch D on version 3 | `version_lag` 0 |
+| 9 | Trainer recomputes A to D, each at its own version | lags 2, 2, 1, 0; all bits equal |
+| 10 | Staleness report over A to D | numerical part zero at every lag; lag 0 zero in all parts; ratio and KL of lags 1 and 2 reported |
+
+With `abort` in step 5, B carries version 2 and `version_lag` 0, and its lag in step 9 is 1.
+
+Controls that must fail, each with its own reason: a forced swap in step 5 (`mixed_version`); a LoRA
+changed in the store (`tampered_snapshot`); a sample relabelled to another version
+(`hash_mismatch`); a sample older than the window (`stale`); an unpinned kernel on the trainer,
+which must appear in the numerical part and leave the staleness part of lag 0 at zero.
+
+`log_prob_difference`, `ratio` and `kl` are defined in the
+[contract](versioned-diffusion-trajectory.md#staleness-by-version-lag). Adapters report them under
+these names, so later stability evaluations can reuse the numbers.
+
+The same sequence runs today in one process without a framework:
+`tools/validation/models/h3_policy_gate.py --stage n1` (step 3 is `--stage g1`, without a LoRA).
+There the trainer and the engine share one
+GPU and one base model, and no weights cross a process. NOT RUN: the sequence in verl-omni or
+miles_diffusion.
+
 ## Open Questions
 
 1. Which canonical LoRA form is hashed when the engine merges the adapter?

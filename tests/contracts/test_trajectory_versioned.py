@@ -13,6 +13,7 @@ import torch
 from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import schema
 from rl_engine.validation.trajectory import policy as pol
+from rl_engine.validation.trajectory import staleness as st
 from rl_engine.validation.trajectory import versioned as ver
 from rl_engine.validation.trajectory.synthetic_policy import SyntheticLoraPolicy, synthetic_lora
 
@@ -262,3 +263,123 @@ def test_weights_are_restored_when_the_recompute_raises(engine, monkeypatch):
     with pytest.raises(RuntimeError, match="boom"):
         recompute(engine, records)
     assert engine.policy.version == 2
+
+
+# --- version lag and staleness --------------------------------------------------------------
+
+
+def staleness(engine, records, policy=None, **kw):
+    return st.version_staleness(
+        policy or engine.policy, records, engine.store, profile_id="cpu", **kw
+    )
+
+
+def zero(part):
+    return (
+        part["log_prob_difference"]["min"] == part["log_prob_difference"]["max"] == 0.0
+        and part["ratio"]["min"] == part["ratio"]["max"] == 1.0
+        and part["kl"]["max"] == 0.0
+    )
+
+
+def three_versions(engine):
+    records = generate(engine, 0)
+    advance(engine, 2)
+    records += generate(engine, 2)
+    advance(engine, 3)
+    return records + generate(engine, 4)
+
+
+def test_the_record_holds_the_lag_at_the_end_of_the_generation(engine):
+    def sync(step):
+        if step == 3:
+            publish(engine.store, 2)
+            engine.sync(2)
+
+    assert generate(engine, 0)[0].policy["version_lag"] == 0
+    late = generate(engine, 2, before_step=sync)
+    assert [r.policy["version_lag"] for r in late] == [1, 1]
+    assert recompute(engine, late)["verdict"] == "pass"
+    # without a source of versions the lag is unknown, not zero
+    bare = pol.rollout(engine.policy, requests(9, 1), WINDOW, profile_id="cpu")
+    assert bare[0].policy["version_lag"] is None
+
+
+@pytest.mark.parametrize("lag", [-1, 5])
+def test_an_impossible_lag_is_refused(engine, lag):
+    records = [edit(r, version_lag=lag) for r in generate(engine)]
+    assert {r["reason"] for r in recompute(engine, records)["refused"]} == {"invalid_record"}
+
+
+@pytest.mark.parametrize("micro_batch,grad", [(1, True), (2, False)])
+def test_staleness_is_reported_by_lag_and_the_numerical_part_is_zero(engine, micro_batch, grad):
+    report = staleness(engine, three_versions(engine), micro_batch=micro_batch, grad=grad)
+    assert report["verdict"] == "pass" and report["same_version_zero"] is True
+    assert list(report["lags"]) == ["0", "1", "2"]
+    for lag, entry in report["lags"].items():
+        assert entry["numerical_bitwise_differing"] == 0 and zero(entry["numerical"])
+        assert zero(entry["staleness"]) == zero(entry["observed"]) == (lag == "0")
+        assert entry["staleness"] == entry["observed"]  # no numerical part: all of it is staleness
+    assert report["lags"]["2"]["staleness"]["kl"]["min"] > 0.0
+    assert engine.policy.version == 3  # restored
+
+
+def test_a_numerical_mismatch_is_not_called_staleness(engine):
+    """Another kernel at the same version: lag 0 is numerical only, lag 2 shows both parts."""
+
+    records = three_versions(engine)
+    other = SyntheticLoraPolicy(num_steps=STEPS, kernel="desc")
+    other.install(engine.store.get(3))
+    report = staleness(engine, records, policy=other)
+    assert report["verdict"] == "fail" and report["same_version_zero"] is False
+    now, old = report["lags"]["0"], report["lags"]["2"]
+    assert not now["numerical_exact"] and not zero(now["numerical"]) and zero(now["staleness"])
+    assert not zero(old["numerical"]) and not zero(old["staleness"])
+    assert old["staleness"]["kl"]["mean"] > 1e6 * old["numerical"]["kl"]["mean"]
+
+
+def test_a_difference_the_metrics_round_away_still_fails(engine):
+    records = generate(engine)
+    other = SyntheticLoraPolicy(num_steps=STEPS, fault="perturbed_ulp", fault_step=5)
+    other.install(engine.store.get(1))  # step 5 adds no noise, so it is in no metric
+    report = staleness(engine, records, policy=other)
+    assert zero(report["lags"]["0"]["numerical"])
+    assert report["lags"]["0"]["numerical_bitwise_differing"] == 2
+    assert report["verdict"] == "fail"
+
+
+def test_staleness_without_same_version_samples_says_so(engine):
+    records = generate(engine)
+    advance(engine, 2)
+    report = staleness(engine, records)
+    assert report["same_version_zero"] is None and report["verdict"] == "pass"
+
+
+def test_refused_samples_are_listed_and_fail_the_staleness_report(engine):
+    records = three_versions(engine)
+    advance(engine, 4)
+    report = staleness(engine, records)
+    assert {r["reason"] for r in report["refused"]} == {"stale"}
+    assert report["verdict"] == "fail" and list(report["lags"]) == ["1", "2"]
+
+
+def test_the_kl_is_the_gaussian_kl_per_element():
+    old = {"mean": torch.zeros(1, 2, 4), "log_prob": torch.zeros(1)}
+    new = {"mean": torch.full((1, 2, 4), 0.5), "log_prob": torch.tensor([0.25])}
+    std = 0.2
+    want = torch.distributions.kl_divergence(
+        torch.distributions.Normal(old["mean"].double(), std),
+        torch.distributions.Normal(new["mean"].double(), std),
+    ).mean()
+    got = st.metrics(old, new, std)
+    assert got["kl"] == pytest.approx(float(want), rel=1e-12)
+    assert got["log_prob_difference"] == 0.25
+    assert got["ratio"] == float(torch.exp(torch.tensor(0.25)))
+
+
+def test_the_std_is_the_transitions_own():
+    grid = SyntheticLoraPolicy(num_steps=STEPS).sigma_grids()["video"]
+    noise = torch.ones(1, 1)
+    nxt, mean = pol.sample_step(0 * noise, 0 * noise, grid, 2, 0.8, noise)
+    assert pol.step_std(grid, 2, 0.8) == pytest.approx(float(nxt - mean), rel=1e-6)
+    assert pol.step_std(grid, STEPS - 1, 0.8) == 0.0

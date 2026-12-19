@@ -11,7 +11,9 @@ training side, and a head that falls back at one step.
 ``--stage n1``: asynchronous training on one GPU. Version 1 is the peft initialisation; each
 later version is one policy-gradient step on recorded samples (autograd through the provider
 arm). Weight syncs land in the middle of a generation. Every sample is then recomputed at its
-own version with autograd on, and the refusals are exercised. ``--stage n1-fresh`` repeats the
+own version with autograd on, and the refusals are exercised. Ratio and KL are reported by version
+lag, with the numerical part (must be zero) apart from policy staleness; a control with unpinned
+kernels must show up in the numerical part only. ``--stage n1-fresh`` repeats the
 recompute in a new process from the saved records and snapshots.
 
 Quality is out of scope: the latents are random packed fixtures, not prompts.
@@ -33,6 +35,7 @@ from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import schema
 from rl_engine.models.minimax_h3.transition import step_noise
 from rl_engine.validation.trajectory import policy as pol
+from rl_engine.validation.trajectory import staleness as st
 from rl_engine.validation.trajectory import versioned as ver
 from rl_engine.validation.trajectory.adapters.h3_live import checkpoint_identity, h3_sigma_grids
 from rl_engine.validation.trajectory.adapters.h3_policy import (
@@ -84,6 +87,10 @@ def brief_recompute(report: dict[str, Any]) -> dict[str, Any]:
         v: {"lag": e["lag"], "gate": brief(e["gate"])} for v, e in report["versions"].items()
     }
     return out
+
+
+def brief_staleness(report: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in report.items() if k != "transitions"}
 
 
 def stage_g1(args, make) -> dict[str, Any]:
@@ -247,6 +254,7 @@ def stage_n1(args, make) -> dict[str, Any]:
             "at_step": args.fault_step,
             "result": syncs,
             "versions_recorded": [s["version"] for s in samples[1][3].policy["steps"]],
+            "version_lag_recorded": [r.policy["version_lag"] for r in samples[1]],
             "installed_after": engine.policy.version,
         }
         samples[2] = generate(6)
@@ -267,7 +275,26 @@ def stage_n1(args, make) -> dict[str, Any]:
             lags = {v: e["lag"] for v, e in report["versions"].items()}
             print(arm, name, report["verdict"], "lags", lags, flush=True)
 
-        controls: dict[str, Any] = {}
+        report = st.version_staleness(policy, everything, store, micro_batch=2, **kw)
+        entry["staleness"] = report  # with the single transitions
+        unpinned = make(geometry, **{**PINNED[arm], "head": "provider", "text": "provider"})
+        unpinned.install(store.get(store.latest))
+        mismatch = st.version_staleness(unpinned, everything, store, micro_batch=2, **kw)
+        for name, rep in (("staleness", report), ("unpinned_kernels", mismatch)):
+            print(arm, name, rep["verdict"], "same version zero", rep["same_version_zero"])
+            for lag, e in rep["lags"].items():
+                parts = {
+                    p: {
+                        "log_prob_difference_mean_abs": e[p]["log_prob_difference"]["mean_abs"],
+                        "ratio": [e[p]["ratio"]["min"], e[p]["ratio"]["max"]],
+                        "kl_mean": e[p]["kl"]["mean"],
+                    }
+                    for p in st.PARTS
+                }
+                differing = e["numerical_bitwise_differing"]
+                print("   lag", lag, "differing", differing, json.dumps(parts), flush=True)
+
+        controls: dict[str, Any] = {"unpinned_kernels": brief_staleness(mismatch)}
         entry["negative_controls"] = controls
         one = samples[1][:1]
         policy.install(store.get(3))

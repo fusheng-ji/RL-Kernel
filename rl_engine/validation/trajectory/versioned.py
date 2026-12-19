@@ -19,13 +19,17 @@ weights. Three parts:
   substitutes another version), installs each needed snapshot and runs the step-0 ratio gate,
   then restores the weights that were installed before.
 
+How far a policy has moved since a sample was generated is a separate question, answered by
+:mod:`~rl_engine.validation.trajectory.staleness`.
+
 Refusal reasons (:data:`REFUSALS`) are typed, so a trainer can count and drop samples by cause.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -226,7 +230,12 @@ class VersionedEngine:
         self._in_flight = True
         try:
             return rollout(
-                self.policy, requests, window, profile_id=profile_id, before_step=before_step
+                self.policy,
+                requests,
+                window,
+                profile_id=profile_id,
+                before_step=before_step,
+                latest_version=lambda: self.store.latest,
             )
         finally:
             self._in_flight = False
@@ -262,7 +271,52 @@ def check_record(record: Record, store: LoraSnapshotStore) -> PolicySnapshot:
     if record.policy["base_sha256"] != store.base_sha256:
         raise SnapshotRefused("base_mismatch", "the record and the store have different bases")
     version, sha = version_of(record)
+    lag = record.policy["version_lag"]
+    if lag is not None and not 0 <= lag <= store.latest - version:
+        raise SnapshotRefused(
+            "invalid_record",
+            f"version {version} claims a lag of {lag}, the newest version is {store.latest}",
+        )
     return store.get(version, sha)
+
+
+def admit(
+    records: Sequence[Record], store: LoraSnapshotStore
+) -> tuple[dict[int, tuple[PolicySnapshot, list[Record]]], list[dict[str, Any]]]:
+    """``(accepted records by version, refused records with their reasons)``."""
+
+    refused: list[dict[str, Any]] = []
+    accepted: dict[int, tuple[PolicySnapshot, list[Record]]] = {}
+    for record in records:
+        try:
+            snapshot = check_record(record, store)
+        except SnapshotRefused as exc:
+            refused.append(
+                {"sample_id": record.sample_id, "reason": exc.reason, "detail": exc.detail}
+            )
+            continue
+        accepted.setdefault(snapshot.version, (snapshot, []))[1].append(record)
+    return dict(sorted(accepted.items())), refused
+
+
+@contextmanager
+def restoring(policy: VersionedPolicy) -> Iterator[int]:
+    """Put the weights installed now back afterwards, also after an error; yields their version."""
+
+    version, sha = policy.policy_witness()
+    held = {k: v.detach().to("cpu", copy=True) for k, v in policy.lora.items()}
+    current = PolicySnapshot(version, sha, float(policy.scale), held)
+    try:
+        yield version
+    finally:
+        policy.install(current)
+    if policy.policy_witness() != (version, sha):
+        raise RuntimeError("the weights installed before the recompute were not restored")
+
+
+def micro_batches(records: Sequence[Record], size: int) -> list[list[int]]:
+    ids = [r.sample_id for r in records]
+    return [ids[i : i + size] for i in range(0, len(ids), size)]
 
 
 def recompute(
@@ -280,39 +334,21 @@ def recompute(
     mixed in a batch. A refused record is listed with its reason and is not recomputed.
     """
 
-    before_version, before_sha = policy.policy_witness()
-    refused: list[dict[str, Any]] = []
-    accepted: dict[int, tuple[PolicySnapshot, list[Record]]] = {}
-    for record in records:
-        try:
-            snapshot = check_record(record, store)
-        except SnapshotRefused as exc:
-            refused.append(
-                {"sample_id": record.sample_id, "reason": exc.reason, "detail": exc.detail}
-            )
-            continue
-        accepted.setdefault(snapshot.version, (snapshot, []))[1].append(record)
-    held = {k: v.detach().to("cpu", copy=True) for k, v in policy.lora.items()}
-    current = PolicySnapshot(before_version, before_sha, float(policy.scale), held)
+    accepted, refused = admit(records, store)
     versions: dict[str, Any] = {}
-    try:
-        for version, (snapshot, group) in sorted(accepted.items()):
+    with restoring(policy) as installed:
+        for version, (snapshot, group) in accepted.items():
             policy.install(snapshot)
-            ids = [r.sample_id for r in group]
-            batches = [ids[i : i + micro_batch] for i in range(0, len(ids), micro_batch)]
+            batches = micro_batches(group, micro_batch)
             report = ratio_gate(policy, group, batches, profile_id=profile_id, grad=grad)
             versions[str(version)] = {"lag": store.latest - version, "gate": report}
-    finally:
-        policy.install(current)
-    if policy.policy_witness() != (before_version, before_sha):
-        raise RuntimeError("the weights installed before the recompute were not restored")
     exact = all(v["gate"]["verdict"] == "pass" for v in versions.values())
     return {
         "schema_version": RECOMPUTE_SCHEMA,
         "verdict": "pass" if versions and exact and not refused else "fail",
         "latest_version": store.latest,
         "held_versions": store.versions(),
-        "installed_version": before_version,
+        "installed_version": installed,
         "recomputed": sum(len(g) for _, g in accepted.values()),
         "refused": refused,
         "versions": versions,
@@ -328,8 +364,11 @@ __all__ = [
     "SnapshotRefused",
     "VersionedEngine",
     "VersionedPolicy",
+    "admit",
     "check_record",
+    "micro_batches",
     "recompute",
+    "restoring",
     "snapshot_sha256",
     "version_of",
 ]

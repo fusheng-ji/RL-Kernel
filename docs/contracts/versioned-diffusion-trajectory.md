@@ -6,12 +6,13 @@ Status: first round. CPU tests and MiniMax-H3 on one B200. H100 and ROCm: NOT RU
 
 A diffusion policy samples `x_(k+1)` from `N(mean(x_k), std_k)` at the steps of its SDE window.
 Training scores the stored `x_(k+1)` again and uses `exp(new_logp - old_logp)`. This contract
-answers two questions:
+answers three questions:
 
 1. **Step-0 ratio gate.** Before the first optimizer step the two policies are the same. Is the
    ratio exactly 1 for every sample, step and modality, in any batch shape?
 2. **Versioned recompute.** In asynchronous RL the trainer has moved on when a sample arrives. Can
    the sample still be recomputed, bit for bit, at the version that generated it?
+3. **Staleness.** How much of a ratio comes from the newer policy, and how much from the kernels?
 
 It builds on the shared trajectory contract (`rl_engine/contracts/trajectory`) and does not change
 its schema. Quality is not judged here: equal bits say nothing about a good image.
@@ -25,13 +26,14 @@ sample**. The boundaries are `velocity -> mean -> log_prob -> latent`. Policy fi
 | Field | Meaning |
 |---|---|
 | `version`, `weights_sha256` | policy version and the SHA-256 of its LoRA (names, dtypes, shapes, bytes, scale) when the sample started |
+| `version_lag` | newest published version minus `version` when the generation ended; null if unknown |
 | `base_sha256` | identity of the base model |
 | `sample_id`, `seed` | noise is `step_noise(seed, step, sample_id, stream)`, independent of the batch |
 | `sde_window` | steps that add noise, noise level, SDE type |
 | `batch` | size, row and sample ids of the rollout batch |
 | `steps[k]` | the version and hash **measured** before step `k`, the mean and log-prob digests, the exact log-prob |
 
-Tensors stay outside the artifact. Both checks below first verify them against their digests.
+Tensors stay outside the artifact. The checks below first verify them against their digests.
 
 ## Step-0 Ratio Gate
 
@@ -70,6 +72,32 @@ steps and keep a version per step. One version per trajectory was chosen because
 
 The version and the hash are still measured at every step. An engine that swaps mid-generation,
 or writes weights without raising its version, produces a record that shows it and is refused.
+
+## Staleness by Version Lag
+
+A trainer at version `n` that scores a sample of version `v` sees two effects at once.
+`staleness.version_staleness(policy, records, store)` scores each record twice, at `v` and at `n`,
+and reports them apart, grouped by the lag `n - v`:
+
+| Part | Compares | Rule |
+|---|---|---|
+| `numerical` | the record with version `v` recomputed | judged: bitwise zero at every lag |
+| `staleness` | version `v` with version `n`, both recomputed | reported, not judged |
+| `observed` | the record with version `n` | reported: what the trainer sees |
+
+At lag 0 all three parts must be exactly zero. The lag here is the one at scoring time. It can be
+larger than the recorded `version_lag`, which is sealed when the generation ends.
+
+Metrics, per sample, step and stream, at the steps that add noise:
+
+| Name | Definition |
+|---|---|
+| `log_prob_difference` | `new - old` of the FP32 log-prob |
+| `ratio` | `exp(log_prob_difference)` |
+| `kl` | `mean((mean_new - mean_old)^2) / (2 std^2)`: KL(old, new) of the two Gaussian transitions, nats per latent element |
+
+The CPS log-prob is `-mean((x - mean)^2)`, without the factor `1 / (2 std^2)`. The ratio is the one
+the recipe trains with, not the density ratio, and `kl` cannot be derived from it.
 
 ## MiniMax-H3
 

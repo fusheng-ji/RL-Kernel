@@ -21,9 +21,9 @@ log-prob mean only; on CPU :func:`reference_row_sums`, the same additions in the
 used so the contract can be tested without a GPU.
 
 The policy part of a record lives in ``artifact["metadata"]["policy"]`` (``POLICY_SCHEMA``):
-version, weight hashes, seed, SDE window, batch composition and, per step, the version that was
-*measured*, the mean and log-prob digests and the exact log-prob. Tensors stay outside the
-artifact and are referenced by hash.
+version, version lag, weight hashes, seed, SDE window, batch composition and, per step, the
+version that was *measured*, the mean and log-prob digests and the exact log-prob. Tensors stay
+outside the artifact and are referenced by hash.
 """
 
 from __future__ import annotations
@@ -191,6 +191,17 @@ def sample_step(
     return prev, mean
 
 
+def step_std(sigmas: Sequence[float], index: int, noise_level: float) -> float:
+    """The transition's standard deviation at step ``index``, as the transition computes it."""
+
+    one = torch.zeros(1, 1)
+    grid = torch.tensor(list(sigmas), dtype=torch.float32)
+    out = tr.h3_sample_previous_step(
+        one, one, grid, index, noise_level=noise_level, noise=one, return_log_prob=False
+    )
+    return float(out[3])
+
+
 def _rows(x: torch.Tensor, row: int) -> torch.Tensor:
     return x[row : row + 1]
 
@@ -215,6 +226,7 @@ def rollout(
     *,
     profile_id: str,
     before_step: Callable[[int], None] | None = None,
+    latest_version: Callable[[], int] | None = None,
     label: str = "rollout",
 ) -> list[Record]:
     """Sample every request in one batch and seal one artifact per request.
@@ -222,6 +234,9 @@ def rollout(
     Noise comes from ``step_noise(seed, step, sample_id, stream)``, so a sample's draws do not
     depend on its batch. ``before_step(k)`` runs before step ``k``'s forward (the place where an
     asynchronous weight sync can land); the weights are hashed again after it at every step.
+
+    ``latest_version()`` is read when the last step ends: ``version_lag`` is how far the sample
+    is behind the newest published version at that moment. It is ``None`` without a source.
     """
 
     if not requests or len({r.sample_id for r in requests}) != len(requests):
@@ -243,11 +258,12 @@ def rollout(
         for s in policy.streams
     }
     version, weights_sha = policy.policy_witness()
-    recorders, steps_meta = [], []
+    recorders, metas = [], []
     for row, request in enumerate(requests):
         meta: dict[str, Any] = {
             "schema": POLICY_SCHEMA,
             "version": version,
+            "version_lag": None,
             "weights_sha256": weights_sha,
             "base_sha256": dg.json_sha256(base_identity(policy.describe_model())),
             "sample_id": request.sample_id,
@@ -256,7 +272,7 @@ def rollout(
             "batch": {"size": len(requests), "row": row, "sample_ids": ids},
             "steps": [],
         }
-        steps_meta.append(meta["steps"])
+        metas.append(meta)
         recorders.append(
             schema.TrajectoryRecorder(
                 streams=policy.streams,
@@ -304,7 +320,7 @@ def rollout(
                 draws={s: _rows(t, row) for s, t in draws.items()},
                 dispatch=witness,
             )
-            steps_meta[row].append(
+            metas[row]["steps"].append(
                 {
                     "version": step_version,
                     "weights_sha256": step_sha,
@@ -317,6 +333,10 @@ def rollout(
                 }
             )
         state = outputs["latent"]
+    if latest_version is not None:
+        lag = latest_version() - version
+        for meta in metas:
+            meta["version_lag"] = lag
     return [Record(rec.seal(), rec.tensors) for rec in recorders]
 
 
@@ -492,4 +512,5 @@ __all__ = [
     "rollout",
     "sample_step",
     "score",
+    "step_std",
 ]
