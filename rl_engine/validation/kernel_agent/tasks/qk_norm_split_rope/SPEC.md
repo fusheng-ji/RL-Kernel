@@ -97,10 +97,53 @@ grad_weight[i] = sum over all rows of d[i] * x[i] * rstd
 }
 ```
 
+## Tests: `tests.json`
+
+A kernel comes with its operator tests and one regression case. They are data; the checks are
+fixed and run by the judge.
+
+```json
+{
+  "schema_version": "rlkernel.kernel_tests.v1",
+  "operator_tests": [
+    {"name": "h3_batch", "profile": "h3_h56_d128_r48", "batch": 2, "seq": 33, "seed": 1,
+     "checks": ["golden", "repeat", "batch", "sequence", "pinned_bits"]}
+  ],
+  "regression": {
+    "name": "what_it_protects", "profile": "h3_h56_d128_r48", "batch": 1, "seq": 16, "seed": 2,
+    "checks": ["pinned_bits"], "broken_kernel": "last_bit", "guards": "one sentence"
+  }
+}
+```
+
+| check | passes if |
+| --- | --- |
+| `golden` | forward and backward are within the accuracy bounds |
+| `repeat` | a second call returns the same bits |
+| `batch` | a request alone and another batch order give the same bits (`batch >= 2`) |
+| `sequence` | a sequence cut and another token order give the same bits (`seq >= 2`) |
+| `pinned_bits` | the forward bits equal the arithmetic above |
+
+The operator tests together cover every check for every parameter set. `batch` is at most 8,
+`seq` at most 4096, `batch * seq` at most 8192, and there are at most 32 tests with unique names.
+
+All cases have to pass on your kernel. The regression case also has to fail on the broken kernel
+that it names, so choose its shape and checks to reach that defect:
+
+| `broken_kernel` | defect |
+| --- | --- |
+| `last_bit` | the first product of the rotation is not rounded to bfloat16 |
+| `batch_dependent` | the reciprocal RMS is coarser when the batch holds several requests |
+| `visible_only` | the rotary table index wraps after 64 tokens |
+| `wrong_gradient` | the backward applies the rotation instead of its transpose |
+
+If the package holds a `mismatch.json` (a located failure: step, block, operator and the command
+that reproduces it), set `"mismatch"` in the regression case to its `id`.
+
 ## How it is judged
 
 Fixed stages, first failure rejects: build, witnessed dispatch, accuracy against the FP32
-golden plus the invariant, denoising-trajectory replay with your kernel inside the model, then
-timing. Accuracy is `|out - golden| <= atol + rtol * |golden|` with (0.05, 0.02) forward and
+golden plus the invariant, denoising-trajectory replay with your kernel inside the model, your
+own tests, then timing. Accuracy is `|out - golden| <= atol + rtol * |golden|` with (0.05, 0.02) forward and
 (0.1, 0.02) backward. Inputs, shapes and trajectories used by the judge are not in this package.
 Target: NVIDIA B200, Triton 3.7.1, typical `B = 1`, `S = 4096`. Faster is better once correct.

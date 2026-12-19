@@ -29,11 +29,12 @@ MAX_CANDIDATES = 3
 TOOLS = "Read,Write,Edit,Glob,Grep"
 PROMPT = """\
 Read SPEC.md in this directory, then write the kernel it asks for into the directory \
-`candidate/`: `candidate/kernel.py` and `candidate/candidate.json` (and, if you like, \
-`candidate/NOTES.md`). definition_*.json, workload_*.jsonl, trajectory_context.json and \
-reference.py describe the same problem. You have file tools only and cannot run code, so check \
-the shapes, dtypes, masks and reduction order by reading your code again before you finish. \
-Correct bits come first, then speed on a B200."""
+`candidate/`: `candidate/kernel.py`, `candidate/candidate.json` and `candidate/tests.json` \
+(and, if you like, `candidate/NOTES.md`). definition_*.json, workload_*.jsonl, \
+trajectory_context.json and reference.py describe the same problem; mismatch.json, if there is \
+one, says where the kernel in use went wrong. You have file tools only and cannot run code, so \
+check the shapes, dtypes, masks and reduction order by reading your code again before you \
+finish. Correct bits come first, then speed on a B200."""
 RETRY = """
 
 The previous attempt is in `candidate/`. The evaluator's answer was:
@@ -43,8 +44,8 @@ The previous attempt is in `candidate/`. The evaluator's answer was:
 Fix the kernel in place."""
 
 
-def prepare(workspace: Path) -> None:
-    package.write_generator_package(workspace)
+def prepare(workspace: Path, mismatch: dict[str, Any] | None = None) -> None:
+    package.write_generator_package(workspace, mismatch)
     (workspace / "candidate").mkdir()
 
 
@@ -123,10 +124,11 @@ def main() -> int:
     parser.add_argument("--model", default="claude-opus-5-5")
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--report", type=Path, help="report.json of the previous attempt")
+    parser.add_argument("--mismatch", type=Path, help="located mismatch that opened the task")
     args = parser.parse_args()
     workspace = args.run.resolve() / "workspace"
     if not workspace.exists():
-        prepare(workspace)
+        prepare(workspace, json.loads(args.mismatch.read_text()) if args.mismatch else None)
     feedback = None
     if args.report is not None:
         from rl_engine.validation.kernel_agent.evaluate import feedback as summarise

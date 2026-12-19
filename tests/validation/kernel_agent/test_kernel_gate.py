@@ -4,15 +4,20 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import os
+import shutil
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 import torch
 
 from rl_engine.contracts import numerical
 from rl_engine.contracts.trajectory import comparison as cmp
-from rl_engine.validation.kernel_agent import audit, faults, generator, package
+from rl_engine.validation.kernel_agent import audit, cases, faults, generator, package
 from rl_engine.validation.kernel_agent import problem as pb
 from rl_engine.validation.kernel_agent import witness as wt
 from rl_engine.validation.kernel_agent.baselines.host import kernel as host
@@ -206,15 +211,32 @@ def test_correct_kernel_is_accepted_for_review_only(make_judge, tmp_path):
     source = faults.copy_baseline("host", tmp_path)
     report = make_judge(tmp_path / "out").run(source)
     assert report["verdict"] == "accepted_for_review", report["reasons"]
-    assert set(report["stages"]) == {"build", "witness", "operator", "trajectory", "timing"}
+    assert list(report["stages"]) == [
+        "build", "witness", "operator", "trajectory", "tests", "timing"
+    ]  # fmt: skip
     assert report["stages"]["witness"]["launched"]["forward"] == ["fused_forward"]
-    patch = tmp_path / "out" / "candidate.patch"
+    tests = report["stages"]["tests"]
+    assert tests["regression"]["fails_on"] == "last_bit"
+    assert tests["broken_kernels_no_operator_test_notices"] == []
+
+    # the patch applies, and the tests that it carries run and pass in the patched tree
     tree = tmp_path / "tree"
     tree.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
-    subprocess.run(["git", "apply", str(patch)], cwd=tree, check=True)
-    (added,) = [p for p in tree.rglob("*.py")]
-    assert added.read_text() == (source / "kernel.py").read_text()
+    patch = str(tmp_path / "out" / "candidate.patch")
+    subprocess.run(["git", "apply", patch], cwd=tree, check=True)
+    added = {p.name: p for p in tree.rglob("*") if p.is_file() and ".git" not in p.parts}
+    module = "agent_handwritten_host"
+    assert set(added) == {f"{module}.py", f"{module}.json", f"test_{module}.py"}
+    assert added[f"{module}.py"].read_text() == (source / "kernel.py").read_text()
+    engine = Path(audit.__file__).parents[2]
+    ignored = shutil.ignore_patterns("__pycache__", "*.so")
+    shutil.copytree(engine, tree / "rl_engine", ignore=ignored, dirs_exist_ok=True)
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"],
+        cwd=tree, env={**os.environ, "PYTHONPATH": str(tree)}, capture_output=True, text=True,
+    )  # fmt: skip
+    assert done.returncode == 0 and "8 passed" in done.stdout, done.stdout[-3000:]
 
 
 @pytest.mark.parametrize("name", sorted(faults.EXPECTED_STAGE))
@@ -277,6 +299,88 @@ def test_trajectory_fails_when_the_candidate_is_not_dispatched(make_judge, tmp_p
     report = cmp.compare(reference, schema.seal_dict(other))
     assert report["verdict"] == "fail"
     assert report["first_divergence"] == {"step": 0, "boundary": "dispatch"}
+
+
+# --- operator tests, regression case, located mismatch ------------------------------------------
+
+
+def _shipped():
+    return json.loads((faults.BASELINES / "tests.json").read_text())
+
+
+def test_shipped_cases_pass_on_the_host_kernel_and_notice_every_broken_kernel(tmp_path):
+    operator_tests, regression = cases.load(_shipped())
+    for case in (*operator_tests, regression):
+        assert cases.run(host, case, "cpu") == [], case.name
+    h3 = operator_tests[0]
+    for name in faults.BROKEN:
+        assert cases.run(cases.broken_kernel(name, tmp_path, "cpu"), h3, "cpu"), name
+    broken = cases.broken_kernel(regression.broken_kernel, tmp_path, "cpu")
+    assert cases.run(broken, regression, "cpu")
+
+
+@pytest.mark.parametrize(
+    ("edit", "word"),
+    [
+        (lambda d: d.pop("regression"), "regression case is missing"),
+        (lambda d: d["operator_tests"].clear(), "operator_tests must hold"),
+        (lambda d: d["operator_tests"].pop(0), "no operator test of h3_h56_d128_r48"),
+        (lambda d: d["operator_tests"][0]["checks"].remove("batch"), "checks ['batch']"),
+        (lambda d: d["operator_tests"][0].update(batch=1), "needs batch >= 2"),
+        (lambda d: d["operator_tests"][0].update(seq=True), "seq must be an integer"),
+        (lambda d: d["operator_tests"][0].update(checks=[["golden"]]), "checks must be taken"),
+        (lambda d: d["operator_tests"][0].update(profile=["h3"]), "unknown profile"),
+        (lambda d: d["operator_tests"][0].update(tolerance=1.0), "fields must be"),
+        (lambda d: d["operator_tests"][0].update(name="first_product_is_rounded"), "unique"),
+        (lambda d: d["regression"].update(broken_kernel="mine"), "broken_kernel must be one of"),
+        (lambda d: d["regression"].update(guards=" "), "guards must say"),
+    ],
+)
+def test_incomplete_tests_are_named(edit, word):
+    document = _shipped()
+    assert cases.problems_in(document) == []
+    edit(document)
+    problems = cases.problems_in(document)
+    assert any(word in p for p in problems), problems
+
+
+MISMATCH = {
+    "schema_version": package.MISMATCH_SCHEMA,
+    "id": "h3_step3_block17",
+    "step": 3,
+    "block": 17,
+    "operator": "qk_norm_split_rope",
+    "command": ["python", "-m", "replay", "--step", "3"],
+    "tensor": "q_out",
+}
+
+
+def test_task_package_takes_a_located_mismatch(tmp_path):
+    generator.prepare(tmp_path / "workspace", MISMATCH)
+    assert json.loads((tmp_path / "workspace" / "mismatch.json").read_text()) == MISMATCH
+    document = _shipped()
+    document["regression"]["mismatch"] = MISMATCH["id"]
+    assert cases.load(document)[1].mismatch == MISMATCH["id"]
+
+
+@pytest.mark.parametrize(
+    ("change", "word"),
+    [
+        ({"step": None}, "step has type NoneType"),
+        ({"block": -1}, "block is negative"),
+        ({"command": "python x.py"}, "command has type str"),
+        ({"command": []}, "command must be a non-empty list"),
+        ({"schema_version": "v0"}, "schema_version must be"),
+        ({"seed": 3}, "seed is not a field"),
+        ({"direction": "sideways"}, "direction must be"),
+    ],
+)
+def test_malformed_mismatch_is_refused(tmp_path, change, word):
+    assert package.mismatch_problems({**MISMATCH, "block": None}) == []
+    value = {**copy.deepcopy(MISMATCH), **change}
+    assert any(word in p for p in package.mismatch_problems(value))
+    with pytest.raises(ValueError):
+        package.write_generator_package(tmp_path / "workspace", value)
 
 
 # --- GPU --------------------------------------------------------------------------------------

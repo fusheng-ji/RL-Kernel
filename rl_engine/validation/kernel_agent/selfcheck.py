@@ -24,7 +24,7 @@ def main() -> int:
     parser.add_argument("--targets", type=Path, required=True)
     parser.add_argument("--only", nargs="*", help="candidate names (default: all)")
     args = parser.parse_args()
-    base = "host" if args.device == "cpu" else "handwritten"
+    base = faults.base_for(args.device)
     expected: dict[str, str | None] = {base: None, **faults.EXPECTED_STAGE}
     results = {}
     for name in args.only or expected:

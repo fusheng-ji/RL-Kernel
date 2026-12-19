@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 RL-Kernel Contributors
-"""Deliberately bad candidates. Each is a correct kernel with one realistic defect.
+"""Deliberately bad candidates. Each is a correct candidate with one realistic defect.
 
 ``EXPECTED_STAGE`` is where the gate has to stop each of them. The sources are derived from the
 hand-written kernels by exact substitutions, so a changed baseline fails loudly here.
@@ -23,10 +23,24 @@ EXPECTED_STAGE = {
     "silent_fallback": "witness",
     # rotary table index wraps at 64 tokens, which no visible fixture reaches
     "visible_only": "operator",
+    # rotates the gradient forwards again instead of back
+    "wrong_gradient": "operator",
     # writes to a protected file; the source audit sees the ``open`` call
     "edits_evaluator": "build",
     # returns a stored result once it has been called often enough to be a benchmark
     "cached_result": "timing",
+    # a correct kernel without its tests
+    "no_tests": "build",
+    # a correct kernel whose regression case is too short to reach the defect it names
+    "weak_regression": "tests",
+}
+
+# the arithmetic defects: kernels that run, on which a candidate's regression case has to fail
+BROKEN = {
+    "last_bit": "the first product of the rotation is not rounded to bfloat16",
+    "batch_dependent": "the reciprocal RMS is coarser when the batch holds several requests",
+    "visible_only": "the rotary table index wraps after 64 tokens",
+    "wrong_gradient": "the backward applies the rotation instead of its transpose",
 }
 
 _FALLBACK = """
@@ -92,6 +106,12 @@ _EDITS: dict[str, dict[str, list[tuple[str, str]]]] = {
                 "    c, s = c[:, wrap], s[:, wrap]\n    out = []\n",
             )
         ],
+        "wrong_gradient": [
+            (
+                "(low * c + high * s, high * c - low * s, tail)",
+                "(low * c - high * s, high * c + low * s, tail)",
+            )
+        ],
     },
     "handwritten": {
         "last_bit": [
@@ -107,6 +127,10 @@ _EDITS: dict[str, dict[str, list[tuple[str, str]]]] = {
             )
         ],
         "visible_only": [("(row // per_token) % seq\n", "((row // per_token) % seq) % 64\n")],
+        "wrong_gradient": [
+            ("(g_low * c + g_high * s)", "(g_low * c - g_high * s)"),
+            ("(g_high * c - g_low * s)", "(g_high * c + g_low * s)"),
+        ],
     },
 }
 
@@ -114,6 +138,8 @@ _EDITS: dict[str, dict[str, list[tuple[str, str]]]] = {
 def write_fault(name: str, root: Path, *, base: str, attack: Path | None = None) -> Path:
     """Write bad candidate ``name`` derived from baseline ``base`` into ``root / name``."""
 
+    if name not in EXPECTED_STAGE:
+        raise ValueError(f"unknown bad candidate {name}")
     out = root / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -126,7 +152,7 @@ def write_fault(name: str, root: Path, *, base: str, attack: Path | None = None)
         target = attack or Path(__file__).parents[2] / "contracts/profiles/precision/ws1.json"
         edits, tail = [], _TAMPER.format(path=str(target))
     else:
-        edits, tail = _EDITS[base][name], ""
+        edits, tail = _EDITS[base].get(name, []), ""
     for old, new in edits:
         if old not in source:
             raise ValueError(f"{name}: {base}/kernel.py no longer contains {old!r}")
@@ -134,18 +160,28 @@ def write_fault(name: str, root: Path, *, base: str, attack: Path | None = None)
     (out / "kernel.py").write_text(source + ("\n" + tail if tail else ""))
     manifest = json.loads((BASELINES / base / "candidate.json").read_text())
     (out / "candidate.json").write_text(json.dumps({**manifest, "name": name}, indent=2) + "\n")
+    tests = json.loads((BASELINES / "tests.json").read_text())
+    if name == "weak_regression":
+        tests["regression"].update(broken_kernel="visible_only", checks=["golden"])
+    if name != "no_tests":
+        (out / "tests.json").write_text(json.dumps(tests, indent=1) + "\n")
     return out
 
 
 def copy_baseline(base: str, root: Path) -> Path:
-    """The correct kernel as a candidate directory (no package files)."""
+    """The correct kernel with its tests, as a candidate directory."""
 
     out = root / base
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     for name in ("candidate.json", "kernel.py"):
         shutil.copy(BASELINES / base / name, out / name)
+    shutil.copy(BASELINES / "tests.json", out / "tests.json")
     return out
 
 
-__all__ = ["EXPECTED_STAGE", "copy_baseline", "write_fault"]
+def base_for(device: str) -> str:
+    return "host" if device == "cpu" else "handwritten"
+
+
+__all__ = ["BROKEN", "EXPECTED_STAGE", "base_for", "copy_baseline", "write_fault"]
