@@ -80,6 +80,10 @@ python -m rl_engine.validation.kernel_agent.evaluate RUN/candidate-1 --out RUN/r
 `TARGETS.json` is a list such as
 `[{"factory": "rl_engine.validation.kernel_agent.mini_dit:mini_dit", "options": {"seed": 1}}]`.
 
+The generator uses the login of the CLI it is given and sets none up. Without one, the request
+fails, is written to `generation.json` and counts against the budget. A hand-written directory
+with `kernel.py` and `candidate.json` goes through `evaluate` in the same way.
+
 The formats follow the public documentation of NVIDIA/SOL-ExecBench (Apache-2.0) and
 flashinfer-ai/flashinfer-trace; no code was copied from them or from NVlabs/kda. Nothing here
 submits anything to a service.
