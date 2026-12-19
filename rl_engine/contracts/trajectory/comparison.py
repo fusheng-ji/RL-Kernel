@@ -351,6 +351,9 @@ def verify_tier(
     ``expected_claim_sha256``, the :func:`tiers.claim_sha256` published before the run, which
     is checked whenever it is given.
 
+    The claim applies only where both runs state conditions it declares (architecture,
+    precision, batch composition, parallel layout); outside them no tier is certified.
+
     ``corrected`` certifies that the correction is *possible*, not that the error is small:
     the sizes are in ``measured``, and ``noise_std_zero_steps`` lists the steps that have no
     transition density, hence nothing to correct. It needs a replay from the rollout's own
@@ -404,6 +407,9 @@ def verify_tier(
         ("reference", reference, ref_t),
         ("candidate", candidate, cand_t),
     ):
+        if claim is not None:
+            for why in tiers.outside_conditions(claim, artifact["profile"]):
+                reasons.append(f"{side} ran outside the declared conditions: {why}")
         foreign = _foreign_tensors(artifact, tensors)
         if foreign:
             reasons.append(f"{side} tensors are not the sealed ones: {foreign[:3]}")
@@ -412,7 +418,7 @@ def verify_tier(
             steps = [r["index"] for r in artifact["step_records"] if r["dispatch"] != declared]
             if steps:
                 reasons.append(f"{side} did not run the declared dispatch at steps {steps}")
-    if reasons:  # not the claimed artifacts, execution or data: certify nothing
+    if reasons:  # not the claimed artifacts, conditions, execution or data: certify nothing
         return report
 
     boundaries, streams = reference["boundaries"], reference["streams"]
