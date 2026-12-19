@@ -35,6 +35,7 @@ import torch
 from rl_engine.contracts.trajectory import tiers
 
 LAYOUTS = ("single", "batched")
+BATCH = {"single": "single", "batched": "row1_of_2"}  # batch composition each layout runs
 EXECUTIONS = ("provider", "candidate")
 SAMPLERS = ("euler_ode", "cps")
 
@@ -131,6 +132,20 @@ class H3LiveAdapter:
         return out
 
     # --- identity / inputs ------------------------------------------------------------
+
+    def run_conditions(self) -> dict[str, str]:
+        """What this run executes under, for ``profile["run_conditions"]``."""
+
+        arch = "cpu"
+        if self.noise["video"].is_cuda:
+            major, minor = torch.cuda.get_device_capability(self.noise["video"].device)
+            arch = f"sm{major}{minor}"
+        return {
+            "arch": arch,
+            "precision": str(self.input_dtype).split(".")[-1],
+            "batch": BATCH[self.layout],
+            "parallel": "none",
+        }
 
     def describe_model(self) -> Mapping[str, Any]:
         return dict(self._identity)
@@ -269,6 +284,7 @@ class H3LiveAdapter:
 
 
 __all__ = [
+    "BATCH",
     "EXECUTIONS",
     "LAYOUTS",
     "SAMPLERS",

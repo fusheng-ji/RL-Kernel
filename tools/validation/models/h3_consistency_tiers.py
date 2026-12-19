@@ -9,6 +9,8 @@ the request alone in the batch. Each stage runs in its own process:
    the calibration seeds only. Writes the ``bounded`` claim: for every stream and boundary,
    ``SAFETY`` times the largest value over seeds, steps and both modes, rounded up to two
    significant digits. Commit that file before stage 2.
+   A claim declares its conditions: GPU architecture, precision, batch composition and
+   parallel layout. Every run seals the ones it ran under.
 2. ``rollout``: on the report seeds, capture and seal one rollout per claim.
 3. ``verify``: load the sealed rollouts in a fresh process, replay and check every case of
    ``CASES``, including the over-claims that must be rejected. The bounded claim is pinned to
@@ -34,6 +36,7 @@ from rl_engine.contracts.trajectory import comparison as cmp
 from rl_engine.contracts.trajectory import tiers
 from rl_engine.validation.trajectory import replay as rp
 from rl_engine.validation.trajectory.adapters.h3_live import (
+    BATCH,
     H3LiveAdapter,
     checkpoint_identity,
     h3_sigma_grids,
@@ -50,6 +53,14 @@ BOUNDED_METRIC = {
     tiers.PREV_SAMPLE_MEAN: tiers.MEAN_OVER_STD,
     "latent": "rel_l2",
 }
+SINGLE, BATCHED = BATCH["single"], BATCH["batched"]
+# name: tier and the batch compositions it is claimed for.
+CLAIMS = {
+    "bitwise": ("bitwise", [SINGLE]),
+    "bitwise_any_batch": ("bitwise", [SINGLE, BATCHED]),  # an over-claim on B200
+    "bounded": ("bounded", [SINGLE, BATCHED]),
+    "corrected": ("corrected", [SINGLE]),
+}
 # name: rollout arm, replay layout, replay mode, claim, expected verdict and tier reached.
 # The replay arm is always the candidate.
 CASES = {
@@ -58,7 +69,8 @@ CASES = {
     "bounded_forced": ("candidate", "batched", "forced", "bounded", "pass", "bounded"),
     "bounded_free": ("candidate", "batched", "free_running", "bounded", "pass", "bounded"),
     "corrected_forced": ("provider", "single", "forced", "corrected", "pass", "corrected"),
-    "over_bitwise": ("candidate", "batched", "forced", "bitwise", "fail", "corrected"),
+    "over_bitwise": ("candidate", "batched", "forced", "bitwise_any_batch", "fail", "corrected"),
+    "outside_conditions": ("candidate", "batched", "forced", "bitwise", "fail", None),
     "over_bounded": ("provider", "single", "forced", "bounded", "fail", "corrected"),
     "over_corrected_free": ("provider", "single", "free_running", "corrected", "fail", None),
 }
@@ -71,8 +83,21 @@ def _round_up(value: float) -> float:
     return float(f"{math.ceil(value / 10**exponent)}e{exponent}")
 
 
-def _claim(tier: str, bounded: dict) -> dict:
-    return bounded if tier == "bounded" else tiers.declare({s: {"tier": tier} for s in STREAMS})
+def _conditions(batches: list[str]) -> dict[str, list[str]]:
+    major, minor = torch.cuda.get_device_capability(0)
+    return {
+        "arch": [f"sm{major}{minor}"],
+        "precision": ["bfloat16"],
+        "batch": batches,
+        "parallel": ["none"],
+    }
+
+
+def _claim(name: str, bounded: dict) -> dict:
+    tier, batches = CLAIMS[name]
+    if tier == "bounded":
+        return bounded
+    return tiers.declare({s: {"tier": tier} for s in STREAMS}, _conditions(batches))
 
 
 class Runner:
@@ -120,7 +145,7 @@ class Runner:
 
     @staticmethod
     def profile(adapter: H3LiveAdapter, claim: dict | None) -> dict:
-        extra = {"dtype": "bfloat16"}
+        extra: dict = {"dtype": "bfloat16", tiers.RUN_CONDITIONS_KEY: adapter.run_conditions()}
         if claim is not None:
             extra[tiers.PROFILE_KEY] = claim
         return rp.build_profile(
@@ -182,9 +207,9 @@ def calibrate(run: Runner, output: Path) -> None:
                 },
             }
             for s in STREAMS
-        }
+        },
+        _conditions(CLAIMS["bounded"][1]),
     )
-    env = _environment()
     payload = {
         "scope": {
             "model": run.identity,
@@ -194,8 +219,7 @@ def calibrate(run: Runner, output: Path) -> None:
             "sampler": "cps",
             "num_steps": run.steps,
             "shifts": SHIFTS,
-            "capability": env["capability"],
-            "torch": env["torch"],
+            "torch": torch.__version__,
         },
         "calibration": {
             "seeds": list(CALIBRATION_SEEDS),
@@ -216,8 +240,9 @@ def _load_bounds(path: Path, run: Runner) -> dict:
     if tiers.claim_sha256(payload["claim"]) != payload["claim_sha256"]:
         raise ValueError("the declared bounds do not match their digest")
     scope = payload["scope"]
-    here = (run.steps, _environment()["capability"], run.identity)
-    if (scope["num_steps"], scope["capability"], scope["model"]) != here:
+    arch = payload["claim"]["conditions"]["arch"]
+    here = (run.steps, run.identity, _conditions([SINGLE])["arch"])
+    if (scope["num_steps"], scope["model"], arch) != here:
         raise ValueError("these bounds were calibrated for another step count, GPU or model")
     if set(payload["calibration"]["seeds"]) & set(REPORT_SEEDS):
         raise ValueError("calibration and report seeds overlap")
@@ -226,14 +251,14 @@ def _load_bounds(path: Path, run: Runner) -> dict:
 
 def rollout(run: Runner, output: Path, bounds: dict) -> None:
     for seed in REPORT_SEEDS:
-        for arm, tier in sorted({(c[0], c[3]) for c in CASES.values()}):
-            artifact, tensors = run.rollout(arm, seed, _claim(tier, bounds["claim"]))
-            name = output / f"rollout-{arm}-{tier}-{seed}"
+        for arm, claim in sorted({(c[0], c[3]) for c in CASES.values()}):
+            artifact, tensors = run.rollout(arm, seed, _claim(claim, bounds["claim"]))
+            name = output / f"rollout-{arm}-{claim}-{seed}"
             name.with_suffix(".json").write_text(json.dumps(artifact, sort_keys=True) + "\n")
             save_file(
                 {k: v.contiguous() for k, v in tensors.items()}, name.with_suffix(".safetensors")
             )
-            print("rollout", arm, tier, seed, artifact["artifact_sha256"], flush=True)
+            print("rollout", arm, claim, seed, artifact["artifact_sha256"], flush=True)
 
 
 def verify(run: Runner, output: Path, bounds: dict) -> bool:
@@ -245,13 +270,13 @@ def verify(run: Runner, output: Path, bounds: dict) -> bool:
         "not_run": ["candidate_strict: strict boundary rows are SM90-only", "H100", "ROCm"],
     }
     ok = True
-    for name, (arm, layout, mode, tier, verdict, reached) in CASES.items():
+    for name, (arm, layout, mode, claimed, verdict, reached) in CASES.items():
         result["cases"][name] = rows = {}
         for seed in REPORT_SEEDS:
-            path = output / f"rollout-{arm}-{tier}-{seed}"
+            path = output / f"rollout-{arm}-{claimed}-{seed}"
             ref = json.loads(path.with_suffix(".json").read_text())
             ref_t = load_file(path.with_suffix(".safetensors"))
-            claim = _claim(tier, bounds["claim"])
+            claim = _claim(claimed, bounds["claim"])
             cand, cand_t = run.replay((ref, ref_t), seed, layout, mode, claim)
             kwargs = {"reference_tensors": ref_t, "candidate_tensors": cand_t}
             report = cmp.verify_tier(
@@ -260,7 +285,7 @@ def verify(run: Runner, output: Path, bounds: dict) -> bool:
             report["as_expected"] = (report["verdict"], report["reached"]) == (verdict, reached)
             ok &= report["as_expected"]
             rows[str(seed)] = report
-            where = report["first_violation"] or report["first_divergence"]
+            where = report["first_violation"] or report["first_divergence"] or report["reasons"]
             print(name, seed, report["verdict"], report["reached"], where, flush=True)
             if name == "bounded_forced":  # a bound loosened after sealing must not verify
                 edited = copy.deepcopy(ref)

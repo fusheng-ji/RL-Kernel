@@ -13,7 +13,7 @@ import torch
 
 from rl_engine.contracts.trajectory import schema, tiers, verify_tier
 from rl_engine.validation.trajectory import replay as rp
-from rl_engine.validation.trajectory.adapters.h3_live import H3LiveAdapter, h3_sigma_grids
+from rl_engine.validation.trajectory.adapters.h3_live import BATCH, H3LiveAdapter, h3_sigma_grids
 
 STEPS = 5
 
@@ -58,10 +58,19 @@ def _adapter(drift: float = 1.0, **kw) -> H3LiveAdapter:
     )
 
 
-def _profile(tier: str) -> dict:
-    claim = tiers.declare({s: {"tier": tier} for s in ("video", "audio")})
+def _profile(tier: str, layout: str = "single") -> dict:
+    conditions = {
+        "arch": ["cpu"],
+        "precision": ["bfloat16"],
+        "batch": ["single", "row1_of_2"],
+        "parallel": ["none"],
+    }
+    claim = tiers.declare({s: {"tier": tier} for s in ("video", "audio")}, conditions)
+    ran = _adapter(layout=layout).run_conditions()
     return rp.build_profile(
-        "stand_in", dispatch={"execution": "provider"}, extra={tiers.PROFILE_KEY: claim}
+        "stand_in",
+        dispatch={"execution": "provider"},
+        extra={tiers.PROFILE_KEY: claim, tiers.RUN_CONDITIONS_KEY: ran},
     )
 
 
@@ -94,13 +103,14 @@ def test_cps_step_exports_the_correction_fields():
     ],
 )
 def test_cps_replay_meets_or_breaks_its_claim(tier, drift, layout, verdict, reached):
-    profile = _profile(tier)
-    ref, ref_t = rp.capture(_adapter(), profile, num_steps=STEPS)
+    ref, ref_t = rp.capture(_adapter(), _profile(tier), num_steps=STEPS)
+    profile = _profile(tier, layout)
     _, cand, cand_t = rp.replay(
         _adapter(drift, layout=layout), ref, ref_t, mode="forced", profile=profile
     )
     report = verify_tier(ref, cand, reference_tensors=ref_t, candidate_tensors=cand_t)
     assert (report["verdict"], report["reached"]) == (verdict, reached), report["reasons"]
+    assert cand["profile"]["run_conditions"]["batch"] == BATCH[layout]
     assert report["streams"]["video"]["noise_std_zero_steps"] == [STEPS - 1]
 
 
