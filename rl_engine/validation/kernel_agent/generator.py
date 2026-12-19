@@ -52,8 +52,25 @@ def command(cli: str, model: str, prompt: str) -> list[str]:
     return [
         cli, "--print", "--restricted", "--safe-mode", "--strict-mcp-config",
         "--no-session-persistence", "--tools", TOOLS, "--allowedTools", TOOLS,
-        "--permission-mode", "dontAsk", "--model", model, "--output-format", "json", prompt,
+        "--permission-mode", "dontAsk", "--model", model, "--output-format", "stream-json",
+        "--verbose", prompt,
     ]  # fmt: skip
+
+
+def tool_calls(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every tool the generator asked for, with the path or pattern it named."""
+
+    calls = []
+    for event in events:
+        if event.get("type") != "assistant":
+            continue
+        for block in event["message"]["content"]:
+            if block.get("type") == "tool_use":
+                named = {
+                    k: v for k, v in block["input"].items() if k in ("file_path", "path", "pattern")
+                }
+                calls.append({"tool": block["name"], **named})
+    return calls
 
 
 def generate(
@@ -76,10 +93,12 @@ def generate(
         )  # fmt: skip
         entry["exit_code"] = done.returncode
         try:
-            answer = json.loads(done.stdout)
-        except ValueError:
+            events = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+            answer = next(e for e in reversed(events) if e.get("type") == "result")
+        except (ValueError, StopIteration):
             entry["error"] = (done.stdout + done.stderr)[-2000:]
         else:
+            entry["tool_calls"] = tool_calls(events)
             for key in ("is_error", "num_turns", "usage", "total_cost_usd", "permission_denials"):
                 entry[key] = answer.get(key)
             entry["answer"] = str(answer.get("result"))[-4000:]
