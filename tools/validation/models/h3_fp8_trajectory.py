@@ -344,6 +344,29 @@ def main() -> None:
     result["arms"] = arms
 
     if bf16_ref is not None:
+        # The FP8 arm on the BF16 arm's own states: both velocities are then evaluated at the
+        # same x_t, which is what the log-prob / KL comparison needs
+        # (tools/validation/models/h3_fp8_logprob.py). The record belongs to the FP8 arm's own
+        # states, so this arm quantizes freshly; the comparison verdict is "fail" by
+        # construction, because the two arms declare different model identities.
+        local, local_artifact, local_tensors = rp.replay(
+            quant_adapter(QuantScaleStore(mode="off")),
+            *bf16_ref,
+            mode="forced",
+            profile=quant_profile,
+            label="fp8-forced-on-bf16",
+        )
+        _save(args.output, "fp8-forced-on-bf16", local_artifact, local_tensors)
+        result["fp8_forced_on_bf16"] = {
+            "expected": "input mismatch: the arms differ by construction (quantization)",
+            **_short(local),
+        }
+        print(
+            "fp8-forced-on-bf16",
+            json.dumps(result["fp8_forced_on_bf16"], default=str)[:400],
+            flush=True,
+        )
+
         quality = cmp.compare(
             bf16_ref[0],
             sealed,
