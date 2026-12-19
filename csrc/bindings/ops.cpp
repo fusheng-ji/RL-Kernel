@@ -555,6 +555,10 @@ at::Tensor prefix_shared_attention(
 // DSv4 per-token-group FP8 activation quantization (csrc/cuda/quant/fp8_group_quant.cu)
 std::vector<torch::Tensor> fp8_group_quant_forward(torch::Tensor x, bool scale_ue8m0);
 std::vector<torch::Tensor> fp8_group_quant_tokens_forward(torch::Tensor x, bool scale_ue8m0);
+torch::Tensor fp8_group_quant_replay_forward(torch::Tensor x, torch::Tensor scales);
+// Batch-invariant FP32 GEMM, fixed K order (csrc/cuda/gemm/ordered_gemm_fp32.cu)
+torch::Tensor ordered_gemm_fp32_forward(torch::Tensor a, torch::Tensor b,
+                                        torch::optional<torch::Tensor> bias);
 // DSv4 indexer query RoPE + FP8 quant (csrc/cuda/indexer/indexer_q_rope_fp8.cu)
 std::vector<torch::Tensor> indexer_q_rope_fp8_forward(torch::Tensor q, torch::Tensor positions,
                                                       torch::Tensor cos_sin_cache,
@@ -711,6 +715,11 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
           "Per-token 1x128 FP8 E4M3 quantization with DeepGEMM-layout FP32 scales");
     m.def("fp8_group_quant_tokens_forward", &fp8_group_quant_tokens_forward,
           "Token-direction 128-group FP8 quantization of x.T for wgrad");
+    m.def("fp8_group_quant_replay_forward", &fp8_group_quant_replay_forward,
+          "Per-token 1x128 FP8 E4M3 quantization with recorded scales");
+    m.def("ordered_gemm_fp32_forward", &ordered_gemm_fp32_forward, py::arg("a"), py::arg("b"),
+          py::arg("bias") = py::none(),
+          "a @ b^T + bias in FP32, one ascending-K chain per output element");
     m.def("indexer_q_rope_fp8_forward", &indexer_q_rope_fp8_forward,
           "DSv4 indexer Q: RoPE + per-(token, head) FP8 quant, vLLM CuTe-DSL numerics");
     m.def("compress_indexer_fp8", &compress_indexer_fp8_cuda,

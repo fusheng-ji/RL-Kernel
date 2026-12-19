@@ -23,6 +23,10 @@ CUDA 12.8+ during the build and at runtime)::
 
 ``RL_KERNEL_DEEPGEMM_ALLOW_UNPINNED=1`` accepts another DeepGEMM build for
 development only; re-run the probe before trusting its results.
+
+SM100 is a separate contract, :func:`require_deepgemm_sm100`, used by the DiT FP8
+linear only: the DeepGEMM that vLLM ships (``vllm.third_party.deep_gemm``), pinned by
+its version. DSv4 keeps refusing every GPU but SM90.
 """
 
 from __future__ import annotations
@@ -49,6 +53,9 @@ REQUIRED_SYMBOLS = (
     "get_mn_major_tma_aligned_tensor",
     "get_num_sms",
 )
+SM100_MODULE = "vllm.third_party.deep_gemm"
+SM100_VERSION = "2.8.0"
+SM100_REQUIRED_SYMBOLS = ("fp8_gemm_nt", "bf16_gemm_nt", "bf16_gemm_nn", "get_num_sms")
 
 
 class DeepGemmUnavailable(RuntimeError):
@@ -90,10 +97,14 @@ def _allow_unpinned() -> bool:
     return os.environ.get(ALLOW_UNPINNED_ENV, "0").strip().lower() in {"1", "true", "yes"}
 
 
-def _check_device(device: torch.device) -> tuple[int, int]:
+def _cuda_capability(device: torch.device) -> tuple[int, int]:
     if torch.version.hip is not None or not torch.cuda.is_available():
         raise DeepGemmUnavailable("DeepGEMM requires NVIDIA CUDA")
-    capability = torch.cuda.get_device_capability(device)
+    return torch.cuda.get_device_capability(device)
+
+
+def _check_device(device: torch.device) -> tuple[int, int]:
+    capability = _cuda_capability(device)
     if capability[0] != 9:
         raise DeepGemmUnavailable(
             f"the DSv4 DeepGEMM contract is validated on SM90 only, got SM{capability[0]}"
@@ -159,17 +170,59 @@ def _require(device_index: int) -> tuple[ModuleType, DeepGemmCapability]:
     )
 
 
+def _device_index(device: torch.device | int | None) -> int:
+    if device is None:
+        return torch.cuda.current_device() if torch.cuda.is_available() else 0
+    if isinstance(device, int):
+        return device
+    return device.index if device.index is not None else torch.cuda.current_device()
+
+
 def require_deepgemm(
     device: torch.device | int | None = None,
 ) -> tuple[ModuleType, DeepGemmCapability]:
     """Return ``(deep_gemm, capability)`` or raise :class:`DeepGemmUnavailable`."""
-    if device is None:
-        index = torch.cuda.current_device() if torch.cuda.is_available() else 0
-    elif isinstance(device, int):
-        index = device
-    else:
-        index = device.index if device.index is not None else torch.cuda.current_device()
-    return _require(index)
+    return _require(_device_index(device))
+
+
+@lru_cache(maxsize=None)
+def _require_sm100(device_index: int) -> tuple[ModuleType, DeepGemmCapability]:
+    capability = _cuda_capability(torch.device("cuda", device_index))
+    if capability != (10, 0):
+        raise DeepGemmUnavailable(
+            f"this DeepGEMM contract is validated on SM100 only, got SM{capability[0]}"
+            f"{capability[1]}"
+        )
+    nvcc, nvcc_ver = _check_nvcc()
+    try:
+        module = importlib.import_module(SM100_MODULE)
+    except ImportError as exc:
+        raise DeepGemmUnavailable(f"{SM100_MODULE} failed to import: {exc}") from exc
+    missing = [name for name in SM100_REQUIRED_SYMBOLS if not hasattr(module, name)]
+    if missing:
+        raise DeepGemmUnavailable(f"{SM100_MODULE} lacks {missing}")
+    version = str(getattr(module, "__version__", "unknown"))
+    pinned = version == SM100_VERSION
+    if not pinned and not _allow_unpinned():
+        raise DeepGemmUnavailable(
+            f"{SM100_MODULE} is {version}, but the SM100 contract is validated against "
+            f"{SM100_VERSION}; set {ALLOW_UNPINNED_ENV}=1 only for development"
+        )
+    return module, DeepGemmCapability(
+        version=version,
+        pinned=pinned,
+        nvcc=nvcc,
+        nvcc_version=nvcc_ver,
+        device_capability=capability,
+        num_sms=int(module.get_num_sms()),
+    )
+
+
+def require_deepgemm_sm100(
+    device: torch.device | int | None = None,
+) -> tuple[ModuleType, DeepGemmCapability]:
+    """The SM100 DeepGEMM of the DiT FP8 linear, or :class:`DeepGemmUnavailable`."""
+    return _require_sm100(_device_index(device))
 
 
 def deepgemm_available(device: torch.device | int | None = None) -> bool:

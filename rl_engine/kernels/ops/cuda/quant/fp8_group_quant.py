@@ -67,6 +67,17 @@ def fp8_group_quant_tokens_cuda(x: Tensor, *, scale_ue8m0: bool = True) -> tuple
     return q, scale
 
 
+def fp8_group_quant_replay_cuda(x: Tensor, scales: Tensor) -> Tensor:
+    """FP8 ``[M, K]`` of ``x`` under recorded scales ``[M, K/128]`` (golden: ``apply_scales``)."""
+    x = _check(x)
+    ext = _extension()
+    if not hasattr(ext, "fp8_group_quant_replay_forward"):
+        raise RuntimeError("rl_engine._C lacks fp8_group_quant_replay_forward; rebuild it")
+    if x.data_ptr() % 16:
+        x = x.clone()
+    return ext.fp8_group_quant_replay_forward(x, scales)
+
+
 class Fp8GroupQuantCudaOp:
     """CUDA backend for ``fp8_group_quant``; construction fails closed."""
 
