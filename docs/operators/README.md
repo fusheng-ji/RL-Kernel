@@ -32,6 +32,7 @@ Every operator page should include:
 - [Pack and Pad](pack-and-pad.md)
 - [Packed Index Copy](packed-index-copy.md)
 - [Matmul](matmul.md)
+- [FP8 DiT Linear](fp8-dit-linear.md)
 - [Sampling](sampling.md)
 - [Token Embedding](embedding.md)
 - [Shared Index Select](index-select.md)
