@@ -227,31 +227,75 @@ The last row is the point of the FP32 heads: with the blocks in FP8 but the head
 cuBLAS the FP8 arm diverges by the same 3.5e-7, because cuBLAS changes kernel with the row
 count. The whole quantized trajectory is layout-invariant where the BF16 one is not.
 
+### At a realistic layout
+
+The 12 rows above are an invariance fixture, not a request anyone sends. The same run at the
+repo's named FL2VA layouts (`H3_BLOCK_LAYOUTS`, `--layout-preset`) says something different,
+and it is the more important result: **the whole trajectory is layout-invariant only at the
+fixture size.** Step-0 velocity, relative L2 of the batched replay against the single-request
+capture (`pass` = bitwise equal):
+
+| Packed rows | unquantized BF16 arm | FP8 arm, recorded scales | FP8 arm, record off |
+| --- | --- | --- | --- |
+| 12 (fixture) | 3.5e-7 | **pass** | **pass** |
+| 264 (`tiny`) | 1.8e-2 | 4.7e-2 | 9.2e-2 |
+| 925 (`small`) | 7.4e-3 | 2.9e-2 | 3.1e-2 |
+| 3160 (`medium`) | 6.6e-3 | 2.4e-2 | 2.9e-2 |
+
+The unquantized arm fails at every realistic size, by two to four orders of magnitude more
+than the 3.5e-7 the output head cost at the fixture, so this is **not** caused by the
+quantization: the rest of the H3 forward under `execution="provider"` — the provider's
+attention, and the BF16 linears this operator leaves alone — changes kernel with the row
+count, a difference enters at block 0 and the residual stream amplifies it through 50 blocks.
+The FP8 arm inherits that and adds its own (the scales it records are a function of
+activations that already differ, which is why *record off* moves further than *forced*).
+
+`repeat` passes at every size: the arms are run-to-run identical, and the operator's own
+batch invariance still holds at the kernel level (its CUDA tests cover the H3 shapes alone,
+beside neighbours, at different positions and sequence lengths). What does not hold is the
+claim at trajectory level once the request is realistic.
+
+Putting the repo's own candidate ops under it does not change that: at 3160 rows with
+`--execution candidate` (`strict_boundaries` off, it is SM90-only) the unquantized arm's
+batched replay diverges by 6.0e-3, against 6.6e-3 under the provider. So the gap is upstream
+of this operator, it is not the provider's choice of GEMM alone, and which op it is has NOT
+been localized here.
+
+One integration limit found while measuring that: **FP8 blocks and `--execution candidate`
+cannot be combined today.** The candidate path replays each block from a dict of named
+weights (`h3_block.run_graph`), so it never calls the block's submodules; after
+`swap_linears` the name `transformer_blocks.0.attn.to_q.weight` is simply gone and the run
+raises `KeyError`. Making the quantized linear a node of that graph is follow-up work; giving
+the swapped module a `weight` attribute would only hide the problem, because the graph would
+then run its own BF16 GEMM and the arm would not be FP8 at all.
+
 ### Against an FP32 reference
 
-The same fixture was then run a third time with the transformer loaded in FP32 (its own
-process: it needs the memory the other two arms hold) and replayed forced on the BF16 arm's
-states, so all three arms are evaluated at one state per step. Relative L2 of each arm's
-velocity against FP32, per step:
+Each layout was run a third time with the transformer loaded in FP32 (its own process: it
+needs the memory the other two arms hold; 72 s to load, 9.8 s for four steps at 3160 rows)
+and replayed forced on the BF16 arm's states, so all three arms are evaluated at one state
+per step. Relative L2 of each arm's velocity against FP32, per step:
 
-| Arm | video | audio |
-| --- | --- | --- |
-| BF16 (unquantized) | 0.155 / 0.112 / 0.114 / 0.034 | 0.227 / 0.344 / 0.489 / 0.193 |
-| FP8 blocks | 0.311 / 0.187 / 0.217 / 0.107 | 0.341 / 0.473 / 0.522 / 0.401 |
+| Layout | Arm | video | audio |
+| --- | --- | --- | --- |
+| 3160 rows | BF16 (unquantized) | 0.008 / 0.027 / 0.015 / 0.020 | 0.0123 / 0.0121 / 0.0117 / 0.0113 |
+| 3160 rows | FP8 blocks | 0.046 / 0.068 / 0.047 / 0.032 | 0.057 / 0.051 / 0.042 / 0.037 |
+| 12 rows | BF16 (unquantized) | 0.155 / 0.112 / 0.114 / 0.034 | 0.227 / 0.344 / 0.489 / 0.193 |
+| 12 rows | FP8 blocks | 0.311 / 0.187 / 0.217 / 0.107 | 0.341 / 0.473 / 0.522 / 0.401 |
 
-So of the 35 % the FP8 and BF16 arms differ by at step 0 (video), BF16 itself already
-accounts for 15 % and FP8 for 31 %: the quantization roughly doubles BF16's error against
-FP32 rather than adding a small perturbation on top of it, and the two errors do not point
-the same way, which is why their difference exceeds either. On audio, where this fixture has
-only 128 elements a sample, BF16's own error reaches 49 % and FP8 is barely worse at steps 1
-and 2 — a fixture artefact, not a property of the format.
+At the realistic layout the FP8 blocks cost 3-7 % of the velocity against an FP32 reference,
+where BF16 alone costs 0.8-2.7 %: quantization multiplies the step's error by roughly three
+to five, and the absolute error stays in the low single digits of a percent. The 12-row
+fixture is 10-50 % on both arms and tells you nothing about the format — it is 384 video and
+128 audio elements of an ill-conditioned case, and it is in the table only to show how far a
+fixture can mislead.
 
-Free-running (each arm on its own path) the FP8 and BF16 trajectories separate as expected:
-latent relative L2 0.015 / 0.028 / 0.060 / 0.141 (video) and 0.032 / 0.073 / 0.203 / 0.265
-(audio) over the four steps.
+Free-running (each arm on its own path) the FP8 and BF16 trajectories separate over the four
+steps: at 3160 rows the latent relative L2 is 0.002 / 0.008 / 0.027 / 0.167 (video) and
+0.007 / 0.011 / 0.033 / 0.130 (audio).
 
-This is a 12-row fixture chosen for the kernel's invariance checks, not a quality benchmark:
-the absolute numbers belong to it, and a realistic layout has NOT been run.
+None of this is a quality verdict on generated video: it is one request, four steps, no
+decoder and no human judgement. Quality in that sense has NOT been measured.
 
 ### What it does to the log-probability and the KL
 
@@ -269,20 +313,29 @@ Same B200 run as above (4 steps, all 300 block linears in FP8, FP32 heads, the 1
 fixture). `log_prob` is the scheduler's own convention: the mean of `-(x_prev - mean)^2`, with
 no normaliser, so the delta is a difference of means, not of normalised log densities.
 
+At 3160 rows (276,480 video and 5,120 audio elements a sample):
+
 | Step | `std` | Δ log-prob (video) | KL video, nats/sample (per element) | Δ log-prob (audio) | KL audio, nats/sample (per element) |
 | --- | --- | --- | --- | --- | --- |
-| 0 | 0.925 / 0.856 | +1.13e-3 | 0.045 (1.17e-4) | -7.33e-3 | 0.088 (6.87e-4) |
-| 1 | 0.878 / 0.713 | -2.14e-3 | 0.100 (2.60e-4) | -1.03e-2 | 0.658 (5.14e-3) |
-| 2 | 0.761 / 0.476 | -9.81e-3 | 1.658 (4.32e-3) | -3.54e-2 | 11.36 (8.88e-2) |
-| 3 | 0 / 0 | -2.41e-2 | not defined | -3.42e-2 | not defined |
+| 0 | 0.925 / 0.856 | +4.8e-6 | 0.485 (1.75e-6) | +1.41e-4 | 0.140 (2.73e-5) |
+| 1 | 0.878 / 0.713 | -2.8e-5 | 9.16 (3.31e-5) | +4.39e-5 | 0.456 (8.91e-5) |
+| 2 | 0.761 / 0.476 | -1.2e-4 | 30.2 (1.09e-4) | -5.5e-6 | 2.09 (4.08e-4) |
+| 3 | 0 / 0 | -1.78e-3 | not defined | -2.77e-4 | not defined |
+
+Per element the divergence is tiny (1e-6 to 4e-4 nats); per *sample* — the quantity an RL
+objective sees for one trajectory — it reaches 30 nats at step 2, simply because the sample
+has 276,480 elements. Both readings are in the table because either alone misleads.
+
+The same four steps on the 12-row fixture, for comparison, run 1.17e-4 to 8.9e-2 nats per
+element: a hundred to a thousand times worse per element than the realistic layout.
 
 Read it as it is: the KL grows as `sigma_prev` falls, because the same velocity gap is
 divided by a smaller `std`, and the last step is deterministic (`std == 0`), so its KL is not
 defined and only the log-prob delta exists. The per-sample numbers are small because this
-fixture's samples are small (384 video and 128 audio elements); the per-element column is the
-one to compare across shapes. The local velocity gap at the shared state is 0.348 / 0.180 /
-0.257 / 0.111 (video) and 0.329 / 0.456 / 0.676 / 0.427 (audio) relative L2 — large, and a
-property of this 12-row fixture; the FP32 arm above says how much of it is FP8's.
+sample's size enters it directly; the per-element column is the one to compare across shapes.
+The local velocity gap at the shared state is 0.045 / 0.075 / 0.048 / 0.037 (video) and
+0.061 / 0.046 / 0.041 / 0.037 (audio) relative L2 at 3160 rows, against 0.348 / 0.180 /
+0.257 / 0.111 and 0.329 / 0.456 / 0.676 / 0.427 on the fixture.
 
 Reward, loss and convergence are NOT RUN: they need training runs.
 
@@ -303,6 +356,11 @@ python -m pytest tests/ops/gemm/test_fp8_dit_linear_golden.py tests/ops/gemm/tes
 
 - SM90 is gated and compiles (`nvcc -arch=sm_90` on both `.cu` files), but **has not been
   run**: every number here is SM100.
+- Trajectory-level batch invariance on the live H3 is shown at the 12-row fixture only; at
+  the repo's realistic layouts the unquantized model is already not layout-invariant, under
+  the provider's kernels and under the candidate ops alike (see above).
+- FP8 blocks do not combine with `--execution candidate`: that path replays blocks from named
+  weights and bypasses the swapped modules.
 - ROCm: not implemented, not run.
 - `backward_dw` is run-to-run identical, not batch-invariant.
 - The FP8 output path rounds the FP32 accumulator to BF16 once; there is no FP8 output.
