@@ -5,16 +5,21 @@
 The sampler is the stochastic CPS step of the verl-omni H3 recipe, video + audio. A rollout is
 the request alone in the batch. Each stage runs in its own process:
 
-1. ``calibrate``: rollout against its replay in a batch of two, forced and free-running, on
-   the calibration seeds only. Writes the ``bounded`` claim: for every stream and boundary,
-   ``SAFETY`` times the largest value over seeds, steps and both modes, rounded up to two
-   significant digits. Commit that file before stage 2.
+1. ``calibrate``: rollout against its replay in a batch of two, on the calibration seeds only.
+   Writes the ``bounded`` claim: for every stream and boundary, ``SAFETY`` times the largest
+   value over seeds and steps of the *forced* replay, rounded up to two significant digits.
+   Commit that file before stage 2. The free-running replay is measured but not bounded: on
+   some seeds its error jumps by six orders of magnitude at one step, so any bound that covers
+   it is empty. ``fork`` in the output tests why (see :func:`_fork`).
    A claim declares its conditions: GPU architecture, precision, batch composition and
    parallel layout. Every run seals the ones it ran under.
 2. ``rollout``: on the report seeds, capture and seal one rollout per claim.
 3. ``verify``: load the sealed rollouts in a fresh process, replay and check every case of
    ``CASES``, including the over-claims that must be rejected. The bounded claim is pinned to
    the digest of the committed file.
+
+The bounded claim is also held against the free-running replay, without an expected verdict:
+``observed`` in the report says on how many seeds it happens to hold.
 
 The candidate arm is RL-Kernel's kernels, the provider arm the provider's. A provider rollout
 replayed by the candidate is a real train/rollout kernel mismatch: its size says nothing about
@@ -67,13 +72,45 @@ CASES = {
     "bitwise_forced": ("candidate", "single", "forced", "bitwise", "pass", "bitwise"),
     "bitwise_free": ("candidate", "single", "free_running", "bitwise", "pass", "bitwise"),
     "bounded_forced": ("candidate", "batched", "forced", "bounded", "pass", "bounded"),
-    "bounded_free": ("candidate", "batched", "free_running", "bounded", "pass", "bounded"),
     "corrected_forced": ("provider", "single", "forced", "corrected", "pass", "corrected"),
     "over_bitwise": ("candidate", "batched", "forced", "bitwise_any_batch", "fail", "corrected"),
     "outside_conditions": ("candidate", "batched", "forced", "bitwise", "fail", None),
     "over_bounded": ("provider", "single", "forced", "bounded", "fail", "corrected"),
     "over_corrected_free": ("provider", "single", "free_running", "corrected", "fail", None),
 }
+OBSERVED = {"bounded_free": ("candidate", "batched", "free_running", "bounded")}
+
+
+def _fork(report: dict, ref_t: dict, cand_t: dict) -> dict:
+    """Does the free-running error jump exactly when a model input changes?
+
+    The sampler keeps FP32 latents and the model reads them in BF16. While the FP32 difference
+    stays inside one BF16 rounding interval, the model sees identical inputs.
+    """
+
+    def flips(step: int) -> int:
+        return sum(
+            int((ref_t[k].bfloat16() != cand_t[k].bfloat16()).sum())
+            for k in (f"{step - 1}.latent.{s}" for s in STREAMS)
+        )
+
+    def error(step: int) -> float:
+        keys = [f"{step}.velocity.{s}" for s in STREAMS]
+        return max(
+            float((cand_t[k].double() - ref_t[k].double()).norm() / ref_t[k].double().norm())
+            for k in keys
+        )
+
+    steps = range(sum(k.endswith(".velocity.video") for k in ref_t))
+    first = next((k for k in steps if k > 0 and flips(k)), None)
+    before = [error(k) for k in steps if first is None or k < first]
+    return {
+        "reached": report["reached"],
+        "first_step_with_changed_bf16_input": first,
+        "changed_elements": 0 if first is None else flips(first),
+        "velocity_rel_l2_max_before": max(before),
+        "velocity_rel_l2_at_that_step": None if first is None else error(first),
+    }
 
 
 def _round_up(value: float) -> float:
@@ -195,8 +232,11 @@ def calibrate(run: Runner, output: Path) -> None:
                 for b, metric in BOUNDED_METRIC.items():
                     got = report["streams"][s]["measured"][b][metric]["max"]
                     row[f"{s}.{b}"] = got
-                    worst[s][b] = max(worst[s][b], got)
+                    if mode == "forced":
+                        worst[s][b] = max(worst[s][b], got)
             print("calibrate", seed, mode, json.dumps(row), flush=True)
+            if mode == "free_running":
+                print("fork", seed, json.dumps(_fork(report, rollout[1], cand_t)), flush=True)
     claim = tiers.declare(
         {
             s: {
@@ -223,7 +263,7 @@ def calibrate(run: Runner, output: Path) -> None:
         },
         "calibration": {
             "seeds": list(CALIBRATION_SEEDS),
-            "modes": list(rp.MODES),
+            "replay": "forced",
             "rule": f"{SAFETY:g} x the largest value, rounded up to two significant digits",
             "largest": worst,
         },
@@ -270,18 +310,21 @@ def verify(run: Runner, output: Path, bounds: dict) -> bool:
         "not_run": ["candidate_strict: strict boundary rows are SM90-only", "H100", "ROCm"],
     }
     ok = True
-    for name, (arm, layout, mode, claimed, verdict, reached) in CASES.items():
+
+    def check(arm: str, layout: str, mode: str, claimed: str, seed: int):
+        path = output / f"rollout-{arm}-{claimed}-{seed}"
+        ref = json.loads(path.with_suffix(".json").read_text())
+        ref_t = load_file(path.with_suffix(".safetensors"))
+        claim = _claim(claimed, bounds["claim"])
+        cand, cand_t = run.replay((ref, ref_t), seed, layout, mode, claim)
+        kwargs = {"reference_tensors": ref_t, "candidate_tensors": cand_t}
+        pin = tiers.claim_sha256(claim)
+        return cmp.verify_tier(ref, cand, expected_claim_sha256=pin, **kwargs), ref, cand, kwargs
+
+    for name, (*setup, verdict, reached) in CASES.items():
         result["cases"][name] = rows = {}
         for seed in REPORT_SEEDS:
-            path = output / f"rollout-{arm}-{claimed}-{seed}"
-            ref = json.loads(path.with_suffix(".json").read_text())
-            ref_t = load_file(path.with_suffix(".safetensors"))
-            claim = _claim(claimed, bounds["claim"])
-            cand, cand_t = run.replay((ref, ref_t), seed, layout, mode, claim)
-            kwargs = {"reference_tensors": ref_t, "candidate_tensors": cand_t}
-            report = cmp.verify_tier(
-                ref, cand, expected_claim_sha256=tiers.claim_sha256(claim), **kwargs
-            )
+            report, ref, cand, kwargs = check(*setup, seed)
             report["as_expected"] = (report["verdict"], report["reached"]) == (verdict, reached)
             ok &= report["as_expected"]
             rows[str(seed)] = report
@@ -296,6 +339,14 @@ def verify(run: Runner, output: Path, bounds: dict) -> bool:
                 ok &= bad["as_expected"]
                 result["cases"].setdefault("edited_bound", {})[str(seed)] = bad
                 print("edited_bound", seed, bad["verdict"], bad["reasons"], flush=True)
+    result["observed"] = {}
+    for name, setup in OBSERVED.items():
+        result["observed"][name] = rows = {}
+        for seed in REPORT_SEEDS:
+            report, _, _, kwargs = check(*setup, seed)
+            report["fork"] = _fork(report, *kwargs.values())
+            rows[str(seed)] = report
+            print("observed", name, seed, report["verdict"], json.dumps(report["fork"]), flush=True)
     result["all_as_expected"] = ok
     (output / "tiers-report.json").write_text(json.dumps(result, indent=1) + "\n")
     print("all_as_expected", ok)
