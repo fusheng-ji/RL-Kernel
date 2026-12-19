@@ -231,6 +231,12 @@ def main() -> None:
     )
     parser.add_argument("--ordered-fp32-heads", action="store_true")
     parser.add_argument(
+        "--quantize-refiner",
+        action="store_true",
+        help="also swap the text token refiner's linears: its ff.net.2 runs on the text rows "
+        "alone, a row count where cuBLAS is not row-subset invariant",
+    )
+    parser.add_argument(
         "--layout-preset",
         choices=("fixture", *H3_BLOCK_LAYOUTS),
         default="fixture",
@@ -381,6 +387,8 @@ def main() -> None:
         store = QuantScaleStore(mode="record")
 
         def select(name: str, module: nn.Linear) -> bool:
+            if args.quantize_refiner and name.startswith("token_refiner.refiner_blocks."):
+                return name.split(".", 3)[3] in BLOCK_TARGETS
             if not name.startswith("transformer_blocks."):
                 return False
             parts = name.split(".", 2)

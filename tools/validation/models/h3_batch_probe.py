@@ -100,6 +100,37 @@ def _fp8_linear(seq: int, name: str) -> dict:
     return _verdict(alone, batched)
 
 
+def _rows_sweep(name: str, dtype: torch.dtype, rows: list[int], blas: str) -> dict:
+    """Row-subset invariance: the first ``m`` rows of a 2m-row call against an m-row call.
+
+    This is the question a packed H3 request actually asks of a linear: the token refiner sees
+    only the text rows, so a second sample in the batch doubles that count. ``m`` is small
+    there (120 text rows in the ``medium`` layout), which is where cuBLAS starts splitting K.
+    """
+
+    out_features, in_features = SHAPES[name]
+    gen = torch.Generator(device="cuda").manual_seed(19)
+    x = torch.randn((2 * max(rows), in_features), generator=gen, device="cuda", dtype=dtype)
+    w = torch.randn((out_features, in_features), generator=gen, device="cuda", dtype=dtype)
+    previous = torch.backends.cuda.preferred_blas_library()
+    if blas != "default":
+        torch.backends.cuda.preferred_blas_library(blas)
+    try:
+        result = {}
+        for m in rows:
+            alone = F.linear(x[:m], w)
+            doubled = F.linear(x[: 2 * m], w)[:m]
+            gap = (doubled.double() - alone.double()).abs()
+            result[m] = {
+                "bitwise": torch.equal(alone, doubled),
+                "max_abs": float(gap.max()),
+                "elements_differing": int((gap > 0).sum()),
+            }
+    finally:
+        torch.backends.cuda.preferred_blas_library(previous)
+    return result
+
+
 def _swiglu(gate: torch.Tensor) -> torch.Tensor:
     return F.silu(gate[..., :FFN]) * gate[..., FFN:]
 
@@ -122,6 +153,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rows", type=int, nargs="+", default=[12, 264, 925, 3160])
     parser.add_argument("--dtype", default="bfloat16")
+    parser.add_argument(
+        "--row-sweep",
+        type=int,
+        nargs="*",
+        default=[4, 8, 16, 60, 120, 128, 240, 256, 512, 925, 2880],
+        help="row counts m for the subset check: the first m rows of a 2m-row call",
+    )
     parser.add_argument("--output")
     args = parser.parse_args()
     dtype = getattr(torch, args.dtype)
@@ -147,6 +185,18 @@ def main() -> None:
         failing = sorted(k for k, v in entry.items() if v.get("bitwise") is False)
         result["rows"][seq] = {"failing": failing, "ops": entry}
         print(json.dumps({"rows": seq, "failing": failing}), flush=True)
+    if args.row_sweep:
+        sweep: dict = {}
+        for name in SHAPES:
+            for blas in ("default", "cublaslt"):
+                table = _rows_sweep(name, dtype, args.row_sweep, blas)
+                sweep[f"{name}.{blas}"] = table
+                broken = sorted(m for m, v in table.items() if not v["bitwise"])
+                print(
+                    json.dumps({"linear": name, "blas": blas, "not_row_invariant": broken}),
+                    flush=True,
+                )
+        result["row_subset"] = sweep
     if args.output:
         with open(args.output, "w") as handle:
             json.dump(result, handle, indent=1)

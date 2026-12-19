@@ -29,7 +29,12 @@ from rl_engine.contracts.trajectory import schema
 from rl_engine.kernels.ops.pytorch.quant.fp8_dit_linear import Fp8DitLinearOp, per_tensor_scales
 from rl_engine.validation.trajectory import replay as rp
 from rl_engine.validation.trajectory.quant_linear import QuantizedLinear, swap_linears
-from rl_engine.validation.trajectory.quant_record import QuantScaleStore, pack_ue8m0, unpack_ue8m0
+from rl_engine.validation.trajectory.quant_record import (
+    Layout,
+    QuantScaleStore,
+    pack_ue8m0,
+    unpack_ue8m0,
+)
 from rl_engine.validation.trajectory.synthetic_quant import SyntheticQuantFlow
 
 STEPS = 3
@@ -57,6 +62,26 @@ def _recompute(
     flow = SyntheticQuantFlow(num_steps=STEPS, store=replay_store, scheme=scheme, **kwargs)
     report, _, _ = rp.replay(flow, artifact, tensors, mode="forced", profile=PROFILE)
     return report, replay_store
+
+
+class TestLayout:
+    """Which rows of one call belong to the sample the trajectory follows."""
+
+    def test_the_sample_is_its_block_of_the_full_request(self):
+        assert Layout(batch=2, rows=3160, sample=1).slice(6320) == slice(3160, 6320)
+
+    def test_a_module_that_sees_fewer_rows_is_split_the_same_way(self):
+        # the H3 text token refiner runs on the text rows of each sample, not on all of them
+        assert Layout(batch=2, rows=3160, sample=1).slice(240) == slice(120, 240)
+        assert Layout(batch=2, rows=3160, sample=0).slice(240) == slice(0, 120)
+
+    def test_rows_that_do_not_divide_into_samples_are_refused(self):
+        with pytest.raises(ValueError, match="equal samples"):
+            Layout(batch=2, rows=3160, sample=1).slice(241)
+
+    def test_a_sample_outside_the_batch_is_refused(self):
+        with pytest.raises(ValueError, match="outside batch"):
+            Layout(batch=2, rows=8, sample=2).slice(16)
 
 
 class TestSidecar:
