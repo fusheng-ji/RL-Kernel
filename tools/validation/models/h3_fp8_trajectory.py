@@ -96,7 +96,7 @@ class QuantTrajectoryAdapter:
         self.inner, self.store, self.rows = inner, store, rows
         for name in ("streams", "boundaries", "state_boundary", "rng_kind", "num_steps"):
             setattr(self, name, getattr(inner, name))
-        self.declared_dispatch = dict(inner.declared_dispatch)
+        self.declared_dispatch = {**inner.declared_dispatch, "linears": "fp8_dit_linear"}
 
     def describe_model(self) -> Any:
         return self.inner.describe_model()
@@ -235,6 +235,12 @@ def main() -> None:
         default="fixture",
         help="the request's size: the 12-row fixture, or one of the repo's FL2VA layouts",
     )
+    parser.add_argument(
+        "--execution",
+        choices=("provider", "candidate"),
+        default="provider",
+        help="the provider's own kernels, or the repo's candidate (strict) ops under them",
+    )
     parser.add_argument("--bf16-reference", action="store_true")
     parser.add_argument(
         "--fp32-only",
@@ -302,13 +308,15 @@ def main() -> None:
     if args.fp32_only:
         result["arm"] = "fp32-reference"
         profile32 = rp.build_profile(
-            "h3_provider_fp32",
+            f"h3_{args.execution}_fp32",
             strict=True,
-            dispatch=live("provider").declared_dispatch,
+            dispatch=live(args.execution).declared_dispatch,
             extra={"dtype": "float32"},
         )
         t0 = time.perf_counter()
-        single = rp.capture(live("provider"), profile32, num_steps=args.steps, label="fp32-single")
+        single = rp.capture(
+            live(args.execution), profile32, num_steps=args.steps, label="fp32-single"
+        )
         result["capture_seconds"] = time.perf_counter() - t0
         _save(args.output, "fp32-reference", *single)
         # The quality rows need one shared state per step, so the reference is also replayed
@@ -317,7 +325,7 @@ def main() -> None:
         bf16_artifact = json.loads((args.output / "bf16-reference.json").read_text())
         bf16_tensors = load_file(str(args.output / "bf16-reference.safetensors"))
         forced32, artifact32, tensors32 = rp.replay(
-            live("provider"),
+            live(args.execution),
             bf16_artifact,
             bf16_tensors,
             mode="forced",
@@ -340,7 +348,7 @@ def main() -> None:
     # --- the unquantized arm, for the quality rows ---------------------------------
     bf16_ref = None
     if args.bf16_reference:
-        plain = live("provider")
+        plain = live(args.execution)
         profile = rp.build_profile(
             "h3_provider_bf16",
             strict=True,
@@ -352,7 +360,7 @@ def main() -> None:
         result["bf16_arm"] = {"capture_seconds": time.perf_counter() - t0}
         _save(args.output, "bf16-reference", *bf16_ref)
         batched, _, _ = rp.replay(
-            live("provider", layout="batched"),
+            live(args.execution, layout="batched"),
             *bf16_ref,
             mode="forced",
             profile=profile,
@@ -390,9 +398,9 @@ def main() -> None:
     print("swap", json.dumps(result["swap"], default=str)[:1200], flush=True)
 
     quant_profile = rp.build_profile(
-        "h3_provider_fp8_blocks",
+        f"h3_{args.execution}_fp8_blocks",
         strict=True,
-        dispatch={"execution": "provider", "linears": "fp8_dit_linear"},
+        dispatch={**live(args.execution).declared_dispatch, "linears": "fp8_dit_linear"},
         extra={"dtype": "bfloat16", "quantization": "e4m3/ue8m0 block-scaled"},
     )
 
@@ -400,7 +408,7 @@ def main() -> None:
         """Point the swapped linears at ``st`` and wrap a live adapter around them."""
 
         set_store(model, st)
-        return QuantTrajectoryAdapter(live("provider", **kw), st, rows=rows)
+        return QuantTrajectoryAdapter(live(args.execution, **kw), st, rows=rows)
 
     t0 = time.perf_counter()
     ref, ref_t = rp.capture(
