@@ -281,16 +281,19 @@ starts splitting K:
 
 | BF16 linear, default BLAS | `m` that are not row-subset invariant |
 | --- | --- |
-| `ff.net.2` (5376x14336) | **60, 120, 128** (4, 8, 16, 240, 256, 512, 925, 2880 pass) |
-| `attn.to_out.0` (5376x7168) | 60 |
+| `ff.net.2` (5376x14336) | **48, 60, 64, 77, 96, 120, 128, 144, 160** (4, 8, 16, 32 and 192 upwards pass) |
+| `attn.to_out.0` (5376x7168) | 32, 48, 60, 64, 77 (4, 8, 16 and 96 upwards pass) |
 | `ff.net.0.proj` (28672x5376) | 8 |
 | `attn.to_q` (7168x5376) | none |
 
-With `preferred_blas_library("cublaslt")` the window moves to `m` = 4, 8, 16.
+Swept: 4, 8, 16, 32, 48, 60, 64, 77, 96, 120, 128, 144, 160, 192, 240, 256, 320, 384, 512, 925,
+1024, 2880, 3160. A sparser earlier sweep of this page saw only 60, 120 and 128 for `ff.net.2`
+because it skipped the points between; the window is a band of small `m`, not three isolated
+values. With `preferred_blas_library("cublaslt")` it moves to `m` = 4, 8, 16.
 
-That window is exactly where the token refiner lives: it is called with the request's **text
-rows alone** — 120 of the 3160 in `medium`, 77 in `small`, 32 in `tiny`, and 4 in the fixture,
-the only one of the four outside the window. So the rule is not "long sequences break it" but
+That band is exactly where the token refiner lives: it is called with the request's **text rows
+alone** — 120 of the 3160 in `medium`, 77 in `small`, 32 in `tiny`, and 4 in the fixture, the
+only one of the four outside it. So the rule is not "long sequences break it" but
 **every linear whose row count is small**, whatever the request's total length. Put those
 through this operator (DeepGEMM's FP8 path has no split-K and a fixed BLOCK_K) and the
 trajectory is bitwise; leave one out and it is not.

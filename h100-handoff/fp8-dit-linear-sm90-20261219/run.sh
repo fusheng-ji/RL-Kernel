@@ -61,7 +61,7 @@ print(json.dumps({"backend": name, "module": getattr(module, "__name__", None),
   else
     tests cuda tests/ops/gemm/test_fp8_dit_linear_cuda.py
     tests trajectory tests/validation/trajectory
-    tests regression tests/ops/quant tests/ops/gemm tests/contracts
+    tests regression tests/ops/gemm tests/validation/operators tests/contracts
   fi ;;
 probe) # no checkpoint: the question is what this GPU's BLAS does, not what H3 does.
   # The sweep is wider than the B200 one on purpose: SM90's window is the unknown.
