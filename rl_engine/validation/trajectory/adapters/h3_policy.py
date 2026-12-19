@@ -6,13 +6,17 @@
 ``execution`` is ``provider`` (the provider's kernels) or ``candidate`` (the RL-Kernel block
 graph). All samples of a batch share one packed layout and have their own text states.
 
-``head`` selects the FP32 GEMM of the two output heads, ``proj_out`` and ``audio_proj_out``:
+cuBLASLt picks another kernel when the batch size changes, so the provider's GEMMs can make a
+sample's velocity depend on its batch. :func:`layout_dependence` finds the modules it happens in;
+three options pin them:
 
-* ``provider``: ``nn.Linear``. cuBLASLt picks another kernel when the batch size changes, so a
-  sample's velocity depends on its batch;
-* ``pinned``: ``h3-projection-gemm-v1``, whose tile and reduction order are fixed. This is the
-  kernel of the ``audio_output_projection_fp32`` row, used for the video head too because the
-  video row itself is qualified on SM90 only.
+* ``head="pinned"``: ``proj_out`` and ``audio_proj_out`` run ``h3-projection-gemm-v1``, whose
+  tile and reduction order are fixed. This is the kernel of the ``audio_output_projection_fp32``
+  row, used for the video head too because the video row itself is qualified on SM90 only;
+* ``text="pinned"``: ``context_embedder`` runs the ``text_context_projection`` row and
+  ``token_refiner`` the RL-Kernel refiner graph;
+* ``per_sample=(...)``: the named top-level modules run the batch one sample at a time. The kernel
+  is then the one a batch of one gets, whatever the batch. It costs the batching.
 
 A LoRA (six targets per transformer block; the token refiner holds none) runs
 ``h3-parallel-lora-v2`` at ``tp=1``. The provider arm patches the six linears as ``h3_lora``
@@ -35,7 +39,18 @@ import torch
 from rl_engine.validation.trajectory.versioned import PolicySnapshot, snapshot_sha256
 
 EXECUTIONS = ("provider", "candidate")
-HEADS = ("pinned", "provider")
+HEADS = TEXTS = ("pinned", "provider")
+MODULES = (
+    "proj_in",
+    "audio_proj_in",
+    "context_embedder",
+    "token_refiner",
+    "transformer_blocks",
+    "norm_out",
+    "proj_out",
+    "audio_proj_out",
+)
+TEXT_CONTRACT = "text_context_projection+token_refiner_block"
 NATIVE_LINEAR = "torch.nn.functional.linear"
 LORA_CONTRACT = "h3-parallel-lora-v2"
 
@@ -81,11 +96,16 @@ class H3FlowPolicy:
         sigma_grids: Mapping[str, list[float]],
         execution: str = "provider",
         head: str = "pinned",
+        text: str = "pinned",
+        per_sample: Sequence[str] = (),
         perturb: tuple[int, float] | None = None,
         fallback_step: int | None = None,
     ) -> None:
-        if execution not in EXECUTIONS or head not in HEADS:
-            raise ValueError(f"execution is one of {EXECUTIONS}, head one of {HEADS}")
+        if execution not in EXECUTIONS or head not in HEADS or text not in TEXTS:
+            raise ValueError(f"execution is one of {EXECUTIONS}, head and text one of {HEADS}")
+        if not set(per_sample) <= set(MODULES):
+            raise ValueError(f"per_sample takes modules of {MODULES}")
+        self.text, self.per_sample = text, tuple(sorted(per_sample))
         self.model, self.execution, self.head = model, execution, head
         self.perturb, self.fallback_step = perturb, fallback_step
         self.device = next(model.parameters()).device
@@ -108,10 +128,11 @@ class H3FlowPolicy:
         self._head_ops = _head_ops()
         self._ops: Any = None
         self._backends: dict[str, str] = {}
-        if execution == "candidate":
+        if execution == "candidate" or text == "pinned":
             from rl_engine.validation.models import h3_full_model as fm
 
             self._ops = fm.h3_block.CandidateOps(device=self.device)
+        if execution == "candidate":
             self._backends = {
                 f"backend.{k}": str(v)
                 for k, v in sorted(fm.require_candidate_cuda(self._ops).items())
@@ -119,8 +140,6 @@ class H3FlowPolicy:
         self.lora: dict[str, torch.Tensor] = {}
         self.scale, self.version = 0.0, 0
         self._ran: dict[str, str] = {}
-        self.capture = False  # keep every module's output of the last call in ``last_trace``
-        self.last_trace: Any = None
 
     # --- identity and weights -------------------------------------------------------------
 
@@ -164,6 +183,8 @@ class H3FlowPolicy:
             "execution": self.execution,
             "head.proj_out": self._head_kernel(),
             "head.audio_proj_out": self._head_kernel(),
+            "text": TEXT_CONTRACT if self.text == "pinned" else "provider",
+            "per_sample": ",".join(self.per_sample) or "none",
             "lora": LORA_CONTRACT if self.lora else "none",
             "precision.input": str(torch.bfloat16),
             "precision.velocity": str(torch.float32),
@@ -195,6 +216,64 @@ class H3FlowPolicy:
             saved.append((module, module.__dict__.get("forward")))
             module.forward = forward
         try:
+            yield
+        finally:
+            for module, original in saved:
+                if original is None:
+                    del module.forward
+                else:
+                    module.forward = original
+
+    @contextmanager
+    def _text(self) -> Iterator[None]:
+        """Bind the text path to its RL-Kernel rows."""
+
+        from rl_engine.backends.cuda.model_specific.minimax_h3 import projection as proj
+        from rl_engine.validation.models import h3_refiner
+
+        context, refiner = self.model.context_embedder, self.model.token_refiner
+        op = proj.H3TextContextProjectionCudaOp()
+        params = {
+            f"token_refiner.{name}": p for name, p in self.model.token_refiner.named_parameters()
+        }
+        ran: list[str] = []
+
+        def embed(x):
+            ran.append("text_context_projection")
+            out = op.forward(x.reshape(-1, x.shape[-1]), context.weight, context.bias)
+            return out.view(*x.shape[:-1], out.shape[-1])
+
+        def refine(hidden):
+            ran.append("token_refiner_block")
+            self._ran["text"] = "+".join(ran)
+            return h3_refiner.run_refiner(
+                "candidate", params, hidden, self._ops, num_blocks=len(refiner.refiner_blocks)
+            )
+
+        context.forward, refiner.forward = embed, refine
+        try:
+            yield
+        finally:
+            del context.forward, refiner.forward
+
+    @contextmanager
+    def _one_by_one(self, batch: int) -> Iterator[None]:
+        """Run the ``per_sample`` modules one sample at a time."""
+
+        modules = []
+        for name in self.per_sample:
+            found = getattr(self.model, name)
+            modules += list(found) if name == "transformer_blocks" else [found]
+        saved = [(m, m.__dict__.get("forward")) for m in modules]
+        try:
+            for module in modules:
+
+                def forward(*args, _whole=module.forward):
+                    self._ran["per_sample"] = ",".join(self.per_sample)
+                    parts = [_whole(*_take(args, batch, [row])) for row in range(batch)]
+                    return torch.cat(parts)
+
+                module.forward = forward
             yield
         finally:
             for module, original in saved:
@@ -300,8 +379,8 @@ class H3FlowPolicy:
             ),
         }
         trace = fm.FullModelTrace()
-        trace.capture = self.capture
         self._ran = {"execution": self.execution, "lora": "none"}
+        self._ran.update({"text": "provider", "per_sample": "none"})
         self._ran["precision.input"] = str(hidden["video"].dtype)
         candidate = self.execution == "candidate"
         with ExitStack() as stack:
@@ -316,12 +395,15 @@ class H3FlowPolicy:
                 if self.lora:
                     stack.enter_context(self._provider_lora())
             stack.enter_context(self._heads(index))
+            if self.text == "pinned":
+                stack.enter_context(self._text())
+            if self.per_sample:
+                stack.enter_context(self._one_by_one(len(sample_ids)))
             video, audio = self.model(**inputs)
         self._ran["precision.velocity"] = str(video.dtype)
         if audio.dtype != video.dtype:
             self._ran["precision.velocity"] += f"/{audio.dtype}"
         self._ran.update({f"backend.{k}": str(v) for k, v in sorted(trace.actual_backends.items())})
-        self.last_trace = trace
         out = {"video": video.float(), "audio": audio.float()}
         if self.perturb is not None and self.perturb[0] == index:
             v, size = out["video"].clone(), self.perturb[1]
@@ -335,4 +417,81 @@ class H3FlowPolicy:
         return out
 
 
-__all__ = ["EXECUTIONS", "HEADS", "LORA_CONTRACT", "H3FlowPolicy", "lora_name", "make_lora"]
+# --- which modules depend on the batch --------------------------------------------------------
+
+
+def _take(values: Sequence[Any], batch: int, rows: list[int]) -> list[Any]:
+    """The rows of every batched ``(B, S, C)`` argument; other arguments are shared."""
+
+    return [
+        v[rows] if torch.is_tensor(v) and v.dim() == 3 and v.shape[0] == batch else v
+        for v in values
+    ]
+
+
+def layout_dependence(
+    policy: H3FlowPolicy, index: int, states: Mapping[str, Any], sample_ids: Sequence[int]
+) -> dict[str, Any]:
+    """Every module whose output for a sample depends on the batch, given the *same* input.
+
+    During one batched forward each module is called again on the inputs of each sample alone and
+    of the last two samples swapped. An error cannot propagate from one module to the next, so
+    the result is the full list of layout-dependent modules and not only the first. Modules are
+    grouped with block indices replaced by ``*``.
+    """
+
+    batch = len(sample_ids)
+    groups = [[row] for row in range(batch)] + ([[batch - 1, batch - 2]] if batch > 2 else [])
+    found: dict[str, dict[str, Any]] = {}
+    names = {id(m): name for name, m in policy.model.named_modules() if name}
+    busy = False
+
+    def hook(module, args, kwargs, output):
+        nonlocal busy
+        if busy or not torch.is_tensor(output) or output.dim() != 3 or output.shape[0] != batch:
+            return
+        key = ".".join("*" if p.isdigit() else p for p in names[id(module)].split("."))
+        entry = found.setdefault(key, {"calls": 0, "calls_differing": 0, "max_rel_l2": 0.0})
+        busy = True
+        try:
+            differs = False
+            for rows in groups:
+                part = dict(zip(kwargs, _take(list(kwargs.values()), batch, rows)))
+                again = module(*_take(args, batch, rows), **part)
+                want = output[rows]
+                if not torch.equal(again, want):
+                    differs = True
+                    a, b = again.double(), want.double()
+                    rel = float((a - b).norm() / b.norm().clamp_min(1e-30))
+                    entry["max_rel_l2"] = max(entry["max_rel_l2"], rel)
+            entry["calls"] += 1
+            entry["calls_differing"] += differs
+        finally:
+            busy = False
+
+    handles = [
+        m.register_forward_hook(hook, with_kwargs=True)
+        for name, m in policy.model.named_modules()
+        if name
+    ]
+    try:
+        with torch.no_grad():
+            policy.velocity(index, states, sample_ids)
+    finally:
+        for handle in handles:
+            handle.remove()
+    differing = {k: v for k, v in found.items() if v["calls_differing"]}
+    return {"batch": batch, "modules_checked": sorted(found), "layout_dependent": differing}
+
+
+__all__ = [
+    "EXECUTIONS",
+    "HEADS",
+    "LORA_CONTRACT",
+    "MODULES",
+    "TEXTS",
+    "H3FlowPolicy",
+    "layout_dependence",
+    "lora_name",
+    "make_lora",
+]

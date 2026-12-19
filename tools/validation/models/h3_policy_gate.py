@@ -2,10 +2,10 @@
 # Copyright (c) 2026 RL-Kernel Contributors
 """Step-0 ratio gate (G1) and versioned recompute (N1) on the full MiniMax-H3.
 
-``--stage g1``: for each geometry, arm and output-head kernel, roll out a batch of four under
-the CPS SDE and recompute it as batches ``[0]``, ``[2, 1]`` and ``[3]``. A configuration that
-fails is localised to the first module whose output depends on the batch. Negative controls:
-one velocity element moved by one ulp or by a relative 1e-3, another head kernel on the
+``--stage g1``: for each geometry and configuration (``CONFIGS``), roll out a batch of four
+under the CPS SDE and recompute it as batches ``[0]``, ``[2, 1]`` and ``[3]``. The modules whose
+output depends on the batch are listed per arm. Negative controls, on the configurations that
+pass: one velocity element moved by one ulp or by a relative 1e-3, another head kernel on the
 training side, and a head that falls back at one step.
 
 ``--stage n1``: asynchronous training on one GPU. Version 1 is the peft initialisation; each
@@ -31,10 +31,15 @@ from safetensors.torch import load_file, save_file
 
 from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import schema
+from rl_engine.models.minimax_h3.transition import step_noise
 from rl_engine.validation.trajectory import policy as pol
 from rl_engine.validation.trajectory import versioned as ver
 from rl_engine.validation.trajectory.adapters.h3_live import checkpoint_identity, h3_sigma_grids
-from rl_engine.validation.trajectory.adapters.h3_policy import H3FlowPolicy, make_lora
+from rl_engine.validation.trajectory.adapters.h3_policy import (
+    H3FlowPolicy,
+    layout_dependence,
+    make_lora,
+)
 from rl_engine.validation.trajectory.ratio_gate import ratio_gate
 
 # (text, latent frames, latent H, latent W, audio latents) as in ``h3_cases``.
@@ -42,7 +47,23 @@ MINI = dict(
     num_text_tokens=4, num_latent_frames=1, latent_height=4, latent_width=4, num_audio_latents=2
 )
 TRAIN_BATCHES = [[0], [2, 1], [3]]
-ARMS = ("provider", "candidate")
+# Everything the provider's kernels compute in batches runs one sample at a time in the provider
+# arm; the candidate arm keeps its batches (its blocks are RL-Kernel operators).
+PINNED: dict[str, dict[str, Any]] = {
+    "provider": dict(execution="provider", per_sample=("transformer_blocks", "norm_out")),
+    "candidate": dict(execution="candidate"),
+}
+ARMS = tuple(PINNED)
+CONFIGS: dict[str, dict[str, Any]] = {
+    "provider/native": dict(execution="provider", head="provider", text="provider"),
+    "provider/heads": dict(execution="provider", text="provider"),
+    "provider/heads+text": dict(execution="provider"),
+    "provider/heads+text+per_sample_blocks": PINNED["provider"],
+    "candidate/native": dict(execution="candidate", head="provider", text="provider"),
+    "candidate/heads": dict(execution="candidate", text="provider"),
+    "candidate/text": dict(execution="candidate", head="provider"),
+    "candidate/heads+text": PINNED["candidate"],
+}
 
 
 def layout_of(name: str) -> dict[str, torch.Tensor]:
@@ -65,82 +86,58 @@ def brief_recompute(report: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def localise(policy: H3FlowPolicy, record: pol.Record, batch: list[int], records) -> dict[str, Any]:
-    """Modules of the step-0 forward whose row for ``record`` differs alone and in ``batch``."""
-
-    by_id = {r.sample_id: r for r in records}
-
-    def run(ids: list[int]) -> dict[str, torch.Tensor]:
-        state = {
-            s: torch.cat([by_id[i].tensors[schema.tensor_key(-1, "latent", s)] for i in ids])
-            for s in policy.streams
-        }
-        policy.capture = True
-        try:
-            with torch.no_grad():
-                policy.velocity(0, state, ids)
-        finally:
-            policy.capture = False
-        trace = policy.last_trace
-        row, held = ids.index(record.sample_id), {}
-        for name in trace.forward_order:
-            value = trace.snapshots.get(name)
-            if value is not None:
-                held[name] = value[row : row + 1] if value.shape[0] == len(ids) else value
-        return held
-
-    alone, batched = run([record.sample_id]), run(batch)
-    differing = []
-    for name, a in alone.items():
-        b = batched.get(name)
-        if b is not None and a.shape == b.shape and not torch.equal(a, b):
-            x, y = a.double(), b.double()
-            differing.append({"module": name, "rel_l2": float((x - y).norm() / x.norm())})
-    return {"modules_compared": len(alone), "differing": differing}
-
-
 def stage_g1(args, make) -> dict[str, Any]:
     window = pol.SDEWindow(steps=tuple(range(args.steps)))
     requests = [pol.Request(sample_id=i, seed=args.seed) for i in range(4)]
-    out: dict[str, Any] = {}
+    out: dict[str, Any] = {"layout_dependence": {}, "configs": {}}
     for geometry in args.geometries.split(","):
         for arm in ARMS:
-            for head in ("provider", "pinned"):
-                key = f"{geometry}/{arm}/head={head}"
-                started = time.perf_counter()
-                policy = make(geometry, execution=arm, head=head)
-                records = pol.rollout(policy, requests, window, profile_id=f"h3_{arm}_{head}")
-                kw = dict(profile_id=f"h3_{arm}_{head}")
-                report = ratio_gate(policy, records, TRAIN_BATCHES, **kw)
-                entry: dict[str, Any] = {"gate": brief(report)}
-                entry["same_shape"] = brief(ratio_gate(policy, records, [[0, 1, 2, 3]], **kw))
-                if report["verdict"] != "pass":
-                    entry["localised"] = localise(policy, records[0], [0, 1, 2, 3], records)
-                if head == "pinned":
-                    step = args.fault_step
-                    controls = {
-                        "perturbed_one_ulp": dict(perturb=(step, 0.0)),
-                        "perturbed_1e-3": dict(perturb=(step, 1e-3)),
-                        "other_head_kernel": dict(head="provider"),
-                        "hidden_fallback": dict(fallback_step=step),
-                    }
-                    entry["negative_controls"] = {
-                        name: brief(
-                            ratio_gate(
-                                make(geometry, **{"execution": arm, "head": head, **fault}),
-                                records,
-                                TRAIN_BATCHES,
-                                **kw,
-                            )
+            policy = make(geometry, execution=arm, head="provider", text="provider")
+            state = {
+                s: torch.cat(
+                    [
+                        step_noise(r.seed, -1, r.sample_id, s, (1, *policy.latent_shape(s)))
+                        for r in requests
+                    ]
+                )
+                for s in policy.streams
+            }
+            for batch in (2, 3, 4):
+                part = {s: x[:batch] for s, x in state.items()}
+                found = layout_dependence(policy, 0, part, list(range(batch)))
+                out["layout_dependence"][f"{geometry}/{arm}/batch{batch}"] = found
+                print(geometry, arm, batch, json.dumps(found["layout_dependent"]), flush=True)
+        for name, config in CONFIGS.items():
+            key = f"{geometry}/{name}"
+            started = time.perf_counter()
+            policy = make(geometry, **config)
+            kw = dict(profile_id=f"h3_{name}")
+            records = pol.rollout(policy, requests, window, **kw)
+            report = ratio_gate(policy, records, TRAIN_BATCHES, **kw)
+            entry: dict[str, Any] = {"gate": brief(report)}
+            entry["same_shape"] = brief(ratio_gate(policy, records, [[0, 1, 2, 3]], **kw))
+            if report["verdict"] == "pass":
+                step = args.fault_step
+                controls = {
+                    "perturbed_one_ulp": dict(perturb=(step, 0.0)),
+                    "perturbed_1e-3": dict(perturb=(step, 1e-3)),
+                    "other_head_kernel": dict(head="provider"),
+                    "hidden_fallback": dict(fallback_step=step),
+                }
+                entry["negative_controls"] = {
+                    control: brief(
+                        ratio_gate(
+                            make(geometry, **{**config, **fault}), records, TRAIN_BATCHES, **kw
                         )
-                        for name, fault in controls.items()
-                    }
-                entry["seconds"] = time.perf_counter() - started
-                out[key] = entry
-                print(key, report["verdict"], report["first_divergence"], flush=True)
-                for name, control in entry.get("negative_controls", {}).items():
-                    kinds = sorted({c["kind"] for c in control["conditions"]})
-                    print("  ", name, control["verdict"], control["first_divergence"], kinds)
+                    )
+                    for control, fault in controls.items()
+                }
+            entry["seconds"] = time.perf_counter() - started
+            out["configs"][key] = entry
+            print(key, report["verdict"], report["first_divergence"], flush=True)
+            for control, result in entry.get("negative_controls", {}).items():
+                kinds = sorted({c["kind"] for c in result["conditions"]})
+                print("  ", control, result["verdict"], result["first_divergence"], kinds)
     return out
 
 
@@ -211,7 +208,7 @@ def forge(record: pol.Record, **fields) -> pol.Record:
 
 def stage_n1(args, make) -> dict[str, Any]:
     geometry = args.geometries.split(",")[0]
-    trainer = make(geometry, execution="provider", head="pinned")
+    trainer = make(geometry, **PINNED["provider"])
     base_sha = dg.json_sha256(trainer.base_model())
     num_blocks = len(trainer.model.transformer_blocks)
     first = make_lora(num_blocks, rank=args.lora_rank, seed=args.seed)
@@ -220,7 +217,7 @@ def stage_n1(args, make) -> dict[str, Any]:
 
     for arm in ARMS:
         profile = f"h3_{arm}_lora"
-        policy = make(geometry, execution=arm, head="pinned")
+        policy = make(geometry, **PINNED[arm])
         store = ver.LoraSnapshotStore(base_sha, max_staleness=2)
         store.publish(1, first, 2.0)
         engine = ver.VersionedEngine(policy, store)
@@ -309,7 +306,7 @@ def stage_n1(args, make) -> dict[str, Any]:
 def stage_n1_fresh(args, make) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for arm in ARMS:
-        policy = make(args.geometries.split(",")[0], execution=arm, head="pinned")
+        policy = make(args.geometries.split(",")[0], **PINNED[arm])
         store = ver.LoraSnapshotStore.load(args.output / f"store-{arm}")
         records = load_records(args.output / f"records-{arm}")
         report = ver.recompute(policy, records, store, profile_id=f"h3_{arm}_lora", micro_batch=2)
