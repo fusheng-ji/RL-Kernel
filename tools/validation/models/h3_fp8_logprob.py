@@ -49,11 +49,15 @@ def _grid(artifact: dict, stream: str) -> list[float]:
     return [float.fromhex(v) for v in artifact["sigma_grids"][stream]]
 
 
-def _state(artifact: dict, tensors: dict, step: int, stream: str) -> torch.Tensor:
-    """The state the velocity of ``step`` was evaluated at."""
+def _state(artifact: dict, tensors: dict, step: int, stream: str, device: str) -> torch.Tensor:
+    """The state the velocity of ``step`` was evaluated at.
+
+    Always the *reference's* state: the candidate is a forced replay, so that is the state it
+    was fed, while its own recorded latent is its output and differs by construction.
+    """
 
     key = schema.tensor_key(step - 1 if step else schema.INITIAL_STEP, "latent", stream)
-    return tensors[key].float()
+    return tensors[key].to(device=device, dtype=torch.float32)
 
 
 def main() -> None:
@@ -66,12 +70,21 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=420539)
     parser.add_argument("--noise-level", type=float, default=tr.NOISE_LEVEL)
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--device",
+        default="cuda",
+        help="the fixed-order row mean the log-prob uses is a Triton kernel, so CUDA",
+    )
     args = parser.parse_args()
+    if args.device.startswith("cuda") and not torch.cuda.is_available():
+        raise SystemExit("no CUDA device: the H3 log-prob's fixed-order row mean needs one")
 
     ref, ref_t = _load(args.results, args.reference)
     cand, cand_t = _load(args.results, args.candidate)
     if ref["num_steps"] != cand["num_steps"]:
         raise ValueError("the two arms have different step counts")
+    if ref["initial_state"] != cand["initial_state"]:
+        raise ValueError("the two arms did not start from the same state")
     result: dict = {
         "contract": tr.CONTRACT,
         "sde_type": tr.SDE_TYPE,
@@ -86,17 +99,14 @@ def main() -> None:
         entry: dict = {"step": step}
         for stream in STREAMS:
             grid = _grid(ref, stream)
-            sigmas = torch.tensor(grid, dtype=torch.float32)
-            sample = _state(ref, ref_t, step, stream)
-            candidate_sample = _state(cand, cand_t, step, stream)
-            if not torch.equal(sample, candidate_sample):
-                raise ValueError(
-                    f"step {step} {stream}: the arms were not evaluated at the same state; "
-                    "the candidate must be a forced replay of the reference"
-                )
-            v_ref = ref_t[schema.tensor_key(step, "velocity", stream)].float()
-            v_cand = cand_t[schema.tensor_key(step, "velocity", stream)].float()
-            noise = tr.step_noise(args.seed, step, 0, stream, tuple(sample.shape))
+            sigmas = torch.tensor(grid, dtype=torch.float32, device=args.device)
+            sample = _state(ref, ref_t, step, stream, args.device)
+            key = schema.tensor_key(step, "velocity", stream)
+            v_ref = ref_t[key].to(device=args.device, dtype=torch.float32)
+            v_cand = cand_t[key].to(device=args.device, dtype=torch.float32)
+            noise = tr.step_noise(
+                args.seed, step, 0, stream, tuple(sample.shape), device=args.device
+            )
             x_prev, _, mean_ref, std, _ = tr.h3_sample_previous_step(
                 sample, v_ref, sigmas, step, noise_level=args.noise_level, noise=noise
             )

@@ -120,6 +120,41 @@ Two honest qualifications:
   two moves no mantissa: it changes the result only where the new scale saturates E4M3 or
   pushes values under its subnormal floor.
 
+## Prior art: NVIDIA Model-Optimizer's recipes
+
+Read-only survey (2026-12-19) of what
+[NVIDIA TensorRT Model-Optimizer](https://github.com/NVIDIA/TensorRT-Model-Optimizer) offers
+as a source of quantization recipes, and which of them can be made batch-invariant. Nothing
+was installed and nothing here is a dependency: the recipes were read from the library's own
+`modelopt_recipes/configs/**/*.yaml` and `modelopt/torch/quantization/*` on `main`, and the
+deployed side from the copy of vLLM this repo already pins
+(`vllm/model_executor/layers/quantization/modelopt.py` and its `QuantKey` table in
+`utils/quant_utils.py`). The published documentation pages the source links to (the
+`guides/_choosing_quant_methods` page) were 404 at the time of reading.
+
+A recipe is batch-invariant exactly when every scale a token's bytes depend on is a function
+of that token alone — a constant from calibration, a weight-side scale, or an amax reduced
+only inside that token's own row or block.
+
+| Recipe | Weight scale | Activation scale | Batch-invariant? |
+| --- | --- | --- | --- |
+| `FP8_DEFAULT_CFG` (`FP8`) | E4M3, per tensor, `axis: ` empty, `type` defaults to `static` | per tensor, **static**: one amax calibrated offline (`algorithm: max`) | Yes at run time, because the scale is frozen; it is a property of the calibration set, not of the sample |
+| `FP8_PER_CHANNEL_PER_TOKEN` | E4M3 per output channel, static | per token, dynamic (vLLM resolves it to `kFp8StaticTokenSym` weights + `kFp8DynamicTokenSym` activations) | Yes: a per-token amax is reduced inside one row |
+| `FP8_PB_WO` / 128x128 block FP8 | E4M3, 128x128 blocks | 1x128 groups, dynamic (`kFp8Static128BlockSym` + `kFp8Dynamic128Sym`) | Yes, and this is the recipe this operator implements, plus the UE8M0 rounding DeepSeek's recipe uses |
+| `MXFP8` numerics (`block_sizes: {-1: 32, type: dynamic, scale_bits: e8m0}`) | E4M3 with per-32 E8M0 scales | same, dynamic per 32-element block (`kMxfp8Dynamic`, scale dtype `uint8`) | Yes in principle: the block is inside one row and E8M0 is a power of two. The rounding itself happens in `cuda_ext_mx.fused_amax_convert`, which was not read, so this is unverified |
+| `NVFP4_DEFAULT_CFG` (`num_bits: e2m1`, `block_sizes: {-1: 16, type: dynamic, scale_bits: e4m3}`) | E2M1 with per-16 E4M3 block scales **and** one global FP32 scale `reduce_amax(w) / (6 * 448)` | the same two-level scheme on activations | **Not as the library computes it.** `_dynamic_block_quantize_impl` collapses any multi-element amax to one value (`if amax.numel() != 1: amax = amax.amax()`, commented "one global scale per tensor"), so the global scale spans the whole live tensor, batch rows included. It becomes batch-invariant only if that global scale is frozen — which is what the deployed path does: vLLM reads a static `input_scale` from the checkpoint (`kNvfp4Static` weights, and for W4A16 no activation quantizer at all) |
+| `INT8_SMOOTHQUANT_CFG`, `W4A8_AWQ_BETA_CFG` | per-channel INT8 / INT4 with AWQ or SmoothQuant scales from calibration | static per tensor | Yes at run time; the smoothing and AWQ factors come from the calibration set, so two calibrations give two different functions of the same sample. Contents not read beyond the names |
+
+What this changes here: nothing is reused, because the one recipe that fits this operator
+(`FP8_PB_WO`, 128x128 weight blocks with 1x128 activation groups) is the recipe already
+implemented, and Model-Optimizer's value is a PTQ *calibration* pipeline — it has no
+batch-invariant GEMM to borrow, and its own kernels route through `cuda_ext_mx` and a Triton
+NVFP4 path that were not measured. The survey's useful output is the rule above: a static
+per-tensor scale is batch-invariant but calibration-dependent; a dynamic *per-token or
+per-block* amax is batch-invariant by construction; a dynamic *per-tensor* amax never is. For
+G8 (NVFP4, out of scope here) that rule says the two-level scheme can only be made
+batch-invariant by freezing the global scale, or by making it a per-row quantity.
+
 ## Scope
 
 Quantized: the DiT blocks' `to_q / to_k / to_v / to_out` and feed-forward projections.
@@ -189,6 +224,41 @@ Quality on that fixture is **not** measured: the FP8 arm's per-step velocity dif
 the BF16 arm by 26-42 % relative L2, but BF16 already differs from FP32 by 12-20 % on these
 12 ill-conditioned rows. A quality number needs a realistic layout and an FP32 reference
 (about 135 GB of GPU memory); that has NOT been run.
+
+### What it does to the log-probability and the KL
+
+Drift says how far two arms are apart; an RL run cares what that does to the quantity it
+optimises. `tools/validation/models/h3_fp8_logprob.py` scores the pair through the H3 CPS
+transition (`rl_engine/models/minimax_h3/transition.py`, `sde_type="cps"`,
+`noise_level=0.8`): the FP8 arm is replayed *forced* on the BF16 arm's states, so both
+velocities are evaluated at the same `x_t`; the BF16 arm is the behaviour policy and draws
+`x_prev = mean_bf16 + std * eps` with the batch-invariant per-sample `step_noise`; both arms
+then score that same `x_prev`. Both have the same `std` — it is a function of `sigma_prev`
+alone, not of the policy — so the KL between the two step distributions is exactly
+`|mean_bf16 - mean_fp8|^2 / (2 std^2)`.
+
+Same B200 run as above (4 steps, all 300 block linears in FP8, FP32 heads, the 12-row
+fixture). `log_prob` is the scheduler's own convention: the mean of `-(x_prev - mean)^2`, with
+no normaliser, so the delta is a difference of means, not of normalised log densities.
+
+| Step | `std` | Δ log-prob (video) | KL video, nats/sample (per element) | Δ log-prob (audio) | KL audio, nats/sample (per element) |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0.925 / 0.856 | +1.13e-3 | 0.045 (1.17e-4) | -7.33e-3 | 0.088 (6.9e-4) |
+| 1 | 0.878 / 0.713 | -1.53e-3 | 0.174 (4.54e-4) | +8.03e-3 | 0.817 (6.4e-3) |
+| 2 | 0.761 / 0.476 | -2.94e-3 | 1.447 (3.77e-3) | -1.55e-2 | 8.07 (6.3e-2) |
+| 3 | 0 / 0 | -5.96e-2 | not defined | -3.87e-2 | not defined |
+
+Read it as it is: the KL grows as `sigma_prev` falls, because the same velocity gap is
+divided by a smaller `std`, and the last step is deterministic (`std == 0`), so its KL is not
+defined and only the log-prob delta exists. The per-sample numbers are small because this
+fixture's samples are small (384 video and 128 audio elements); the per-element column is the
+one to compare across shapes. The local velocity gap at the shared state is 0.348 / 0.250 /
+0.260 / 0.222 (video) and 0.329 / 0.449 / 0.445 / 0.258 (audio) relative L2 — large, and a
+property of this ill-conditioned 12-row fixture, on which BF16 itself sits 12-20 % from FP32.
+This is therefore a measurement of FP8 against BF16, not against the truth: an FP32 reference
+is NOT RUN.
+
+Reward, loss and convergence are NOT RUN: they need training runs.
 
 ## Tests
 
