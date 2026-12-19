@@ -247,17 +247,16 @@ Step-0 velocity, relative L2 of the batched replay against the single-request ca
 | Packed rows | unquantized BF16 arm | blocks only (`--no-quantize-refiner`) | blocks only, record off | default (blocks + refiner) |
 | --- | --- | --- | --- | --- |
 | 12 (fixture) | 3.5e-7 | **pass** | **pass** | **pass** |
-| 264 (`tiny`) | 1.8e-2 | 4.7e-2 | 9.2e-2 | not run |
-| 925 (`small`) | 7.4e-3 | 2.9e-2 | 3.1e-2 | not run |
+| 264 (`tiny`) | 1.8e-2 | 4.7e-2 | 9.2e-2 | **pass** |
+| 925 (`small`) | 7.3e-3 | 2.9e-2 | 3.1e-2 | **pass** |
 | 3160 (`medium`) | 6.6e-3 | 2.4e-2 | 2.9e-2 | **pass** |
 
 The unquantized arm fails at every realistic size, so the divergence is not caused by the
 quantization. The last column is the resolution and the reason it is the default: with the
-refiner's linears covered, the whole trajectory is bitwise at 3160 rows — forced,
-free-running and with the record off — while the altered-scale control still fails (0.116)
-and the unquantized arm still diverges by 6.6e-3. The two middle columns are what the same
-run does with `--no-quantize-refiner`; `tiny` and `small` were measured that way only, so the
-default recipe has not been run at those two sizes.
+refiner's linears covered, the whole trajectory is bitwise at every one of the four sizes —
+forced, free-running and with the record off — while the altered-scale control still fails
+(0.12 at 3160 rows) and the unquantized arm keeps diverging. The two middle columns are what
+the same run does with `--no-quantize-refiner`.
 
 #### Which module, and why
 
@@ -414,8 +413,8 @@ python tools/validation/models/h3_batch_probe.py --rows 120
   the forward, not just the blocks': the text token refiner is swapped too, which is why the
   tool does it by default. The unquantized BF16 model is not layout-invariant at any
   realistic size, under the provider's kernels or the candidate ops.
-- The default recipe is shown bitwise at 12 and 3160 rows; `tiny` (264) and `small` (925)
-  have been run with the blocks alone only.
+- The default recipe is shown bitwise at 12, 264, 925 and 3160 packed rows; no layout larger
+  than `medium` has been run.
 - FP8 blocks do not combine with `--execution candidate`: that path replays blocks from named
   weights and bypasses the swapped modules.
 - ROCm: not implemented, not run.
