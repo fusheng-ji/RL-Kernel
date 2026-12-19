@@ -66,6 +66,8 @@ BLOCK_TARGETS = (
     "ff.net.2",
 )
 FP32_HEADS = ("proj_out", "audio_proj_out")
+# The text token refiner carries the same linears, called with the text rows alone.
+REFINER_PREFIX = "token_refiner.refiner_blocks."
 
 
 class OrderedFp32Linear(nn.Module):
@@ -229,12 +231,22 @@ def main() -> None:
     parser.add_argument(
         "--layers", type=int, default=0, help="quantize the first N blocks (0: all)"
     )
-    parser.add_argument("--ordered-fp32-heads", action="store_true")
+    # The two switches below are on by default, because together with the FP8 blocks they
+    # are the recipe that replays bitwise at a realistic layout. Turning either off is how
+    # the measurements that show why it is needed were taken, so both keep an opt-out.
+    parser.add_argument(
+        "--ordered-fp32-heads",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="run the FP32 output heads through the ordered GEMM; cuBLAS changes kernel with "
+        "the row count there, which is the one thing that diverges at the 12-row fixture",
+    )
     parser.add_argument(
         "--quantize-refiner",
-        action="store_true",
-        help="also swap the text token refiner's linears: its ff.net.2 runs on the text rows "
-        "alone, a row count where cuBLAS is not row-subset invariant",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="swap the text token refiner's linears as well: it runs on the text rows alone, "
+        "a row count where cuBLAS is not row-subset invariant",
     )
     parser.add_argument(
         "--layout-preset",
@@ -387,8 +399,8 @@ def main() -> None:
         store = QuantScaleStore(mode="record")
 
         def select(name: str, module: nn.Linear) -> bool:
-            if args.quantize_refiner and name.startswith("token_refiner.refiner_blocks."):
-                return name.split(".", 3)[3] in BLOCK_TARGETS
+            if args.quantize_refiner and name.startswith(REFINER_PREFIX):
+                return name[len(REFINER_PREFIX) :].split(".", 1)[1] in BLOCK_TARGETS
             if not name.startswith("transformer_blocks."):
                 return False
             parts = name.split(".", 2)
