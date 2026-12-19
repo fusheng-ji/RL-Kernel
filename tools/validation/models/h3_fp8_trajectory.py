@@ -40,6 +40,13 @@ from torch import Tensor, nn
 from rl_engine.contracts.trajectory import comparison as cmp
 from rl_engine.contracts.trajectory import schema
 from rl_engine.kernels.ops.cuda.matmul.fp8_dit_linear import Fp8DitLinear, ordered_linear_fp32
+from rl_engine.validation.models.h3_cases import (
+    AUDIO_TAG,
+    H3_BLOCK_LAYOUTS,
+    TEXT_TAG,
+    VIDEO_TAG,
+    h3_fl2va_layout,
+)
 from rl_engine.validation.trajectory import replay as rp
 from rl_engine.validation.trajectory.adapters.h3_live import (
     H3LiveAdapter,
@@ -149,6 +156,43 @@ def _series(report: dict) -> dict:
     return out
 
 
+def sized_inputs(preset: str, device: str) -> dict:
+    """The packed FL2VA request at one of the repo's named layouts.
+
+    ``fixture`` is the 12-row case the invariance checks use; the others are
+    :data:`H3_BLOCK_LAYOUTS`, the layouts the one-block replay already measures, up to
+    ``medium`` (120 text + 160 audio + 5 frames of 18x32 patches = 3160 rows, a 16:9 clip).
+    Only the request's size changes: the noise, the seed and the sigma grids are as before.
+    """
+
+    from tools.validation.models.h3_full_model import packed_inputs
+
+    if preset == "fixture":
+        return packed_inputs(device)
+    layout = h3_fl2va_layout(**H3_BLOCK_LAYOUTS[preset], device=device)
+    tags = layout["token_tags"]
+    counts = {tag: int((tags == tag).sum()) for tag in (VIDEO_TAG, TEXT_TAG, AUDIO_TAG)}
+    generator = torch.Generator().manual_seed(420539)
+    shapes = {
+        "hidden_states": (1, counts[VIDEO_TAG], 96),
+        "audio_hidden_states": (1, counts[AUDIO_TAG], 32),
+        "encoder_hidden_states": (1, counts[TEXT_TAG], 5120),
+    }
+    values = {
+        name: torch.randn(shape, generator=generator).to(device).requires_grad_()
+        for name, shape in shapes.items()
+    }
+    return dict(
+        **values,
+        **layout,
+        timestep=torch.tensor([0.0, 500.0], device=device),
+        video_indices=(tags == VIDEO_TAG).nonzero().flatten(),
+        text_indices=(tags == TEXT_TAG).nonzero().flatten(),
+        audio_indices=(tags == AUDIO_TAG).nonzero().flatten(),
+        return_dict=False,
+    )
+
+
 def _velocity_gap(reference: dict, candidate: dict) -> dict:
     """Per-step relative L2 of a candidate's velocities against the FP32 reference's.
 
@@ -185,6 +229,12 @@ def main() -> None:
         "--layers", type=int, default=0, help="quantize the first N blocks (0: all)"
     )
     parser.add_argument("--ordered-fp32-heads", action="store_true")
+    parser.add_argument(
+        "--layout-preset",
+        choices=("fixture", *H3_BLOCK_LAYOUTS),
+        default="fixture",
+        help="the request's size: the 12-row fixture, or one of the repo's FL2VA layouts",
+    )
     parser.add_argument("--bf16-reference", action="store_true")
     parser.add_argument(
         "--fp32-only",
@@ -198,8 +248,6 @@ def main() -> None:
     args = parser.parse_args()
 
     from diffusers import MiniMaxH3Transformer3DModel
-
-    from tools.validation.models.h3_full_model import packed_inputs
 
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
@@ -216,7 +264,10 @@ def main() -> None:
         .to("cuda")
         .eval()
     )
-    base = {k: (v.detach() if torch.is_tensor(v) else v) for k, v in packed_inputs("cuda").items()}
+    base = {
+        k: (v.detach() if torch.is_tensor(v) else v)
+        for k, v in sized_inputs(args.layout_preset, "cuda").items()
+    }
     gen = torch.Generator().manual_seed(args.seed)
     noise = {
         "video": torch.randn(base["hidden_states"].shape, generator=gen).cuda(),
@@ -230,6 +281,7 @@ def main() -> None:
         "device": {"name": torch.cuda.get_device_name(0), "capability": list(capability)},
         "torch": torch.__version__,
         "steps": args.steps,
+        "layout_preset": args.layout_preset,
         "packed_rows_per_sample": rows,
         "load_seconds": time.perf_counter() - started,
         "not_run": [],
