@@ -160,6 +160,31 @@ class _StrictLinearFn(torch.autograd.Function):
         return dx, dw
 
 
+def det_grouped_linear(x: Tensor, w: Tensor, row_group: Tensor) -> Tensor:
+    """Row ``r`` of ``x [R, K]`` times ``w[row_group[r]] [N, K]^T`` (BF16 in / out).
+
+    ``R`` is a multiple of 128 and every 128-row tile belongs to one group (callers pad each
+    group). Each row has the bits of :func:`det_tree_linear` on its group's rows: the CUDA
+    kernel is the det-GEMM tile with a per-tile B offset, and its kernel choice mirrors the
+    plain call. Off the GPU it is that per-group loop."""
+    if x.dtype != torch.bfloat16 or w.dtype != torch.bfloat16:
+        raise TypeError(f"det_grouped_linear takes BF16, got {x.dtype} x {w.dtype}")
+    if x.shape[1] % K_TREE_LEAF or canonical_k_chunks(x.shape[1]) != 1:
+        raise ValueError(f"det_grouped_linear: K={x.shape[1]} needs the single-chunk K-tree")
+    if x.shape[0] % 128:
+        raise ValueError(f"det_grouped_linear: {x.shape[0]} rows are not 128-padded")
+    if not x.is_cuda:
+        out = x.new_empty((x.shape[0], w.shape[1]))
+        for t0 in range(0, x.shape[0], 128):
+            out[t0 : t0 + 128] = det_tree_linear(x[t0 : t0 + 128], w[int(row_group[t0])])
+        return out
+    from rl_engine.backends.extension import _C
+
+    return _C.det_gemm_grouped_rhs_transposed(
+        x.contiguous(), w.contiguous(), row_group.to(torch.int32)
+    )
+
+
 def strict_linear(x: Tensor, w: Tensor, bias: Optional[Tensor] = None) -> Tensor:
     """``F.linear`` with a det-GEMM forward on any leading shape (BF16)."""
     x_dtype = x.dtype

@@ -118,11 +118,30 @@ def _install_trainer_fakes(monkeypatch):
     monkeypatch.setitem(sys.modules, "miles_plugins.models.kimi_k3.layers", layers)
 
 
+_ATTN_BACKEND = _ns(req_to_token_pool=None)
+
+
+def _install_forward_context(monkeypatch):
+    """SGLang keeps the request table on the active attention backend (forward context), not
+    on ``ForwardBatch``: the fake batch has no ``req_to_token_pool`` on purpose."""
+    fc = types.ModuleType("sglang.srt.model_executor.forward_context")
+    fc.has_forward_context = lambda: True
+    fc.get_req_to_token_pool = lambda: _ATTN_BACKEND.req_to_token_pool
+    for name in ("sglang", "sglang.srt", "sglang.srt.model_executor"):
+        monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "sglang.srt.model_executor.forward_context", fc)
+    # ``from pkg import mod`` reads the package attribute first: with the real SGLang loaded
+    # (the image), the attribute still points at the real module, so replace it too.
+    monkeypatch.setattr(
+        sys.modules["sglang.srt.model_executor"], "forward_context", fc, raising=False
+    )
+
+
 def _batch(mode: str, slots: list[int], lens: list[int] | None, pool: torch.Tensor):
+    _ATTN_BACKEND.req_to_token_pool = _ns(req_to_token=pool)
     return _ns(
         forward_mode=_ns(is_decode=lambda: mode == "decode"),
         extend_seq_lens_cpu=lens,
-        req_to_token_pool=_ns(req_to_token=pool),
         req_pool_indices=torch.tensor(slots),
     )
 
@@ -132,10 +151,12 @@ def test_trainer_packed_equals_rollout_chunked_prefill_and_decode(cpu_kernels, m
     from rl_engine.integrations.orchestrators.miles.kimi_k31_megatron import strict_full
 
     _install_trainer_fakes(monkeypatch)
+    _install_forward_context(monkeypatch)
     monkeypatch.setattr(strict_full, "_active", lambda op: True)
     monkeypatch.setattr(strict_full, "_visit", lambda *a, **k: None)
     monkeypatch.setattr(full_seams, "_on", lambda seam: True)
-    monkeypatch.setattr(full_seams, "_bump", lambda seam: None)
+    bumps: list[str] = []
+    monkeypatch.setattr(full_seams, "_bump", bumps.append)
     monkeypatch.setattr(full_seams, "_CACHES", full_seams._RequestCaches())
 
     w = _weights()
@@ -168,3 +189,10 @@ def test_trainer_packed_equals_rollout_chunked_prefill_and_decode(cpu_kernels, m
     assert torch.equal(got.view(torch.int16), want.view(torch.int16))
     # top-k is smaller than the later rows' key ranges, so selection is exercised
     assert la > TOPK and lb > TOPK
+    # ledger: 5 forwards over 6 request chunks; the MLA seam's own q_a / kv_a norms (the
+    # rmsnorm kernel) and stable top-k (dsa_topk_select) count under those seams too
+    assert {s: bumps.count(s) for s in ("mla", "rmsnorm", "dsa_topk")} == {
+        "mla": 5,
+        "rmsnorm": 10,
+        "dsa_topk": 6,
+    }
