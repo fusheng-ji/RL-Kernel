@@ -137,6 +137,22 @@ recomputed all 12 samples bit for bit at lag 2, 1 and 0: alone with autograd, in
 fresh process. Every negative control was refused or failed the gate. With a LoRA, the candidate
 blocks run one sample at a time.
 
+Staleness on the same 12 samples, scored in pairs. The log-prob difference is the mean of absolute
+values. "Unpinned" scores the same records with `nn.Linear` heads and the provider's text path:
+
+| Arm | Lag | Pinned: numerical | Pinned: staleness, log-prob difference / KL | Unpinned: numerical, log-prob difference / KL |
+|---|---|---|---|---|
+| provider | 0 | 0 | 0 / 0 | 9.1e-5 / 3.3e-5 |
+| provider | 1 | 0 | 1.8e-3 / 1.3e-3 | 3.6e-5 / 3.4e-6 |
+| provider | 2 | 0 | 2.4e-3 / 2.3e-3 | 6.3e-5 / 1.5e-5 |
+| candidate | 0 | 0 | 0 / 0 | 3.6e-5 / 2.4e-6 |
+| candidate | 1 | 0 | 1.6e-3 / 8.0e-4 | 2.5e-5 / 2.6e-6 |
+| candidate | 2 | 0 | 2.3e-3 / 2.1e-3 | 3.2e-5 / 4.0e-6 |
+
+At lag 0 the unpinned kernels have zero staleness, so the mismatch is attributed to the kernels
+alone. The updates are synthetic: the staleness values show that the split works, not how fast a
+real run drifts. The two arms have different updates and are not comparable with each other.
+
 ## Use
 
 ```bash
