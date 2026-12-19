@@ -138,7 +138,13 @@ class TestBatchInvariance:
             ("alone", row[None], 0),
             ("pair", torch.cat([row[None], _rows(1, row.shape[0], seed=7)]), 0),
             ("position 3 of 4", torch.cat([_rows(3, row.shape[0], seed=8), row[None]]), 3),
-            ("length 9", torch.cat([_rows(5, row.shape[0], seed=9), row[None], _rows(3, row.shape[0], seed=10)]), 5),
+            (
+                "length 9",
+                torch.cat(
+                    [_rows(5, row.shape[0], seed=9), row[None], _rows(3, row.shape[0], seed=10)]
+                ),
+                5,
+            ),
             ("beside 1e4", torch.cat([extreme[None], row[None], extreme[None]]), 1),
         ]
 
