@@ -17,6 +17,8 @@ from typing import Any
 
 import torch
 
+from rl_engine.contracts.trajectory import tiers
+
 FAULTS = (
     "none",
     "step_order",  # step k uses sigma k+1: wrong step / grid indexing
@@ -35,7 +37,7 @@ class SyntheticAVFlow:
     """Deterministic CPU adapter implementing ``DenoisingAdapter``."""
 
     streams = ("video", "audio")
-    boundaries = ("velocity", "latent")
+    boundaries: tuple[str, ...] = ("velocity", "latent")
     state_boundary = "latent"
 
     def __init__(
@@ -47,12 +49,16 @@ class SyntheticAVFlow:
         stochastic: bool = True,
         fault: str = "none",
         fault_step: int = 3,
+        export_correction: bool = False,
     ) -> None:
         if fault not in FAULTS:
             raise ValueError(f"unknown fault {fault!r}")
         self.num_steps, self.seed, self.dtype = num_steps, seed, dtype
         self.stochastic, self.fault, self.fault_step = stochastic, fault, fault_step
         self.rng_kind = "materialized" if stochastic else "none"
+        self.export_correction = export_correction
+        if export_correction:  # the fields a ``corrected`` tier needs, in propagation order
+            self.boundaries = ("velocity", tiers.PREV_SAMPLE_MEAN, tiers.NOISE_STD_DEV, "latent")
         g = torch.Generator().manual_seed(1234)
         self.shapes = {"video": (2, 4, 8), "audio": (2, 16)}
         self.w = {
@@ -140,7 +146,7 @@ class SyntheticAVFlow:
         self._last_dispatch = {"velocity": "torch_cpu", "solver": "torch_cpu"}
         if self.fault == "hidden_fallback" and index == self.fault_step:
             self._last_dispatch = {"velocity": "reference_fallback", "solver": "torch_cpu"}
-        latent, history = {}, {}
+        latent, history, mean, std = {}, {}, {}, {}
         for s in self.streams:
             prev = solver_state[s + "_prev_velocity"].float()
             v = velocity[s].float()
@@ -148,12 +154,16 @@ class SyntheticAVFlow:
             v_used = 1.5 * v - 0.5 * prev if use_history else v
             dt = sigma_next[s] - sigma[s]
             x = state[s].float() + dt * v_used
+            mean[s], std[s] = x, torch.tensor([0.05 * abs(dt) ** 0.5 if s in draws else 0.0])
             skip_noise = self.fault == "missing_draw" and index == self.fault_step
             if s in draws and not skip_noise:
                 x = x + 0.05 * abs(dt) ** 0.5 * draws[s].float()
             latent[s] = x.to(self.dtype)
             history[s + "_prev_velocity"] = velocity[s]
-        return {"velocity": velocity, "latent": latent}, history
+        outputs = {"velocity": velocity, "latent": latent}
+        if self.export_correction:
+            outputs.update({tiers.PREV_SAMPLE_MEAN: mean, tiers.NOISE_STD_DEV: std})
+        return outputs, history
 
     def dispatch_witness(self) -> Mapping[str, str]:
         return dict(self._last_dispatch)
