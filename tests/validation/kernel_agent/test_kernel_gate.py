@@ -115,6 +115,24 @@ def test_generator_command_bypasses_nothing_and_budget_is_enforced(tmp_path):
         generator.generate(tmp_path / "workspace", cli="false", model="m", timeout=1)
 
 
+def test_generator_records_tool_calls_and_keeps_only_package_files(tmp_path):
+    read = {"type": "tool_use", "name": "Read", "input": {"file_path": "SPEC.md"}}
+    events = [
+        {"type": "assistant", "message": {"content": [read, {"type": "text", "text": "ok"}]}},
+        {"type": "result", "is_error": False, "num_turns": 2, "permission_denials": []},
+    ]
+    (tmp_path / "events").write_text("\n".join(json.dumps(e) for e in events))
+    cli = tmp_path / "cli"
+    files = "echo x > candidate/kernel.py; echo x > candidate/other.py"
+    cli.write_text(f"#!/bin/sh\n{files}\ncat {tmp_path}/events\n")
+    cli.chmod(0o755)
+    generator.prepare(tmp_path / "workspace")
+    entry = generator.generate(tmp_path / "workspace", cli=str(cli), model="m", timeout=60)
+    assert entry["tool_calls"] == [{"tool": "Read", "file_path": "SPEC.md"}]
+    assert entry["files"] == ["kernel.py", "other.py"]
+    assert [p.name for p in (tmp_path / "candidate-1").iterdir()] == ["kernel.py"]
+
+
 # --- static policy and witness ----------------------------------------------------------------
 
 
