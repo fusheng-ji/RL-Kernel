@@ -229,37 +229,64 @@ count. The whole quantized trajectory is layout-invariant where the BF16 one is 
 
 ### At a realistic layout
 
-The 12 rows above are an invariance fixture, not a request anyone sends. The same run at the
-repo's named FL2VA layouts (`H3_BLOCK_LAYOUTS`, `--layout-preset`) says something different,
-and it is the more important result: **the whole trajectory is layout-invariant only at the
-fixture size.** Step-0 velocity, relative L2 of the batched replay against the single-request
-capture (`pass` = bitwise equal):
+The 12 rows above are an invariance fixture, not a request anyone sends. At the repo's named
+FL2VA layouts (`H3_BLOCK_LAYOUTS`, `--layout-preset`) the blocks alone are **not** enough.
+Step-0 velocity, relative L2 of the batched replay against the single-request capture
+(`pass` = bitwise equal):
 
-| Packed rows | unquantized BF16 arm | FP8 arm, recorded scales | FP8 arm, record off |
-| --- | --- | --- | --- |
-| 12 (fixture) | 3.5e-7 | **pass** | **pass** |
-| 264 (`tiny`) | 1.8e-2 | 4.7e-2 | 9.2e-2 |
-| 925 (`small`) | 7.4e-3 | 2.9e-2 | 3.1e-2 |
-| 3160 (`medium`) | 6.6e-3 | 2.4e-2 | 2.9e-2 |
+| Packed rows | unquantized BF16 arm | FP8 blocks | FP8 blocks, record off | FP8 blocks + refiner |
+| --- | --- | --- | --- | --- |
+| 12 (fixture) | 3.5e-7 | **pass** | **pass** | — |
+| 264 (`tiny`) | 1.8e-2 | 4.7e-2 | 9.2e-2 | — |
+| 925 (`small`) | 7.4e-3 | 2.9e-2 | 3.1e-2 | — |
+| 3160 (`medium`) | 6.6e-3 | 2.4e-2 | 2.9e-2 | **pass** |
 
-The unquantized arm fails at every realistic size, by two to four orders of magnitude more
-than the 3.5e-7 the output head cost at the fixture, so this is **not** caused by the
-quantization: the rest of the H3 forward under `execution="provider"` — the provider's
-attention, and the BF16 linears this operator leaves alone — changes kernel with the row
-count, a difference enters at block 0 and the residual stream amplifies it through 50 blocks.
-The FP8 arm inherits that and adds its own (the scales it records are a function of
-activations that already differ, which is why *record off* moves further than *forced*).
+The unquantized arm fails at every realistic size, so the divergence is not caused by the
+quantization. The last column is the resolution: cover the text token refiner's linears too
+(`--quantize-refiner`, 312 modules instead of 300) and the whole trajectory is bitwise again
+at 3160 rows — forced, free-running and with the record off — while the altered-scale control
+still fails (0.116) and the unquantized arm still diverges by 6.6e-3.
 
-`repeat` passes at every size: the arms are run-to-run identical, and the operator's own
-batch invariance still holds at the kernel level (its CUDA tests cover the H3 shapes alone,
-beside neighbours, at different positions and sequence lengths). What does not hold is the
-claim at trajectory level once the request is realistic.
+#### Which module, and why
 
-Putting the repo's own candidate ops under it does not change that: at 3160 rows with
-`--execution candidate` (`strict_boundaries` off, it is SM90-only) the unquantized arm's
-batched replay diverges by 6.0e-3, against 6.6e-3 under the provider. So the gap is upstream
-of this operator, it is not the provider's choice of GEMM alone, and which op it is has NOT
-been localized here.
+`tools/validation/models/h3_first_divergence.py` runs one step twice, alone and as row 1 of a
+batch of two, with a forward hook on all 1000 submodules, and digests the request's own row of
+every output. The first module whose digest differs:
+
+| Layout | First differing module |
+| --- | --- |
+| 12 rows | `proj_out` (`Linear`), the last module of the forward — what the ordered FP32 head fixes |
+| 3160 rows | `token_refiner.refiner_blocks.0.ff.net.2` (`Linear`), module 18 of 1000 |
+
+Everything before it is bitwise: the refiner's own attention, its norms, its up-projection,
+the text embedder. Everything after it differs because it carries the text embeddings.
+
+`tools/validation/models/h3_batch_probe.py` then asks each operation the same question in
+isolation, and explains it. No operation is batch-dependent on the *batch* axis at these
+lengths (attention under every SDPA backend, all four block linears under both BLAS
+libraries, the norms, SwiGLU). What fails is the *row-subset* question — the first `m` rows of
+a `2m`-row call against an `m`-row call — in a window of small `m`, which is where cuBLAS
+starts splitting K:
+
+| BF16 linear, default BLAS | `m` that are not row-subset invariant |
+| --- | --- |
+| `ff.net.2` (5376x14336) | **60, 120, 128** (4, 8, 16, 240, 256, 512, 925, 2880 pass) |
+| `attn.to_out.0` (5376x7168) | 60 |
+| `ff.net.0.proj` (28672x5376) | 8 |
+| `attn.to_q` (7168x5376) | none |
+
+With `preferred_blas_library("cublaslt")` the window moves to `m` = 4, 8, 16.
+
+That window is exactly where the token refiner lives: it is called with the request's **text
+rows alone** — 120 of the 3160 in `medium`, 77 in `small`, 32 in `tiny`, and 4 in the fixture,
+the only one of the four outside the window. So the rule is not "long sequences break it" but
+**every linear whose row count is small**, whatever the request's total length. Put those
+through this operator (DeepGEMM's FP8 path has no split-K and a fixed BLOCK_K) and the
+trajectory is bitwise; leave one out and it is not.
+
+It is not attention, and it is not the provider's choice of GEMM alone: at 3160 rows with
+`--execution candidate` (`strict_boundaries` off, it is SM90-only) the unquantized arm still
+diverges by 6.0e-3.
 
 One integration limit found while measuring that: **FP8 blocks and `--execution candidate`
 cannot be combined today.** The candidate path replays each block from a dict of named
@@ -356,9 +383,10 @@ python -m pytest tests/ops/gemm/test_fp8_dit_linear_golden.py tests/ops/gemm/tes
 
 - SM90 is gated and compiles (`nvcc -arch=sm_90` on both `.cu` files), but **has not been
   run**: every number here is SM100.
-- Trajectory-level batch invariance on the live H3 is shown at the 12-row fixture only; at
-  the repo's realistic layouts the unquantized model is already not layout-invariant, under
-  the provider's kernels and under the candidate ops alike (see above).
+- Trajectory-level batch invariance on the live H3 needs *every* small-row-count linear in
+  the forward, not just the blocks': at realistic layouts the text token refiner has to be
+  swapped too (`--quantize-refiner`). The unquantized BF16 model is not layout-invariant at
+  any realistic size, under the provider's kernels or the candidate ops.
 - FP8 blocks do not combine with `--execution candidate`: that path replays blocks from named
   weights and bypasses the swapped modules.
 - ROCm: not implemented, not run.
