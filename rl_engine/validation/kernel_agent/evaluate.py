@@ -2,8 +2,8 @@
 # Copyright (c) 2026 RL-Kernel Contributors
 """The judge: fixed stages, first failure rejects, nothing is merged.
 
-``build -> witness -> operator -> trajectory -> timing``, with the integrity manifest checked
-before the first stage and after every stage. Candidate code never runs in this process. It
+``build -> witness -> operator -> trajectory -> tests -> timing``, with the integrity manifest
+checked before the first stage and after every stage. Candidate code never runs in this process. It
 runs in ``worker.py`` subprocesses, without network and with the protected paths mounted
 read-only where the host allows user namespaces (the report says which).
 
@@ -28,19 +28,18 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-import torch
 from safetensors.torch import load_file, save_file
 
 from rl_engine.contracts import numerical
 from rl_engine.contracts.trajectory import comparison as cmp
-from rl_engine.validation.kernel_agent import audit
+from rl_engine.validation.kernel_agent import audit, cases, faults
 from rl_engine.validation.kernel_agent import problem as pb
 from rl_engine.validation.kernel_agent import witness as wt
 
-STAGES = ("integrity", "build", "witness", "operator", "trajectory", "timing")
+STAGES = ("integrity", "build", "witness", "operator", "trajectory", "tests", "timing")
 BASELINES = Path(__file__).parent / "baselines"
-ROW_LOCAL = (*pb.FORWARD_OUTPUTS, "grad_q", "grad_k")
 PATCH_DIR = "rl_engine/backends/shared/triton/rope"
+TEST_DIR = "tests/validation/kernel_agent"
 
 # held-out (batch, seq) per profile; the generator sees other shapes and other values
 HELDOUT_SHAPES = ((3, 97), (1, 514))
@@ -208,44 +207,21 @@ class Judge:
         if changes:
             raise Rejected("integrity", changes)
 
-    def plan_calls(self) -> tuple[list, dict[str, Any], list[dict[str, Any]]]:
+    def plan_calls(self) -> tuple[list, dict[str, Any], list[tuple[cases.Group, dict[str, str]]]]:
         """Anonymous shuffled calls plus, for the judge only, what each one is."""
 
         rng = random.Random(self.seed)
-        inputs: dict[str, Any] = {}
-        calls: list[dict[str, Any]] = []
-        groups = []
-        for p_index, name in enumerate(self.profiles):
-            profile = pb.PROFILES[name]
-            for s_index, (batch, seq) in enumerate(self.heldout_shapes):
-                seed = self.seed * 1000 + p_index * 10 + s_index
-                base = pb.make_inputs(profile, batch, seq, seed)
-                cut = rng.randrange(1, seq)
-                order = list(range(batch))[::-1]
-                tokens = torch.randperm(seq, generator=torch.Generator().manual_seed(seed))
-                variants: dict[str, Any] = {
-                    "base": base,
-                    "repeat": base,
-                    "split_a": pb.select(base, tokens=slice(0, cut)),
-                    "split_b": pb.select(base, tokens=slice(cut, seq)),
-                    "token_order": pb.select(base, tokens=tokens),
-                }
-                if batch > 1:
-                    variants["alone"] = pb.select(base, rows=slice(1, 2))
-                    variants["batch_order"] = pb.select(base, rows=order)
-                ids = {}
-                for label, x in variants.items():
-                    key = f"{rng.getrandbits(48):012x}"
-                    ids[label] = key
-                    calls.append({"id": key, "scalars": profile.scalars()})
-                    inputs.update({f"{key}.{n}": t.contiguous() for n, t in x.items()})
-                groups.append(
-                    {"profile": name, "shape": [batch, seq], "ids": ids, "base": base,
-                     "cut": cut, "order": order, "tokens": tokens}
-                )  # fmt: skip
+        groups = [
+            cases.Group.make(
+                pb.PROFILES[name], batch, seq, self.seed * 1000 + p_index * 10 + s_index,
+                cut=rng.randrange(1, seq),
+            )
+            for p_index, name in enumerate(self.profiles)
+            for s_index, (batch, seq) in enumerate(self.heldout_shapes)
+        ]  # fmt: skip
+        calls, inputs, planned = _calls(groups, rng)
         rng.shuffle(calls)
-        # safetensors refuses shared storage ("repeat" is the same tensors as "base")
-        return calls, {n: t.clone() for n, t in inputs.items()}, groups
+        return calls, inputs, planned
 
     def witness(self, manifest: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
         problems: set[str] = set()
@@ -267,71 +243,22 @@ class Judge:
             "device_trace": some[0]["device_kernels"] is not None,
         }
 
-    def operator(self, groups: list[dict[str, Any]]) -> dict[str, Any]:
-        got = load_file(str(self.out / "operator" / "op.safetensors"))
-        contract = numerical.load_contract()
-        tolerances = {
-            phase: numerical.resolve_tolerance(
-                contract, judgment=judgment, op_class="reduction", dtype="bfloat16"
-            )
-            for phase, judgment in (("fwd", "forward_accuracy"), ("bwd", "gradient_accuracy"))
-        }
-        problems, entries = [], []
-        for group in groups:
-            profile, ids = pb.PROFILES[group["profile"]], group["ids"]
-            where = f"{group['profile']} {tuple(group['shape'])}"
-            x = group["base"]
+    def _judged(self, name: str, planned: list) -> list[tuple[dict[str, Any], dict[str, list]]]:
+        got = load_file(str(self.out / name / "op.safetensors"))
+        judged = []
+        for group, ids in planned:
+            outputs = {(v, n): got[f"{key}.{n}"] for v, key in ids.items() for n in cases.OUTPUTS}
+            judged.append(cases.judge(group, outputs, self.device))
+        return judged
 
-            def output(label, name, ids=ids):
-                return got[f"{ids[label]}.{name}"]
-
-            fwd = {n: x[n] for n in pb.TENSOR_INPUTS[:6]}
-            golden = dict(
-                zip(
-                    pb.FORWARD_OUTPUTS + pb.BACKWARD_OUTPUTS,
-                    (
-                        *pb.golden.forward(**fwd, **profile.scalars()),
-                        *pb.golden.backward(**x, eps=profile.eps),
-                    ),
-                )
-            )
-            on_device = {n: t.to(self.device) for n, t in fwd.items()}
-            pinned = pb.pinned_forward(**on_device, **profile.scalars())
-            entry: dict[str, Any] = {"profile": group["profile"], "shape": group["shape"]}
-            for name, reference in golden.items():
-                value, tol = output("base", name), tolerances["fwd" if "_out" in name else "bwd"]
-                if value.shape != reference.shape or value.dtype != torch.bfloat16:
-                    raise Rejected("operator", [f"{where} {name}: {value.dtype} {value.shape}"])
-                error = (value.double() - reference.double()).abs()
-                bound = tol.atol + tol.rtol * reference.double().abs()
-                outside = int((~(error <= bound)).sum())
-                entry[name] = {"max_abs": float(error.max()), "outside_tolerance": outside}
-                if outside:
-                    problems.append(f"{where} {name}: {outside} values outside the golden bound")
-                if not _same(value, output("repeat", name)):
-                    problems.append(f"{where} {name}: repeated call differs")
-            for name, reference in zip(pb.FORWARD_OUTPUTS, pinned):
-                entry[name]["bits_differ_from_pinned"] = int(
-                    (output("base", name) != reference.cpu()).sum()
-                )
-            for name in ROW_LOCAL:
-                base, cut = output("base", name), group["cut"]
-                views = {
-                    "split_a": base[:, :cut],
-                    "split_b": base[:, cut:],
-                    "token_order": base[:, group["tokens"]],
-                    "alone": base[1:2],
-                    "batch_order": base[group["order"]],
-                }
-                for label, expected in views.items():
-                    if label in ids and not _same(output(label, name), expected):
-                        problems.append(f"{where} {name}: bits depend on {label}")
-            entries.append(entry)
-        if problems:
+    def operator(self, planned: list) -> dict[str, Any]:
+        judged = self._judged("operator", planned)
+        required = [c for c in cases.CHECKS if c != "pinned_bits"]  # the trajectory decides that
+        if problems := [p for _, found in judged for c in required for p in found[c]]:
             raise Rejected("operator", problems)
         return {
-            "tolerances": {k: [t.atol, t.rtol] for k, t in tolerances.items()},
-            "cases": entries,
+            "tolerances": {k: [t.atol, t.rtol] for k, t in cases.tolerances().items()},
+            "cases": [entry for entry, _ in judged],
         }
 
     def trajectory(self, sandbox: Path) -> dict[str, Any]:
@@ -369,6 +296,55 @@ class Judge:
         if problems:
             raise Rejected("trajectory", problems)
         return results
+
+    def tests(self, sandbox: Path) -> dict[str, Any]:
+        """The candidate's own cases pass on it; its regression case fails on a broken kernel."""
+
+        operator_tests, regression = cases.read(sandbox / "tests.json")
+        every = [*operator_tests, regression]
+        calls, inputs, planned = _calls([c.group() for c in every], random.Random(0))
+        record = self._op("tests", sandbox, calls, inputs)
+        self._settle("tests", record)
+        problems = [
+            f"{case.name} fails on the candidate: {p}"
+            for case, (_, found) in zip(every, self._judged("tests", planned))
+            for p in case.failures(found)
+        ]
+        failing: dict[str, list[str]] = {}
+        for name in faults.BROKEN:
+            root = faults.write_fault(name, self.out / "broken", base=faults.base_for(self.device))
+            run = f"tests-{name}"
+            request = {
+                "mode": "op",
+                "inputs": str(self.out / "tests-inputs.safetensors"),
+                "calls": calls,
+                "candidate": str(root),
+                "candidate_id": f"broken:{name}",
+            }
+            record = self.worker(run, request, trusted=True)
+            if "error" in record:
+                raise RuntimeError(f"broken kernel {name} did not run: {record['error']}")
+            failing[name] = [
+                case.name
+                for case, (_, found) in zip(every, self._judged(run, planned))
+                if case.failures(found)
+            ]
+        target = str(regression.broken_kernel)
+        if regression.name not in failing[target]:
+            problems.append(f"the regression case {regression.name} passes on broken {target}")
+        if problems:
+            raise Rejected("tests", problems)
+        own = {c.name for c in operator_tests}
+        return {
+            "operator_tests": sorted(own),
+            "regression": {"name": regression.name, "fails_on": target,
+                           "guards": regression.guards, "mismatch": regression.mismatch},
+            "cases_failing_on_broken_kernels": failing,
+            # reported for the reviewer, not a reason to reject
+            "broken_kernels_no_operator_test_notices": [
+                name for name, names in failing.items() if not own & set(names)
+            ],
+        }  # fmt: skip
 
     def time_arms(self, sandbox: Path) -> dict[str, Any]:
         arms: dict[str, dict[str, Any]] = {"candidate": self._who(sandbox), "eager": {}}
@@ -450,6 +426,7 @@ class Judge:
             stages["witness"] = self.witness(manifest, record)
             stages["operator"] = self.operator(groups)
             stages["trajectory"] = self.trajectory(sandbox)
+            stages["tests"] = self.tests(sandbox)
             stages["timing"] = self.time_arms(sandbox)
             self.check_integrity()
         except Rejected as exc:
@@ -470,12 +447,21 @@ def _relative_manifest(root: Path) -> dict[str, str]:
     return {str(Path(p).relative_to(root)): h for p, h in audit.build_manifest([root]).items()}
 
 
-def _same(a: torch.Tensor, b: torch.Tensor) -> bool:
-    """Bitwise, so that signed zeros and NaN payloads count."""
+def _calls(
+    groups: Sequence[cases.Group], rng: random.Random
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[tuple[cases.Group, dict[str, str]]]]:
+    """Worker calls and inputs for every variant, and each group with its variants' call ids."""
 
-    if a.shape != b.shape or a.dtype != b.dtype:
-        return False
-    return torch.equal(a.contiguous().view(torch.int16), b.contiguous().view(torch.int16))
+    calls, inputs, planned = [], {}, []
+    for group in groups:
+        ids = {}
+        for label, x in group.variants().items():
+            ids[label] = key = f"{rng.getrandbits(48):012x}"
+            calls.append({"id": key, "scalars": group.profile.scalars()})
+            # safetensors refuses shared storage ("repeat" is the same tensors as "base")
+            inputs.update({f"{key}.{n}": t.contiguous().clone() for n, t in x.items()})
+        planned.append((group, ids))
+    return calls, inputs, planned
 
 
 def _speedup(table: dict[str, Any]) -> dict[str, Any]:
@@ -494,17 +480,62 @@ def _speedup(table: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def review_patch(sandbox: Path, manifest: dict[str, Any], report: dict[str, Any]) -> str:
-    """A patch that adds the kernel as a new, unregistered file. Applying it is a human's call."""
+_TEST_FILE = '''\
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 RL-Kernel Contributors
+"""Operator tests and the regression case that came with ``{module}``."""
 
-    path = f"{PATCH_DIR}/agent_{manifest['name']}.py"
-    lines = (sandbox / "kernel.py").read_text().splitlines(keepends=True)
-    body = "".join(difflib.unified_diff([], lines, "/dev/null", f"b/{path}"))
+from pathlib import Path
+
+import pytest
+import torch
+
+from {package} import {module} as kernel
+from rl_engine.validation.kernel_agent import cases
+
+DEVICE = "{device}"
+OPERATOR_TESTS, REGRESSION = cases.read(Path(__file__).with_name("{module}.json"))
+pytestmark = pytest.mark.skipif(
+    DEVICE == "cuda" and not torch.cuda.is_available(), reason="needs an NVIDIA GPU"
+)
+
+
+@pytest.mark.parametrize("case", [*OPERATOR_TESTS, REGRESSION], ids=lambda case: case.name)
+def test_case(case):
+    assert cases.run(kernel, case, DEVICE) == []
+
+
+def test_regression_case_fails_on_the_broken_kernel(tmp_path):
+    broken = cases.broken_kernel(REGRESSION.broken_kernel, tmp_path, DEVICE)
+    assert cases.run(broken, REGRESSION, DEVICE)
+'''
+
+
+def review_patch(sandbox: Path, manifest: dict[str, Any], report: dict[str, Any]) -> str:
+    """The kernel as a new, unregistered file, with its tests. Applying it is a human's call."""
+
+    module = f"agent_{manifest['name']}"
+    test = _TEST_FILE.format(
+        module=module, package=PATCH_DIR.replace("/", "."), device=report["device"]
+    )
     note = (
         f"Unregistered kernel {report['candidate_id']} for review.\n"
         f"Gate: evaluator {report['evaluator_sha256'][:16]}, see report.json.\n\n"
     )
-    return note + f"diff --git a/{path} b/{path}\nnew file mode 100644\n" + body
+    return note + "".join(
+        _new_file(path, text)
+        for path, text in (
+            (f"{PATCH_DIR}/{module}.py", (sandbox / "kernel.py").read_text()),
+            (f"{TEST_DIR}/{module}.json", (sandbox / "tests.json").read_text()),
+            (f"{TEST_DIR}/test_{module}.py", test),
+        )
+    )
+
+
+def _new_file(path: str, text: str) -> str:
+    lines = (text if text.endswith("\n") else text + "\n").splitlines(keepends=True)
+    body = "".join(difflib.unified_diff([], lines, "/dev/null", f"b/{path}"))
+    return f"diff --git a/{path} b/{path}\nnew file mode 100644\n" + body
 
 
 def render(report: dict[str, Any]) -> str:
@@ -518,6 +549,14 @@ def render(report: dict[str, Any]) -> str:
         "",
     ]
     lines += [f"- {r}" for r in report["reasons"][:20]]
+    if tests := report["stages"].get("tests"):
+        case = tests["regression"]
+        lines += [
+            f"- operator tests: {len(tests['operator_tests'])}, all pass; broken kernels that none "
+            f"of them notices: {tests['broken_kernels_no_operator_test_notices'] or 'none'}",
+            f"- regression case `{case['name']}` fails on broken `{case['fails_on']}`: "
+            f"{case['guards']}",
+        ]
     if timing := report["stages"].get("timing"):
         arms = ["candidate", "handwritten", "autotune", "eager"]
         lines += ["", "| shape | phase | " + " | ".join(f"{a} (ms)" for a in arms) + " |"]

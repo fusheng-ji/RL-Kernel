@@ -15,6 +15,7 @@ bound into the model and requires equal bits.
 | File | Role |
 | --- | --- |
 | `tasks/qk_norm_split_rope/` | the task: specification, FP32 golden, SOL-ExecBench definitions and workloads, `trajectory_context.json` |
+| `cases.py` | `tests.json` (operator tests and regression case) and the checks every case is judged by |
 | `problem.py` | parameter sets, pinned arithmetic, inputs |
 | `package.py` | writes the task files, the generator's package and SOL-ExecBench solutions |
 | `generator.py` | one bounded, confined, headless `claude` request per candidate |
@@ -37,12 +38,20 @@ references, the submitted files) is compared before the first stage and after ev
 3. **operator**: forward and backward against the FP32 golden under the WS1 tolerances; bitwise
    repeat, batch composition, batch order, token order and sequence split.
 4. **trajectory**: forced and free-running replay, strict class, dispatch checked at every step.
-5. **timing**: candidate, hand-written, Triton autotune and eager PyTorch, two rounds in opposite
+5. **tests**: the candidate's own `tests.json`. Its operator tests cover every check for every
+   parameter set and pass; its regression case passes on the candidate and fails on the broken
+   kernel it names (`faults.BROKEN`, built by the judge). A missing or incomplete file is already
+   rejected at **build**. The report lists which case fails on which broken kernel.
+6. **timing**: candidate, hand-written, Triton autotune and eager PyTorch, two rounds in opposite
    order. A candidate is rejected here only if the timed results differ from the judged ones.
    Being slower is reported, not rejected.
 
-An accepted candidate gets `candidate.patch`, which adds one unregistered file, and
-`report.json`.
+An accepted candidate gets `report.json` and `candidate.patch`, which adds the unregistered
+kernel, its `tests.json` and a pytest file that runs both the cases and the broken kernel.
+
+A task can start from a located mismatch: `mismatch.json` with the step, block, operator and
+reproducing command (`package.MISMATCH_REQUIRED`). Only the fields exist so far. Nothing produces
+the file, runs its command or checks that a regression case refers to it.
 
 ## What the gate claims
 
@@ -82,7 +91,7 @@ python -m rl_engine.validation.kernel_agent.evaluate RUN/candidate-1 --out RUN/r
 
 The generator uses the login of the CLI it is given and sets none up. Without one, the request
 fails, is written to `generation.json` and counts against the budget. A hand-written directory
-with `kernel.py` and `candidate.json` goes through `evaluate` in the same way.
+with `kernel.py`, `candidate.json` and `tests.json` goes through `evaluate` in the same way.
 
 The formats follow the public documentation of NVIDIA/SOL-ExecBench (Apache-2.0) and
 flashinfer-ai/flashinfer-trace; no code was copied from them or from NVlabs/kda. Nothing here

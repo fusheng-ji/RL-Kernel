@@ -26,6 +26,24 @@ VISIBLE_SHAPES = ((1, 16), (2, 33), (1, 64))  # (batch, seq)
 WORKLOAD_SHAPES = ((1, 16), (2, 33), (1, 64), (1, 1024), (2, 1024), (1, 4096))
 OP_TYPE = "qk_norm_split_rope"
 
+MISMATCH_SCHEMA = "rlkernel.located_mismatch.v1"
+# field -> (accepted types, meaning)
+MISMATCH_REQUIRED: dict[str, tuple[tuple[type, ...], str]] = {
+    "schema_version": ((str,), MISMATCH_SCHEMA),
+    "id": ((str,), "name of this mismatch; a regression case refers to it"),
+    "step": ((int,), "first denoising step that differs, from 0"),
+    "block": ((int, type(None)), "transformer block, from 0; null outside the blocks"),
+    "operator": ((str,), "operator signature, such as qk_norm_split_rope"),
+    "command": ((list,), "argument list that reproduces the mismatch"),
+}
+MISMATCH_OPTIONAL: dict[str, tuple[tuple[type, ...], str]] = {
+    "direction": ((str,), "forward or backward"),
+    "tensor": ((str,), "first differing output, such as q_out"),
+    "mode": ((str,), "replay mode: forced or free_running"),
+    "layout": ((str,), "batch layout of the replay"),
+    "note": ((str,), "anything else a reader needs"),
+}
+
 
 def definition(profile: pb.Profile) -> dict[str, Any]:
     """One Definition per parameter set (equal constants are part of a Definition's identity)."""
@@ -111,6 +129,31 @@ def workloads(profile: pb.Profile) -> list[dict[str, Any]]:
     return out
 
 
+def mismatch_problems(value: Any) -> list[str]:
+    """Why ``value`` is not a located mismatch (``mismatch.json``). Nothing here runs it."""
+
+    if not isinstance(value, dict):
+        return ["a located mismatch is an object"]
+    known = {**MISMATCH_REQUIRED, **MISMATCH_OPTIONAL}
+    out = [f"{name} is missing" for name in MISMATCH_REQUIRED if name not in value]
+    for name, item in value.items():
+        if name not in known:
+            out.append(f"{name} is not a field")
+        elif type(item) not in known[name][0]:
+            out.append(f"{name} has type {type(item).__name__}")
+        elif type(item) is int and item < 0:
+            out.append(f"{name} is negative")
+    if out:
+        return out
+    if value["schema_version"] != MISMATCH_SCHEMA:
+        out.append(f"schema_version must be {MISMATCH_SCHEMA}")
+    if not value["command"] or not all(isinstance(a, str) for a in value["command"]):
+        out.append("command must be a non-empty list of strings")
+    if value.get("direction", "forward") not in ("forward", "backward"):
+        out.append("direction must be forward or backward")
+    return out
+
+
 def trajectory_context() -> dict[str, Any]:
     """Sidecar that neither public schema has: the invariant and the trajectory gate."""
 
@@ -139,6 +182,14 @@ def trajectory_context() -> dict[str, Any]:
             "train_rollout_alignment": "required",
             "full_trajectory_replay": "required",
             "implicit_fallback": "forbidden",
+            "operator_tests": "required",
+            "regression_case": "required, and it fails on the broken kernel it names",
+        },
+        "located_mismatch": {
+            "file": "mismatch.json, optional: the failure that this task was opened for",
+            "schema_version": MISMATCH_SCHEMA,
+            "required": {n: meaning for n, (_, meaning) in MISMATCH_REQUIRED.items()},
+            "optional": {n: meaning for n, (_, meaning) in MISMATCH_OPTIONAL.items()},
         },
         "evidence": {p.name: p.evidence for p in pb.PROFILES.values()},
     }
@@ -155,10 +206,17 @@ def write_task_files(out: Path) -> None:
     (out / "trajectory_context.json").write_text(dump(trajectory_context(), indent=2))
 
 
-def write_generator_package(out: Path) -> None:
-    """Everything the generator sees. No evaluator code, thresholds file or held-out data."""
+def write_generator_package(out: Path, mismatch: dict[str, Any] | None = None) -> None:
+    """Everything the generator sees. No evaluator code, thresholds file or held-out data.
 
+    ``mismatch`` goes in as it is, so whoever located it keeps held-out seeds out of it.
+    """
+
+    if mismatch is not None and (problems := mismatch_problems(mismatch)):
+        raise ValueError("; ".join(problems))
     out.mkdir(parents=True)
+    if mismatch is not None:
+        (out / "mismatch.json").write_text(json.dumps(mismatch, indent=2) + "\n")
     for name in ("SPEC.md", "reference.py"):
         shutil.copy(pb.TASK_DIR / name, out / name)
     write_task_files(out)

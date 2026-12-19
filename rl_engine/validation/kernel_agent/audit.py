@@ -17,6 +17,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from rl_engine.validation.kernel_agent import cases
+
 LANGUAGES: dict[str, frozenset[str]] = {
     "triton": frozenset({"torch", "triton", "triton.language", "math", "__future__"}),
     "host": frozenset(
@@ -34,7 +36,8 @@ FORBIDDEN_ATTRIBUTES = frozenset(
     "compile multiprocessing distributed utils serialization storage untyped_storage "
     "share_memory_ rms_norm layer_norm".split()
 )
-PACKAGE_FILES = frozenset({"candidate.json", "kernel.py", "NOTES.md"})
+REQUIRED_FILES = frozenset({"candidate.json", "kernel.py", "tests.json"})
+PACKAGE_FILES = REQUIRED_FILES | {"NOTES.md"}
 
 
 def audit_candidate(root: Path) -> tuple[dict[str, Any], list[str]]:
@@ -46,14 +49,15 @@ def audit_candidate(root: Path) -> tuple[dict[str, Any], list[str]]:
         problems.append(f"files outside the candidate package: {extra}")
     if any(p.is_symlink() for p in root.rglob("*")):
         problems.append("symbolic links are not allowed")
-    if missing := sorted({"candidate.json", "kernel.py"} - present):
+    if missing := sorted(REQUIRED_FILES - present):
         return {}, [*problems, f"missing files: {missing}"]
     try:
         manifest = json.loads((root / "candidate.json").read_text())
+        tests = json.loads((root / "tests.json").read_text())
         tree = ast.parse((root / "kernel.py").read_text())
     except (ValueError, SyntaxError) as exc:
         return {}, [*problems, f"unreadable candidate: {exc}"]
-    problems += _manifest_problems(manifest)
+    problems += _manifest_problems(manifest) + cases.problems_in(tests)
     if not problems:
         problems += _source_problems(tree, LANGUAGES[manifest["language"]])
     return manifest, problems
