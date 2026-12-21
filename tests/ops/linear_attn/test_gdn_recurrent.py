@@ -205,6 +205,19 @@ def test_slot_zero_empty_sequences_unused_slots_and_no_mutation():
     assert out.shape == (5, 32, 128)
 
 
+@pytest.mark.parametrize("slot_dtype", [torch.int32, torch.int64])
+def test_strided_slot_indices_name_the_same_slots(slot_dtype):
+    contract, args = _case([3, 1, 4], blocks=8)
+    slots = torch.tensor([6, 0, 3], dtype=slot_dtype, device=DEV)
+    table = torch.full((3, 2), 7, dtype=slot_dtype, device=DEV)
+    table[:, 0] = slots  # a scheduler-style slot table; column 1 must never be read
+    assert not table[:, 0].is_contiguous()
+    want = _run(contract, [*args[:6], slots, args[7]])
+    got = _run(contract, [*args[:6], table[:, 0], args[7]])
+    for x, y in zip(got, want):
+        assert torch.equal(_bits(x), _bits(y))
+
+
 def test_bf16_parameters_equal_widened_parameters():
     contract, args = _case([5, 2], param_dtype=torch.bfloat16)
     low = _run(contract, args)
