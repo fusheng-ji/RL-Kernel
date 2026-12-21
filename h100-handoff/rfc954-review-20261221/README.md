@@ -9,21 +9,21 @@ file of the row). Each arm builds its own detached worktree at the exact PR head
 
 | Arm | PR | Head |
 |---|---|---|
-| 18 | #1144 | `16c917a7d` |
-| 19 | #1145 | `918aa2fd3` |
-| 20 | #1146 | `83e9f41b9` |
-| 21 | #1147 | `9c6b744e7` |
-| 23 | #1148 | `aac623fd8` |
-| 22 | #1150 | `0eddcb1fa` |
-| 08 | #1151 | `8817c190a` |
+| 18 | #1144 | `a80760387` |
+| 19 | #1145 | `74c5a799e` |
+| 20 | #1146 | `3113a2543` |
+| 21 | #1147 | `8ba9bfcb2` |
+| 23 | #1148 | `2d9485a48` |
+| 22 | #1150 | `0759f26d2` |
+| 08 | #1151 | `29caef3b3` |
 | 10 | #1152 | `4ba5c4117` |
-| 11 | #1153 | `5f62a90f1` |
-| 24 | #1154 | `f9b1bab5b` |
+| 11 | #1153 | `f904c28ab` |
+| 24 | #1154 | `981a0e428` |
 | 12 | #1162 | `be4ff9c44` |
-| 04 (covers 07) | #1194 (and #1193) | `e7510a238` |
-| 03 (run separately) | #1195 | `549947751` |
+| 04 (covers 07) | #1194 (and #1193) | `19b0b9555` |
+| 03 (run separately) | #1195 | `b9ffc2594` |
 
-Arm 04 compiles nothing: its head contains #1193's fix `4835bd1a4`. No checkpoint is needed except for arm 04.
+Arm 04 compiles nothing: its head contains #1193's head `8624f29e9`. No checkpoint is needed except for arm 04.
 
 ## Hardware and time
 
@@ -32,7 +32,8 @@ Arm 04 compiles nothing: its head contains #1193's fix `4835bd1a4`. No checkpoin
 | arms 18-12 and 04 | 1 H100, 256 GB host memory | 2.5 h |
 | arm 03 | 1 H100, 64 GB host memory, the container image of the row 03 round | 30 min |
 
-The B200 dry run of all twelve arms took 32 minutes with `ninja` on `PATH` (builds included), host peak 61 GiB. Without
+Heads updated after the second review round; `run.sh` differs from the dry run only in those SHAs, and the new heads
+passed their tests on B200. The B200 dry run of all twelve arms (first-round heads) took 32 minutes with `ninja` on `PATH` (builds included), host peak 61 GiB. Without
 `ninja` each of the eleven builds takes about 15 minutes instead of 1: book 4 h. `MAX_JOBS=32`; a smaller step memory cap
 has killed this build before.
 
@@ -66,7 +67,7 @@ git show FETCH_HEAD:h100-handoff/rfc954-review-20261221/run.sh > <OUT>/run.sh
 CKPT=<CKPT> bash <OUT>/run.sh <REPO> <WORK> <OUT>/arms > <OUT>/run.log 2>&1
 
 # arm 03: the row 03 script at the new head; <WORK03> may be the earlier one (it keeps vime.sqsh)
-git worktree add --detach <RLK03> 549947751
+git worktree add --detach <RLK03> b9ffc2594
 git show 12be80c16:h100-handoff/rfc954-03-20261217/run.sh > <OUT>/run03.sh
 bash <OUT>/run03.sh <RLK03> <WORK03> build > <OUT>/build03.log 2>&1     # CPU with network; reuses an existing image
 bash <OUT>/run03.sh <RLK03> <WORK03> gate  > <OUT>/gate03.log 2>&1      # starts its own container step on the H100
@@ -81,18 +82,18 @@ Every arm prints its HEAD; it must start with the SHA in the table. `build rc=0`
 
 | Arm | Expected on H100 |
 |---|---|
-| 18 | S1 19 passed; S2 35 passed |
-| 19 | S1 20 passed; S2 35 passed |
-| 20 | S1 21 passed; S2 35 passed |
-| 21 | S1 34 passed; S2 95 passed |
-| 23 | S1 10 passed; S2 129 passed |
+| 18 | S1 21 passed; S2 35 passed |
+| 19 | S1 22 passed; S2 35 passed |
+| 20 | S1 23 passed; S2 35 passed |
+| 21 | S1 35 passed; S2 101 passed |
+| 23 | S1 10 passed; S2 136 passed |
 | 22 | S1 30 passed; S2 107 passed, 73 skipped, **7 failed** (known: `libnvrtc.so.12` lookup in `test_reproducible_norm.py`) |
 | 08 | S1a and S1b 7 passed |
 | 10 | S1a 130 passed, 11 skipped, **4 xfailed** (the `cublaslt_nosplitk` N=48 cells, `failed` before this head); S1b 91 passed, 54 skipped |
-| 11 | S1a 16 passed; S1b 8 passed, 8 skipped |
-| 24 | S1a and S1b 12 passed |
+| 11 | S1a 18 passed; S1b 9 passed, 9 skipped |
+| 24 | S1a and S1b 13 passed |
 | 12 | S1 46 passed; S2 about 150 passed, 73 skipped, **10 failed** (7 NVRTC as in arm 22, 2 preprocess tests that need `transformer_engine`, `test_registry_dispatches_rms_norm`) |
-| 04 | S1 75 passed; S2 both fixtures materialize and trace, `strict_*` exits 1 as intended |
+| 04 | S1 77 passed; S2 both fixtures materialize and trace, `strict_*` exits 1 as intended |
 | 03 | every step `rc=0`, `gate status=0`; `vime_converters` 60, `output_gate` 50, `gdn_decode` 4 passed, `gdn_module` 27 passed 1 skipped |
 
 The numbers marked for H100 are derived from the earlier H100 rounds plus the new tests; the B200 dry run gives the same

@@ -14,9 +14,9 @@ export PYTHONDONTWRITEBYTECODE=1
 
 head_of() {
   case $1 in
-    18) echo 16c917a7d ;; 19) echo 918aa2fd3 ;; 20) echo 83e9f41b9 ;; 21) echo 9c6b744e7 ;;
-    23) echo aac623fd8 ;; 22) echo 0eddcb1fa ;; 08) echo 8817c190a ;; 10) echo 4ba5c4117 ;;
-    11) echo 5f62a90f1 ;; 24) echo f9b1bab5b ;; 12) echo be4ff9c44 ;; 04) echo e7510a238 ;;
+    18) echo a80760387 ;; 19) echo 74c5a799e ;; 20) echo 3113a2543 ;; 21) echo 8ba9bfcb2 ;;
+    23) echo 2d9485a48 ;; 22) echo 0759f26d2 ;; 08) echo 29caef3b3 ;; 10) echo 4ba5c4117 ;;
+    11) echo f904c28ab ;; 24) echo 981a0e428 ;; 12) echo be4ff9c44 ;; 04) echo 19b0b9555 ;;
   esac
 }
 # <handoff commit of the earlier round>:<path of its run.sh>
