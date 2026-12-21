@@ -314,7 +314,9 @@ def _row_rollout(env, mode: str, case):
         lora_a = torch.stack([a[:, ks].contiguous(), torch.zeros(R, k, dtype=torch.bfloat16)])
         lora_b = torch.stack([b, torch.zeros_like(b)])
         layer = types.SimpleNamespace(
-            base_layer=types.SimpleNamespace(input_is_parallel=True, _rlk_row_mode=mode)
+            base_layer=types.SimpleNamespace(
+                input_is_parallel=True, _rlk_row_mode=mode, tp_group=ex.coord()
+            )
         )
         out = full_seams.strict_forward_with_base(
             _dense_backend(), layer, xr, lambda: sm.strict_linear(xr, wr), lora_a, lora_b, (0, H)

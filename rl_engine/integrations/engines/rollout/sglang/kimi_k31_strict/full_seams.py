@@ -268,29 +268,24 @@ def _dense_lora_rows(backend: Any, t: int, device: torch.device, r: int):
 
 
 def _row_host_group(host: Any) -> Any:
-    """The coordinator of the ranks a row-parallel ``host`` is sharded over.
+    """The coordinator of the ranks a row-parallel ``host`` is sharded over (``None``: one rank).
 
-    Under DP attention (``attn_tp < tp``) attention hosts are sharded over the attention-TP
-    group and each DP group holds its own rows, while other hosts may use the whole TP group:
-    reducing an attention output over the TP group would add rows of other DP groups. So the
-    group is the one whose size is the host's ``tp_size``; no match is refused. A host with no
-    ``tp_size`` keeps the TP group. Without DP attention both groups are the same ranks."""
-    from sglang.srt.distributed import get_tp_group
-
-    tp = get_tp_group()
-    size = getattr(host, "tp_size", None)
-    if size is None or size == tp.world_size:
-        return tp
-    from sglang.srt.distributed import parallel_state as ps
-
-    getter = getattr(ps, "get_attn_tp_group", None)
-    attn = None if getter is None else getter()
-    if attn is not None and size == attn.world_size:
-        return attn
-    raise RuntimeError(
-        f"strict v4 LoRA: row host TP {size} is neither the TP group ({tp.world_size}) nor the "
-        f"attention-TP group ({None if attn is None else attn.world_size})"
-    )
+    Under DP attention attention hosts are sharded over the attention-TP group and each DP group
+    holds its own rows, while other hosts use the whole TP group: reducing an attention output
+    over the TP group would add rows of other DP groups, and hangs when one of them is idle.
+    SGLang keeps the group it sharded the host over as ``host.tp_group``; a host without one, or
+    a group that cannot communicate, is refused, never guessed."""
+    if not hasattr(host, "tp_group"):
+        raise RuntimeError(f"strict v4 LoRA: row host {type(host).__name__} has no tp_group")
+    group = host.tp_group
+    if group is None or group.world_size == 1:
+        return None
+    if getattr(group, "device_group", None) is None:
+        raise RuntimeError(
+            f"strict v4 LoRA: row host group {type(group).__name__} of {group.world_size} ranks "
+            "has no device group"
+        )
+    return group
 
 
 def strict_forward_with_base(backend: Any, layer: Any, x: torch.Tensor, base_fn: Callable[[], Any],
@@ -309,7 +304,7 @@ def strict_forward_with_base(backend: Any, layer: Any, x: torch.Tensor, base_fn:
     if is_row and mode is None:
         raise RuntimeError(f"strict v4 LoRA: row host {type(host).__name__} has no order")
     if is_row and mode == ROW_REDUCE_FIRST:
-        coord = _row_host_group(host) if getattr(host, "tp_size", 2) > 1 else None
+        coord = _row_host_group(host)
         world = 1 if coord is None else coord.world_size
         full = base if world == 1 else sm.tp_tree_all_reduce(base.contiguous(), coord.device_group)
         out = full.clone()
@@ -330,9 +325,9 @@ def strict_forward_with_base(backend: Any, layer: Any, x: torch.Tensor, base_fn:
             lo, hi = bounds[i], bounds[i + 1]
             d = sm.lora_delta(xs, lora_a[slot, i * r : (i + 1) * r], lora_b[slot, lo:hi])
             out[idx, lo:hi] = sm.lora_add(base[idx, lo:hi], d, scale)
-    if reduce and is_row and getattr(host, "tp_size", 2) > 1:
+    if reduce and is_row:
         coord = _row_host_group(host)
-        if coord.world_size > 1:
+        if coord is not None:
             out = sm.tp_tree_all_reduce(out.contiguous(), coord.device_group)
     return out
 

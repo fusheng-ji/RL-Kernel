@@ -6,7 +6,6 @@ of other DP groups."""
 
 from __future__ import annotations
 
-import sys
 import types
 
 import pytest
@@ -21,47 +20,60 @@ def _coord(world: int, name: str):
 
 
 @pytest.fixture
-def groups(monkeypatch):
-    """TP32 with attention DP4: attention-TP 8 (the full-checkpoint cell's rollout)."""
-    tp, attn = _coord(32, "tp"), _coord(8, "attn")
-    dist = types.ModuleType("sglang.srt.distributed")
-    ps = types.ModuleType("sglang.srt.distributed.parallel_state")
-    dist.get_tp_group = ps.get_tp_group = lambda: tp
-    ps.get_attn_tp_group = lambda: attn
-    dist.parallel_state = ps
-    for name in ("sglang", "sglang.srt"):
-        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
-    monkeypatch.setitem(sys.modules, "sglang.srt.distributed", dist)
-    monkeypatch.setitem(sys.modules, "sglang.srt.distributed.parallel_state", ps)
-    used: list[str] = []
+def used(monkeypatch):
+    """The groups the seam reduced over, in call order."""
+    calls: list[str] = []
 
     def reduce(t, group):
-        used.append(group)
+        calls.append(group)
         return t
 
     monkeypatch.setattr(sm, "tp_tree_all_reduce", reduce)
     monkeypatch.setattr(full_seams, "_dense_lora_rows", lambda *a: [])
-    return used
+    return calls
 
 
-def _run(tp_size: int, mode: str):
-    host = types.SimpleNamespace(input_is_parallel=True, tp_size=tp_size, _rlk_row_mode=mode)
-    base = torch.ones(3, 4, dtype=torch.bfloat16)
+def _run(mode: str, reduce: bool = True, rows: int = 3, **host_attrs):
+    """The host as SGLang's ``RowParallelLinear`` builds it: ``tp_group``, no ``tp_size``."""
+    host = types.SimpleNamespace(input_is_parallel=True, _rlk_row_mode=mode, **host_attrs)
+    base = torch.ones(rows, 4, dtype=torch.bfloat16)
     z = torch.zeros(1, 4, 2)
     return full_seams.strict_forward_with_base(
-        None, host, base, lambda: base, z, z, [0, 4], reduce=True
+        None, host, base, lambda: base, z, z, [0, 4], reduce=reduce
     )
 
 
-@pytest.mark.parametrize("mode", [full_seams.ROW_REDUCE_FIRST, full_seams.ROW_PER_RANK])
-@pytest.mark.parametrize("tp_size, expected", [(8, ["attn"]), (32, ["tp"]), (1, [])])
-def test_row_host_reduces_over_its_own_group(groups, mode, tp_size, expected):
-    _run(tp_size, mode)
-    assert groups == expected
+MODES = [full_seams.ROW_REDUCE_FIRST, full_seams.ROW_PER_RANK]
 
 
-@pytest.mark.parametrize("mode", [full_seams.ROW_REDUCE_FIRST, full_seams.ROW_PER_RANK])
-def test_unknown_shard_count_is_refused(groups, mode):
-    with pytest.raises(RuntimeError, match="neither the TP group"):
-        _run(16, mode)
-    assert groups == []
+# TP32 with attention DP4: attention-TP 8 (the full-checkpoint cell's rollout)
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    "group, expected",
+    [(_coord(8, "attn"), ["attn"]), (_coord(32, "tp"), ["tp"]), (_coord(1, "one"), []), (None, [])],
+)
+def test_row_host_reduces_over_its_own_group(used, mode, group, expected):
+    _run(mode, tp_group=group)
+    assert used == expected
+
+
+def test_attention_output_projection_never_reduces_over_the_tp_group(used):
+    """K3's MLA ``o_proj`` leaves its reduce to the layer boundary (``reduce=False``),
+    and the seam reduced it over the whole TP group; the idle DP group made no such call and
+    every later TP-wide collective was off by one."""
+    _run(full_seams.ROW_REDUCE_FIRST, reduce=False, tp_group=_coord(4, "attn"))
+    assert used == ["attn"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_host_without_a_group_is_refused(used, mode):
+    with pytest.raises(RuntimeError, match="has no tp_group"):
+        _run(mode, tp_size=8)
+    assert used == []
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_group_that_cannot_communicate_is_refused(used, mode):
+    with pytest.raises(RuntimeError, match="has no device group"):
+        _run(mode, tp_group=types.SimpleNamespace(world_size=8, rank_in_group=0))
+    assert used == []

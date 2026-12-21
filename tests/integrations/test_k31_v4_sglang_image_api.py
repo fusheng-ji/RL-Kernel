@@ -147,3 +147,14 @@ def test_real_mxfp4_moe_method_load_keeps_the_raw_bytes(monkeypatch):
     assert all(torch.equal(r, w) for r, w in zip(raw, want))
     live = {t.data_ptr() for t in layer.parameters()}
     assert not any(r.data_ptr() in live for r in raw)
+
+
+def test_attributes_the_layout_paths_read():
+    """The rank layout comes from these attributes; fakes hid a missing one."""
+    linear = pytest.importorskip("sglang.srt.layers.linear")
+    src = inspect.getsource(linear.RowParallelLinear.__init__)
+    assert "self.tp_group = " in src and "self.tp_size" not in src
+    moe = pytest.importorskip("sglang.srt.layers.moe.fused_moe_triton.layer")
+    src = inspect.getsource(moe.FusedMoE.__init__)
+    for name in ("num_experts", "moe_ep_size", "moe_ep_rank", "moe_tp_size"):
+        assert f"self.{name} = " in src, name
