@@ -12,13 +12,13 @@ file of the row). Each arm builds its own detached worktree at the exact PR head
 | 18 | #1144 | `2a06dbdad` |
 | 19 | #1145 | `19f5bd894` |
 | 20 | #1146 | `31858da96` |
-| 21 | #1147 | `4680748a4` |
-| 23 | #1148 | `69b37831f` |
-| 22 | #1150 | `8595576c8` |
+| 21 | #1147 | `5bb6a3e01` |
+| 23 | #1148 | `f4f8ebc0c` |
+| 22 | #1150 | `0d8cca865` |
 | 08 | #1151 | `29caef3b3` |
 | 10 | #1152 | `4ba5c4117` |
 | 11 | #1153 | `f904c28ab` |
-| 24 | #1154 | `2b8e2fa51` |
+| 24 | #1154 | `4759ab0ad` |
 | 12 | #1162 | `be4ff9c44` |
 | 04 (covers 07) | #1194 (and #1193) | `197b944d0` |
 | 03 (run separately) | #1195 | `b9ffc2594` |
@@ -32,7 +32,7 @@ Arm 04 compiles nothing: its head contains #1193's head `4d79f98ce`. No checkpoi
 | arms 18-12 and 04 | 1 H100, 256 GB host memory | 2.5 h |
 | arm 03 | 1 H100, 64 GB host memory, the container image of the row 03 round | 30 min |
 
-Heads updated after the third review round (the skips in arms 18-23 and 22 are the new two-GPU tests); `run.sh` differs from the dry run only in those SHAs, and the new heads
+Heads updated after the fourth review round (the skips in arms 18-23 and 22 are the new two-GPU tests); `run.sh` differs from the dry run only in those SHAs, and the new heads
 passed their tests on B200. The B200 dry run of all twelve arms (first-round heads) took 32 minutes with `ninja` on `PATH` (builds included), host peak 61 GiB. Without
 `ninja` each of the eleven builds takes about 15 minutes instead of 1: book 4 h. `MAX_JOBS=32`; a smaller step memory cap
 has killed this build before.
@@ -85,8 +85,8 @@ Every arm prints its HEAD; it must start with the SHA in the table. `build rc=0`
 | 18 | S1 22 passed, 1 skipped; S2 35 passed |
 | 19 | S1 25 passed, 1 skipped; S2 35 passed |
 | 20 | S1 25 passed, 1 skipped; S2 35 passed |
-| 21 | S1 36 passed, 1 skipped; S2 107 passed, 3 skipped |
-| 23 | S1 10 passed; S2 143 passed, 4 skipped |
+| 21 | S1 38 passed, 1 skipped; S2 107 passed, 3 skipped |
+| 23 | S1 10 passed; S2 145 passed, 4 skipped |
 | 22 | S1 30 passed, 1 skipped; S2 107 passed, 73 skipped, **7 failed** (known: `libnvrtc.so.12` lookup in `test_reproducible_norm.py`) |
 | 08 | S1a and S1b 7 passed |
 | 10 | S1a 130 passed, 11 skipped, **4 xfailed** (the `cublaslt_nosplitk` N=48 cells, `failed` before this head); S1b 91 passed, 54 skipped |
