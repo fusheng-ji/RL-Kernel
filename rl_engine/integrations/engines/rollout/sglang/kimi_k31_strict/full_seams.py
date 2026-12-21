@@ -66,6 +66,11 @@ def _on(seam: str) -> bool:
     return ctx is not None and ctx.strict and seam in ctx.impls
 
 
+# Cumulative evidence of the layout-dependent paths (readback ``v4_layout``): real and padding rows
+# the MLA seam saw, (token, slot) pairs this rank's experts ran, and its expert-parallel rank.
+LAYOUT = {"mla_rows": 0, "mla_padding_rows": 0, "expert_pairs": 0, "ep_rank": 0, "ep_size": 1}
+
+
 def _bump(seam: str) -> None:
     ctx = _CTX
     if ctx is not None and seam in ctx.impls:
@@ -610,6 +615,7 @@ def _experts_partials(
     counts = torch.bincount(key, minlength=(len(adapters) + 1) * n_local)
     active = counts.nonzero().squeeze(1)
     cnt = counts[active].cpu()  # the one host sync: group sizes
+    LAYOUT["expert_pairs"] += int(cnt.sum())
     if active.numel() == 0:
         return out.view(t, k, -1), None if inner is None else inner.view(t, k, -1), r_max
     padded = (cnt + GROUP_ROWS - 1) // GROUP_ROWS * GROUP_ROWS
@@ -693,6 +699,7 @@ def _local_expert_ids(experts: Any, ids: torch.Tensor, n_local: int) -> torch.Te
         raise RuntimeError(
             f"strict v4 moe: {n_local} experts x {ep_size} EP ranks != {host.num_experts}"
         )
+    LAYOUT["ep_rank"], LAYOUT["ep_size"] = int(host.moe_ep_rank), ep_size
     return ids - int(host.moe_ep_rank) * n_local
 
 
@@ -944,7 +951,11 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
         )
         slots = fb.req_pool_indices.tolist()
         o = q4.new_zeros((t, d.local_heads, d.v_head))  # padding rows stay zero
-        for b, r0, n in _token_requests(fb, t):
+        requests = _token_requests(fb, t)
+        real = sum(n for _, _, n in requests)
+        LAYOUT["mla_rows"] += real
+        LAYOUT["mla_padding_rows"] += t - real
+        for b, r0, n in requests:
             slot = int(slots[b])
             p = pos[r0 : r0 + n]
             lat_c[slot, p] = latent[r0 : r0 + n]

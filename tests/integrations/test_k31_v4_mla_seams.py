@@ -260,8 +260,12 @@ def test_rollout_mla_skips_dp_attention_padding(cpu_kernels, monkeypatch):
             outs.append(out[:n])
         return outs
 
+    layout = {**full_seams.LAYOUT, "mla_rows": 0, "mla_padding_rows": 0}
+    monkeypatch.setattr(full_seams, "LAYOUT", layout)
     plain, plain_bumps = run(1), bumps.count("dsa_topk")
+    assert (layout["mla_rows"], layout["mla_padding_rows"]) == (10, 0)
     padded = run(8)
+    assert (layout["mla_rows"], layout["mla_padding_rows"]) == (20, 3 + 6 + 6 + 7)
     for a, b in zip(plain, padded):
         assert torch.equal(a.view(torch.int16), b.view(torch.int16))
     assert bumps.count("dsa_topk") == 2 * plain_bumps == 14  # one per real request chunk

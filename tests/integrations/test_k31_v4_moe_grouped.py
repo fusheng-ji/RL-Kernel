@@ -115,6 +115,7 @@ def test_expert_parallel_ranks_sum_to_the_unsplit_experts(full_seams, monkeypatc
     x, ids, raw, experts, adapters = _case("cpu", 40)
     want_out, want_inner = _reference(x, ids, raw, experts, adapters)
     ep, n = 3, E // 3
+    monkeypatch.setattr(full_seams, "LAYOUT", {**full_seams.LAYOUT, "expert_pairs": 0})
     outs, inners = [], []
     for r in range(ep):
         own = slice(r * n, (r + 1) * n)
@@ -131,6 +132,8 @@ def test_expert_parallel_ranks_sum_to_the_unsplit_experts(full_seams, monkeypatc
         )
         outs.append(out)
         inners.append(inner)
+    assert full_seams.LAYOUT["expert_pairs"] == int(((ids >= 0) & (ids < E)).sum())
+    assert (full_seams.LAYOUT["ep_rank"], full_seams.LAYOUT["ep_size"]) == (ep - 1, ep)
     assert all(o.abs().sum() > 0 for o in outs)
     assert ((torch.stack(outs) != 0).any(-1).sum(0) <= 1).all()  # one owner per (token, slot)
     assert torch.equal(torch.stack(outs).sum(0), want_out)

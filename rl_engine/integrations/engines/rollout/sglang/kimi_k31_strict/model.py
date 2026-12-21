@@ -236,7 +236,7 @@ class KimiK31ForConditionalGeneration(_NativeKimiK31):
         comparator reads both sides); the SGLang ledger, its verdict and the
         provenance ride along in the same line.
         """
-        from . import provenance
+        from . import full_seams, provenance
         from .dispatch import ledger_verdict
         from .readback import contract_record
         from .seams import PENDING_GROUP, PENDING_SEAMS, SEAMS
@@ -252,6 +252,7 @@ class KimiK31ForConditionalGeneration(_NativeKimiK31):
             "forward_mode": forward_batch.forward_mode.name,
             "tokens": int(forward_batch.input_ids.shape[0]),
             "weight_version": ctx.weight_version,
+            "v4_layout": dict(full_seams.LAYOUT),
             "seam_backends": dict(ctx.impls),
             "bound_seams": list(self.rlk_seams),
             "unbound_seams": [s for s in SEAMS if s not in self.rlk_seams],

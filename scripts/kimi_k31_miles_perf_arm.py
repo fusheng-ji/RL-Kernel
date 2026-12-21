@@ -129,6 +129,15 @@ def main() -> None:
     p.add_argument("--ep", type=int, default=None, help="Megatron EP (Miles ep_size_override)")
     p.add_argument("--rollout-tp", type=int, default=None, help="SGLang TP per engine")
     p.add_argument(
+        "--rollout-ep", type=int, default=None, help="fixture only: SGLang EP per engine"
+    )
+    p.add_argument(
+        "--rollout-attn-dp",
+        type=int,
+        default=None,
+        help="fixture only: attention DP inside an engine",
+    )
+    p.add_argument(
         "--cp",
         type=int,
         choices=(1, 2),
@@ -202,7 +211,8 @@ def _full_checkpoint_args(a: argparse.Namespace, experts: int) -> Any:
 
     if experts != 896 or a.num_nodes != 4 or a.gpus_per_node != 8:
         raise SystemExit("the full-checkpoint cell is the recipe's 4 x 8 GPU, 896-expert layout")
-    if a.tp is not None or a.ep is not None or a.rollout_tp is not None:
+    layout = (a.tp, a.ep, a.rollout_tp, getattr(a, "rollout_ep", None))
+    if any(v is not None for v in (*layout, getattr(a, "rollout_attn_dp", None))):
         raise SystemExit("the full-checkpoint cell keeps the recipe's layout; drop --tp/--ep")
     recipe = Recipe32.__dataclass_fields__
     cp = getattr(a, "cp", None) or recipe["context_parallel_size"].default
@@ -247,6 +257,15 @@ def _fixture_args(a: argparse.Namespace, k3: Any, W4A16LoraArgs: Any, experts: i
     os.environ["MODEL_ARGS_NUM_LAYERS"] = str(a.layers)
 
     extra = _extra(a, experts)
+    # set only when asked for: the default launch keeps the recipe's own layout
+    rollout_layout = {
+        field: value
+        for field, value in (
+            ("rollout_ep_size", getattr(a, "rollout_ep", None)),
+            ("rollout_attn_dp_size", getattr(a, "rollout_attn_dp", None)),
+        )
+        if value is not None
+    }
     return W4A16LoraArgs(
         model_name=name,  # type: ignore[arg-type]
         hardware=a.hardware,
@@ -255,6 +274,7 @@ def _fixture_args(a: argparse.Namespace, k3: Any, W4A16LoraArgs: Any, experts: i
         tp_size_override=a.tp,
         ep_size_override=a.ep,
         rollout_tp_size=a.rollout_tp,
+        **rollout_layout,
         hf_checkpoint=str(a.model),
         data_dir=str(a.data_dir),
         model_dir=str(a.model.parent),
