@@ -767,23 +767,42 @@ def _install_moe_block(mlp: Any) -> bool:
 
 class _RequestCaches:
     """Per DSA layer: cached latent ``[slots, ctx, 576]`` and FP8 index keys, by request
-    slot and position (prefix caching is off in the strict recipe)."""
+    slot and position (prefix caching is off in the strict recipe).
+
+    The position axis grows with the largest position seen, not the pool's context length:
+    SGLang sizes ``req_to_token`` by ``--context-length`` (1,048,576 for the released
+    checkpoint), so a full-width cache is 73 GiB per layer at 65 slots (row 53 OOM).
+    Growing copies the filled prefix; reads only ever take ``[:s]``, so values are unchanged.
+    """
+
+    _ALIGN = 1024
 
     def __init__(self) -> None:
         self.layers: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
 
-    def get(self, layer_id: int, pool: torch.Tensor, latent_dim: int, idx_dim: int,
+    def get(self, layer_id: int, pool: torch.Tensor, need: int, latent_dim: int, idx_dim: int,
             k8_dtype: torch.dtype, device: torch.device):  # fmt: skip
         entry = self.layers.get(layer_id)
         slots, ctx = pool.shape
-        if entry is None or entry[0].shape[:2] != (slots, ctx):
-            entry = (
-                torch.zeros(slots, ctx, latent_dim, dtype=torch.bfloat16, device=device),
-                torch.zeros(slots, ctx, idx_dim, dtype=k8_dtype, device=device),
-                torch.zeros(slots, ctx, dtype=torch.float32, device=device),
-            )
-            self.layers[layer_id] = entry
-        return entry
+        if need > ctx:
+            raise RuntimeError(f"position {need - 1} is outside the request table ({ctx} wide)")
+        if entry is not None and entry[0].shape[0] != slots:
+            entry = None
+        have = 0 if entry is None else entry[0].shape[1]
+        if entry is not None and have >= need:
+            return entry
+        width = max(need, have + have // 2)
+        width = min(ctx, -(-width // self._ALIGN) * self._ALIGN)
+        grown = (
+            torch.zeros(slots, width, latent_dim, dtype=torch.bfloat16, device=device),
+            torch.zeros(slots, width, idx_dim, dtype=k8_dtype, device=device),
+            torch.zeros(slots, width, dtype=torch.float32, device=device),
+        )
+        if entry is not None:
+            for dst, src in zip(grown, entry):
+                dst[:, :have] = src
+        self.layers[layer_id] = grown
+        return grown
 
 
 _CACHES = _RequestCaches()
@@ -884,11 +903,17 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
         )
         fb = forward_batch
         pool = _req_to_token(fb)
+        pos = positions.long()
         lat_c, k8_c, ksc_c = _CACHES.get(
-            attn.layer_id, pool, latent.shape[1], k8.shape[1], k8.dtype, x.device
+            attn.layer_id,
+            pool,
+            int(pos.max().item()) + 1,
+            latent.shape[1],
+            k8.shape[1],
+            k8.dtype,
+            x.device,
         )
         slots = fb.req_pool_indices.tolist()
-        pos = positions.long()
         o = q4.new_empty((t, d.local_heads, d.v_head))
         for b, r0, n in _token_requests(fb, t):
             slot = int(slots[b])

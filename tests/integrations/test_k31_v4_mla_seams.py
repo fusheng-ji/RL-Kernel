@@ -196,3 +196,27 @@ def test_trainer_packed_equals_rollout_chunked_prefill_and_decode(cpu_kernels, m
         "rmsnorm": 10,
         "dsa_topk": 6,
     }
+
+
+def test_request_cache_grows_with_positions_not_context_length():
+    """The cache's position axis follows the largest position seen, so a 1M-token request table
+    does not allocate a 1M-wide cache per layer (row 53 OOM); growth keeps the filled prefix."""
+    from rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict import full_seams
+
+    caches = full_seams._RequestCaches()
+    pool = torch.zeros(3, 1 << 20, dtype=torch.int32)
+    lat, k8, ksc = caches.get(0, pool, 5, 4, 2, torch.float8_e4m3fn, torch.device("cpu"))
+    assert lat.shape == (3, 1024, 4) and k8.shape == (3, 1024, 2) and ksc.shape == (3, 1024)
+    lat[1, :5] = torch.arange(20, dtype=torch.bfloat16).view(5, 4)
+    ksc[1, :5] = torch.arange(5, dtype=torch.float32)
+    assert caches.get(0, pool, 1024, 4, 2, torch.float8_e4m3fn, torch.device("cpu"))[0] is lat
+    lat2, _, ksc2 = caches.get(0, pool, 1025, 4, 2, torch.float8_e4m3fn, torch.device("cpu"))
+    assert lat2.shape[1] == 2048  # max(1025, 1.5 x 1024) rounded up to 1024
+    assert torch.equal(lat2[1, :5], lat[1, :5]) and torch.equal(ksc2[1, :5], ksc[1, :5])
+    assert not lat2[:, 1024:].any()
+    narrow = torch.zeros(3, 16, dtype=torch.int32)
+    assert (
+        caches.get(1, narrow, 7, 4, 2, torch.float8_e4m3fn, torch.device("cpu"))[0].shape[1] == 16
+    )
+    with pytest.raises(RuntimeError, match="outside the request table"):
+        caches.get(1, narrow, 17, 4, 2, torch.float8_e4m3fn, torch.device("cpu"))
