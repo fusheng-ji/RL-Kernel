@@ -42,6 +42,7 @@ def _load_extension_config(
     monkeypatch.delenv("KERNEL_ALIGN_FORCE_SM90", raising=False)
     monkeypatch.delenv("KERNEL_ALIGN_DET_GEMM_SM90", raising=False)
     monkeypatch.delenv("KERNEL_ALIGN_MOE_SM90", raising=False)
+    monkeypatch.delenv("KERNEL_ALIGN_INT8_SM100", raising=False)
     monkeypatch.delenv("KERNEL_ALIGN_USE_FAST_MATH", raising=False)
     for name, value in (env or {}).items():
         monkeypatch.setenv(name, value)
@@ -125,6 +126,44 @@ def test_rocm_build_excludes_sm90_moe(monkeypatch) -> None:
 
     assert SM90_MOE_SOURCE not in extension["sources"]
     assert "-DRL_KERNEL_ENABLE_MOE_SM90" not in extension["extra_compile_args"]["cxx"]
+
+
+INT8_SM100_SOURCE = "csrc/cuda/gemm/int8_group_linear_sm100.cu"
+
+
+def test_default_b200_build_excludes_int8_sm100(monkeypatch) -> None:
+    (extension,) = _load_extension_config(monkeypatch, hip=None, capability=(10, 0))
+
+    assert INT8_SM100_SOURCE not in extension["sources"]
+    assert "-DRL_KERNEL_ENABLE_INT8_SM100" not in extension["extra_compile_args"]["cxx"]
+    assert "-gencode=arch=compute_100,code=sm_100" in extension["extra_compile_args"]["nvcc"]
+
+
+def test_int8_sm100_build_compiles_only_sm100a(monkeypatch) -> None:
+    (extension,) = _load_extension_config(
+        monkeypatch, hip=None, env={"KERNEL_ALIGN_INT8_SM100": "1"}, capability=(10, 0)
+    )
+    nvcc = extension["extra_compile_args"]["nvcc"]
+
+    assert INT8_SM100_SOURCE in extension["sources"]
+    assert "-DRL_KERNEL_ENABLE_INT8_SM100" in extension["extra_compile_args"]["cxx"]
+    assert "-gencode=arch=compute_100a,code=sm_100a" in nvcc
+    assert "-gencode=arch=compute_100,code=sm_100" not in nvcc
+
+
+def test_int8_sm100_build_rejects_other_gpus(monkeypatch) -> None:
+    with pytest.raises(RuntimeError, match="KERNEL_ALIGN_INT8_SM100=1 requires an SM100"):
+        _load_extension_config(
+            monkeypatch, hip=None, env={"KERNEL_ALIGN_INT8_SM100": "1"}, capability=(9, 0)
+        )
+
+
+def test_rocm_build_excludes_int8_sm100(monkeypatch) -> None:
+    (extension,) = _load_extension_config(
+        monkeypatch, hip="test", env={"KERNEL_ALIGN_INT8_SM100": "1"}
+    )
+
+    assert INT8_SM100_SOURCE not in extension["sources"]
 
 
 @pytest.mark.parametrize("hip", [None, "test"])

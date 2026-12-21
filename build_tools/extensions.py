@@ -300,8 +300,15 @@ def get_extensions():
                     "KERNEL_ALIGN_MOE_SM90=1 requires an SM90 (Hopper) build target, "
                     f"got compute capability {cc_major}.{cc_minor}"
                 )
-            if not enable_sm90 and not enable_moe_sm90:
+            enable_int8_sm100 = envs.env_flag(envs.KERNEL_ALIGN_INT8_SM100)
+            if enable_int8_sm100 and (cc_major, cc_minor) != (10, 0):
+                raise RuntimeError(
+                    "KERNEL_ALIGN_INT8_SM100=1 requires an SM100 (B200) build target, "
+                    f"got compute capability {cc_major}.{cc_minor}"
+                )
+            if not enable_sm90 and not enable_moe_sm90 and not enable_int8_sm100:
                 # SM90 build emits 90a below; mixing plain compute_90 breaks TMA ptxas.
+                # The INT8 SM100 build likewise emits 100a only.
                 nvcc_flags.append(
                     f"-gencode=arch=compute_{cc_major}{cc_minor},code=sm_{cc_major}{cc_minor}"
                 )
@@ -434,6 +441,17 @@ def get_extensions():
                     nvcc_flags.append("-DRL_KERNEL_ENABLE_SM90")
                 if "-DRL_KERNEL_ENABLE_SM90" not in cxx_flags:
                     cxx_flags.append("-DRL_KERNEL_ENABLE_SM90")
+
+            # Grouped INT8 linear (tcgen05 INT8 + TMA), bound only under
+            # RL_KERNEL_ENABLE_INT8_SM100.
+            if enable_int8_sm100:
+                cuda_sources.append("csrc/cuda/gemm/int8_group_linear_sm100.cu")
+                cxx_flags.append("-DRL_KERNEL_ENABLE_INT8_SM100")
+                arch_flag = "-gencode=arch=compute_100a,code=sm_100a"
+                if arch_flag not in nvcc_flags:
+                    nvcc_flags.append(arch_flag)
+                if "-lcuda" not in extra_link_args:
+                    extra_link_args.append("-lcuda")
 
         if is_rocm:
             nvcc_flags = _filter_rocm_incompatible_nvcc_flags(nvcc_flags)
