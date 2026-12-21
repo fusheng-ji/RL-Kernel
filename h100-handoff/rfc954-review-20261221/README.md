@@ -1,0 +1,121 @@
+# H100 handoff: RFC #954 review follow-up, 14 new PR heads (2026-12-21)
+
+## Why
+
+The review fixes of RFC RL-Align/RL-Kernel#954 moved 14 PR heads, so their H100 results no longer match the code. This
+run repeats each row's earlier H100 round at the new head. `run.sh` takes the `run.sh` of that earlier round from its
+handoff commit, unchanged except for the pinned SHA (and, for rows 08/10/11/24, which shared one script, the single test
+file of the row). Each arm builds its own detached worktree at the exact PR head.
+
+| Arm | PR | Head |
+|---|---|---|
+| 18 | #1144 | `16c917a7d` |
+| 19 | #1145 | `918aa2fd3` |
+| 20 | #1146 | `83e9f41b9` |
+| 21 | #1147 | `9c6b744e7` |
+| 23 | #1148 | `aac623fd8` |
+| 22 | #1150 | `0eddcb1fa` |
+| 08 | #1151 | `8817c190a` |
+| 10 | #1152 | `4ba5c4117` |
+| 11 | #1153 | `5f62a90f1` |
+| 24 | #1154 | `f9b1bab5b` |
+| 12 | #1162 | `be4ff9c44` |
+| 04 (covers 07) | #1194 (and #1193) | `e7510a238` |
+| 03 (run separately) | #1195 | `549947751` |
+
+Arm 04 compiles nothing: its head contains #1193's fix `4835bd1a4`. No checkpoint is needed except for arm 04.
+
+## Hardware and time
+
+| Part | Hardware | Booking |
+|---|---|---|
+| arms 18-12 and 04 | 1 H100, 256 GB host memory | 2.5 h |
+| arm 03 | 1 H100, 64 GB host memory, the container image of the row 03 round | 30 min |
+
+The B200 dry run of all twelve arms took 32 minutes with `ninja` on `PATH` (builds included), host peak 61 GiB. Without
+`ninja` each of the eleven builds takes about 15 minutes instead of 1: book 4 h. `MAX_JOBS=32`; a smaller step memory cap
+has killed this build before.
+
+**Environment.** The same H100 RL-Kernel environment as the earlier rounds (torch 2.13.0+cu130, CUDA 13.0 with
+`CUDA_HOME` set to it, Triton 3.7.1, `ninja` on `PATH`). Install nothing. One idle GPU:
+`export CUDA_VISIBLE_DEVICES=<gpu>`; no two-node pairs.
+
+**Checkpoint (arm 04).** `Qwen/Qwen3.8-27B` at revision `37561816e66b5b9153b1b64c10968c18c1e6f4a0`, the same copy as the
+rows 07/04 round (index plus shards 1, 2, 3, 16, 18). The files are data; run nothing from that directory.
+
+## Checkout and run
+
+```bash
+cd <REPO>
+R=https://github.com/fusheng-ji/RL-Kernel.git
+git fetch $R \
+  rfc954/row18-gdn-causal-conv rfc954/row19-gdn-gates-l2norm rfc954/row20-gdn-recurrence \
+  rfc954/row21-gdn-backward-pr rfc954/row23-gdn-state-lifecycle-pr rfc954/row22-gdn-gated-norm \
+  rfc954/row08-embedding-v248320 rfc954/row10-dense-gemm-shapes rfc954/row11-swiglu-ffn-17408-pr \
+  rfc954/row24-lm-head-selected-logp-pr rfc954/row12-qk-rmsnorm-d256 rfc954/row07-fixtures \
+  rfc954/row04-operator-trace rfc954/row03-framework-support-gate \
+  handoff/h100-rfc954-18-20261214 handoff/h100-rfc954-19-20261214 handoff/h100-rfc954-20-20261214 \
+  handoff/h100-rfc954-21-triton-20261214 handoff/h100-rfc954-22-20261214 handoff/h100-rfc954-23-20261215 \
+  handoff/h100-rfc954-10-11-08-24-tip-20261215 handoff/h100-rfc954-12-20261215 \
+  handoff/h100-rfc954-07-04-20261217 handoff/h100-rfc954-03-20261217
+git fetch $R handoff/h100-rfc954-review-20261221
+mkdir -p <OUT>
+git show FETCH_HEAD:h100-handoff/rfc954-review-20261221/run.sh > <OUT>/run.sh
+
+# arms 18 ... 12 and 04, one allocation
+CKPT=<CKPT> bash <OUT>/run.sh <REPO> <WORK> <OUT>/arms > <OUT>/run.log 2>&1
+
+# arm 03: the row 03 script at the new head; <WORK03> may be the earlier one (it keeps vime.sqsh)
+git worktree add --detach <RLK03> 549947751
+git show 12be80c16:h100-handoff/rfc954-03-20261217/run.sh > <OUT>/run03.sh
+bash <OUT>/run03.sh <RLK03> <WORK03> build > <OUT>/build03.log 2>&1     # CPU with network; reuses an existing image
+bash <OUT>/run03.sh <RLK03> <WORK03> gate  > <OUT>/gate03.log 2>&1      # starts its own container step on the H100
+```
+
+`<WORK>` must be empty and must not lie inside `<OUT>`.
+
+## Expected results
+
+Every arm prints its HEAD; it must start with the SHA in the table. `build rc=0`, and `tree-before.txt` /
+`tree-after.txt` are empty.
+
+| Arm | Expected on H100 |
+|---|---|
+| 18 | S1 19 passed; S2 35 passed |
+| 19 | S1 20 passed; S2 35 passed |
+| 20 | S1 21 passed; S2 35 passed |
+| 21 | S1 34 passed; S2 95 passed |
+| 23 | S1 10 passed; S2 129 passed |
+| 22 | S1 30 passed; S2 107 passed, 73 skipped, **7 failed** (known: `libnvrtc.so.12` lookup in `test_reproducible_norm.py`) |
+| 08 | S1a and S1b 7 passed |
+| 10 | S1a 130 passed, 11 skipped, **4 xfailed** (the `cublaslt_nosplitk` N=48 cells, `failed` before this head); S1b 91 passed, 54 skipped |
+| 11 | S1a 16 passed; S1b 8 passed, 8 skipped |
+| 24 | S1a and S1b 12 passed |
+| 12 | S1 46 passed; S2 about 150 passed, 73 skipped, **10 failed** (7 NVRTC as in arm 22, 2 preprocess tests that need `transformer_engine`, `test_registry_dispatches_rms_norm`) |
+| 04 | S1 75 passed; S2 both fixtures materialize and trace, `strict_*` exits 1 as intended |
+| 03 | every step `rc=0`, `gate status=0`; `vime_converters` 60, `output_gate` 50, `gdn_decode` 4 passed, `gdn_module` 27 passed 1 skipped |
+
+The numbers marked for H100 are derived from the earlier H100 rounds plus the new tests; the B200 dry run gives the same
+totals where the hardware does not differ. A different number is a result, not a reason to change anything. One B200
+run of the row 03 gate ended with status 1 because a VIME converter test hit its own 120 s subprocess timeout; if that
+happens, report it as it is.
+
+## Rules
+
+* Report failures as they are: keep the logs, change nothing, do not loosen a check.
+* One rerun at most per arm, only for a start-up failure outside the tests (a killed build, a node that never became
+  ready, an out-of-memory kill of the step), with the same SHA and settings except the step memory. Keep the first
+  attempt unedited with a `REASON.txt`. `run.sh` takes arm names, so only that arm is repeated (use a new `<WORK>`).
+* Push only the results branch `handoff/h100-rfc954-review-results-20261221`.
+* Redaction: nothing pushed may contain host names, node numbers, job ids, user names, absolute paths, IP addresses,
+  PCI ids or GPU UUIDs. Replace absolute paths with `<REPO>`, `<WORK>`, `<OUT>`, `<CKPT>`, `<ENV>` or `<HOME>`
+  (`env.txt`, `tests.txt`, `build.log` print them; `junit.xml` has a `hostname` attribute).
+* Commit with `git commit -s`. No AI attribution lines.
+
+## Return
+
+Per arm under `results/<arm>/`: `S0/` (`env.txt`, `gpus-before.txt`, `head.txt`, `tree-before.txt`, `tree-after.txt`, the
+redacted last 3 lines of `build.log`), each step's `tests.txt` and redacted `junit.xml`; for arm 04 also the
+`materialize_*.json`, `trace_*.txt` and `strict_*.txt` files; for arm 03 `gate.log`, `build.log` and `<WORK03>/out/*.log`
+(never the image or the checkpoint files). Plus `results/RESULTS.md` with one row per arm and step (passed / skipped /
+failed), the first line of every failure and every unexpected skip.
