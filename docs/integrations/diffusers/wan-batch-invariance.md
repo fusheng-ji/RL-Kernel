@@ -66,6 +66,11 @@ of a forward and 8 % of a training step.
   up to 2.0 % relative error in one LoRA tensor. It repeated exactly with the memory-efficient
   backend, whose training step takes 2.6 times (21 frames) to 4.4 times (81 frames) as long as with
   cuDNN.
+- The numbers above use the diffusers default, which keeps the timestep MLP in FP32. With every
+  parameter cast to BF16, the 1.3B model was already batch invariant on B200 without the switch, at
+  one size (10,560 tokens, batch of 4).
+- Pass contiguous inputs. A text embedding repeated with `expand` gave other bits than the same
+  values in a contiguous tensor, with and without the switch.
 - NOT RUN: H100, Wan2.2-TI2V-5B on a GPU, 14B, tensor or sequence parallelism, ROCm.
 
 Reproduce with `python -m benchmarks.models.wan.benchmark_wan_batch_invariance --help`.
