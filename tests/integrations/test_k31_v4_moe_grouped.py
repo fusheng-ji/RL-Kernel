@@ -107,6 +107,45 @@ def full_seams(monkeypatch):
     return fs
 
 
+def test_expert_parallel_ranks_sum_to_the_unsplit_experts(full_seams, monkeypatch):
+    """EP (row 53: 896 experts over 32 ranks): routed ids are global, each rank runs only its own
+    experts, and the ranks' partials sum to the unsplit result bit for bit."""
+    monkeypatch.setattr(sm, "det_tree_linear", _tree_linear)
+    monkeypatch.setattr(sm, "situ", _situ)
+    x, ids, raw, experts, adapters = _case("cpu", 40)
+    want_out, want_inner = _reference(x, ids, raw, experts, adapters)
+    ep, n = 3, E // 3
+    outs, inners = [], []
+    for r in range(ep):
+        own = slice(r * n, (r + 1) * n)
+        layer = types.SimpleNamespace(moe_ep_size=ep, moe_ep_rank=r, moe_tp_size=1, num_experts=E)
+        rank = types.SimpleNamespace(
+            base_layer=layer,
+            gate_up_lora_a_weights=experts.gate_up_lora_a_weights,
+            gate_up_lora_b_weights=experts.gate_up_lora_b_weights[:, own],
+            down_lora_a_weights=experts.down_lora_a_weights[:, own],
+        )
+        local = full_seams._local_expert_ids(rank, ids, n)
+        out, inner, _ = full_seams._experts_partials(
+            x, local, tuple(b[own] for b in raw), rank, adapters
+        )
+        outs.append(out)
+        inners.append(inner)
+    assert all(o.abs().sum() > 0 for o in outs)
+    assert ((torch.stack(outs) != 0).any(-1).sum(0) <= 1).all()  # one owner per (token, slot)
+    assert torch.equal(torch.stack(outs).sum(0), want_out)
+    assert torch.equal(torch.stack(inners).sum(0), want_inner)
+
+    single = types.SimpleNamespace(moe_ep_size=1)
+    assert full_seams._local_expert_ids(single, ids, E) is ids
+    layer.moe_tp_size = 2
+    with pytest.raises(RuntimeError, match="K-sliced"):
+        full_seams._local_expert_ids(rank, ids, n)
+    layer.moe_tp_size, layer.num_experts = 1, E + 1
+    with pytest.raises(RuntimeError, match="EP ranks"):
+        full_seams._local_expert_ids(rank, ids, n)
+
+
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
 def test_grouped_partials_equal_per_expert(full_seams, monkeypatch, device):
     if device == "cuda":

@@ -679,6 +679,23 @@ def _experts_partials(
     return out.view(t, k, -1), None if inner is None else inner.view(t, k, -1), r_max
 
 
+def _local_expert_ids(experts: Any, ids: torch.Tensor, n_local: int) -> torch.Tensor:
+    """Routed (global) expert ids -> this EP rank's local ids; other ranks' experts fall outside
+    ``[0, n_local)`` and are skipped. SGLang maps them in its token dispatcher, which the strict
+    experts bypass."""
+    host = getattr(experts, "base_layer", experts)
+    ep_size = int(getattr(host, "moe_ep_size", 1))
+    if ep_size == 1:
+        return ids
+    if int(getattr(host, "moe_tp_size", 1)) != 1:
+        raise RuntimeError("strict v4 moe: expert parallel with K-sliced experts is not supported")
+    if n_local * ep_size != int(host.num_experts):
+        raise RuntimeError(
+            f"strict v4 moe: {n_local} experts x {ep_size} EP ranks != {host.num_experts}"
+        )
+    return ids - int(host.moe_ep_rank) * n_local
+
+
 def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
     from sglang.srt.distributed import get_tp_group
 
@@ -688,7 +705,7 @@ def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
         raw = _raw_bytes(experts)
         x = hidden_states
         t = x.shape[0]
-        ids = topk_output.topk_ids.long()
+        ids = _local_expert_ids(experts, topk_output.topk_ids.long(), raw[0].shape[0])
         w = topk_output.topk_weights.float()
         k = ids.shape[1]
         # token -> (adapter slot, scale); tokens without an adapter run the base experts only
@@ -850,16 +867,28 @@ def _req_to_token(fb: Any) -> torch.Tensor:
 
 
 def _token_requests(fb: Any, t: int) -> list[tuple[int, int, int]]:
-    """``(batch row, first token, token count)`` per request in batch order."""
+    """``(batch row, first token, token count)`` per real request in batch order.
+
+    Under DP attention SGLang pads each rank's batch to a multiple of the attention TP size
+    (``ForwardBatch._pad_inputs_to_size``): the padding rows trail the real ones, carry request
+    slot 0 (reserved) and are not requests. ``_original_num_tokens`` is the count before padding.
+    """
+    real = getattr(fb, "_original_num_tokens", None)
+    real = t if real is None else int(real)
+    if real > t:
+        raise RuntimeError(f"strict v4 mla: {real} real tokens in a {t}-token batch")
+    if real == 0:
+        return []  # idle rank carrying only padding
     if fb.forward_mode.is_decode():
-        return [(b, b, 1) for b in range(t)]
+        return [(b, b, 1) for b in range(real)]
     lens = fb.extend_seq_lens_cpu
     lens = lens.tolist() if isinstance(lens, torch.Tensor) else list(lens)
     rows, start = [], 0
     for b, n in enumerate(lens):
         rows.append((b, start, int(n)))
         start += int(n)
-    assert start == t, (start, t)
+    if start != real:
+        raise RuntimeError(f"strict v4 mla: requests cover {start} of {real} real tokens (of {t})")
     return rows
 
 
@@ -914,7 +943,7 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
             x.device,
         )
         slots = fb.req_pool_indices.tolist()
-        o = q4.new_empty((t, d.local_heads, d.v_head))
+        o = q4.new_zeros((t, d.local_heads, d.v_head))  # padding rows stay zero
         for b, r0, n in _token_requests(fb, t):
             slot = int(slots[b])
             p = pos[r0 : r0 + n]

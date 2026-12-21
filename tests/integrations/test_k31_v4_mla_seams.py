@@ -220,3 +220,57 @@ def test_request_cache_grows_with_positions_not_context_length():
     )
     with pytest.raises(RuntimeError, match="outside the request table"):
         caches.get(1, narrow, 17, 4, 2, torch.float8_e4m3fn, torch.device("cpu"))
+
+
+def test_rollout_mla_skips_dp_attention_padding(cpu_kernels, monkeypatch):
+    """DP attention pads a rank's batch to a multiple of the attention TP size (row 53: one real
+    token in an 8-row batch). Padding rows are no requests: the real rows keep the unpadded bits,
+    in extend, decode and a decode batch relabelled as 1-token extends, and nothing is cached for
+    them."""
+    from rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict import full_seams
+
+    _install_forward_context(monkeypatch)
+    monkeypatch.setattr(full_seams, "_on", lambda seam: True)
+    bumps: list[str] = []
+    monkeypatch.setattr(full_seams, "_bump", bumps.append)
+    fwd = full_seams._strict_mla_forward(
+        _rollout_attn(_weights()), lambda *a, **k: pytest.fail("native ran")
+    )
+    x = torch.randn(10, H, generator=torch.Generator().manual_seed(3)).to(torch.bfloat16)
+    pool = torch.zeros(4, 16, dtype=torch.int32)
+    steps = [  # mode, slots, extend lengths, positions, rows of x
+        ("extend", [2, 1], [3, 2], [0, 1, 2, 0, 1], slice(0, 5)),
+        ("decode", [2, 1], None, [3, 2], slice(5, 7)),
+        ("extend", [2, 1], [1, 1], [4, 3], slice(7, 9)),
+        ("extend", [1], [1], [4], slice(9, 10)),
+    ]
+
+    def run(pad_to: int) -> list[torch.Tensor]:
+        monkeypatch.setattr(full_seams, "_CACHES", full_seams._RequestCaches())
+        outs = []
+        for mode, slots, lens, pos, rows in steps:
+            h, n = x[rows], len(pos)
+            extra = -n % pad_to
+            junk = torch.full((extra, H), 7.0, dtype=torch.bfloat16)
+            row_pad = extra if mode == "decode" else 0
+            batch = _batch(mode, slots + [0] * row_pad, lens, pool)
+            batch._original_num_tokens = n
+            out = fwd(torch.tensor(pos + [0] * extra), torch.cat([h, junk]), batch)
+            assert out.shape[0] == n + extra and torch.isfinite(out).all()
+            outs.append(out[:n])
+        return outs
+
+    plain, plain_bumps = run(1), bumps.count("dsa_topk")
+    padded = run(8)
+    for a, b in zip(plain, padded):
+        assert torch.equal(a.view(torch.int16), b.view(torch.int16))
+    assert bumps.count("dsa_topk") == 2 * plain_bumps == 14  # one per real request chunk
+    assert not full_seams._CACHES.layers[3][0][0].any()  # slot 0 (padding) never written
+
+    idle = _batch("extend", [0], [8], pool)
+    idle._original_num_tokens = 0
+    assert full_seams._token_requests(idle, 8) == []
+    short = _batch("extend", [1], [2], pool)
+    short._original_num_tokens = 3
+    with pytest.raises(RuntimeError, match="cover 2 of 3 real tokens"):
+        full_seams._token_requests(short, 8)
