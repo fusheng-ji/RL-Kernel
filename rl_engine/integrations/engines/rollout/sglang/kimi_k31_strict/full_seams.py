@@ -68,7 +68,14 @@ def _on(seam: str) -> bool:
 
 # Cumulative evidence of the layout-dependent paths (readback ``v4_layout``): real and padding rows
 # the MLA seam saw, (token, slot) pairs this rank's experts ran, and its expert-parallel rank.
-LAYOUT = {"mla_rows": 0, "mla_padding_rows": 0, "expert_pairs": 0, "ep_rank": 0, "ep_size": 1}
+LAYOUT = {
+    "mla_rows": 0,
+    "mla_padding_rows": 0,
+    "expert_pairs": 0,
+    "ep_rank": 0,
+    "ep_size": 1,
+    "row_lora_tp": 0,
+}
 
 
 def _bump(seam: str) -> None:
@@ -217,7 +224,8 @@ def _check_ar_fusion_off() -> None:
 #: How Miles adds each row-parallel adapter, per SGLang host: ``reduce_first`` (``LoRALinear``
 #: ROW: MLA ``o_proj``, dense / shared ``down_proj``) completes ``A x`` over TP, then adds
 #: ``s B (A x)`` to the reduced base; ``per_rank`` (``LoRAUnreducedRowLinear``: KDA ``o_proj``)
-#: adds each rank's ``s B (A_r x_r)`` to its partial before the reduce.
+#: adds ``s B (A_r x_r)`` to the partial before the reduce, per canonical K slice so that the
+#: bits do not depend on the TP size (:func:`strict_math.row_lora_partial`, on both sides).
 ROW_REDUCE_FIRST = "reduce_first"
 ROW_PER_RANK = "per_rank"
 
@@ -319,6 +327,20 @@ def strict_forward_with_base(backend: Any, layer: Any, x: torch.Tensor, base_fn:
         # the caller still reduces this output: the other ranks contribute exact zeros
         return torch.zeros_like(out)
     out = base.clone()
+    if is_row and rows:
+        coord = _row_host_group(host)
+        world = 1 if coord is None else coord.world_size
+        w = host.weight
+        if w.dtype != torch.bfloat16 or w.dim() != 2 or getattr(host, "bias", None) is not None:
+            raise RuntimeError(
+                f"strict v4 LoRA: per-rank row host {type(host).__name__} is not BF16"
+            )
+        LAYOUT["row_lora_tp"] = world  # TP size the per-slice KDA adapter ran at
+        for slot, scale, idx in rows:
+            out[idx] = sm.row_lora_partial(
+                x[idx], w, lora_a[slot, :r], lora_b[slot, bounds[0] : bounds[1]], scale, world
+            )
+        rows = []
     for slot, scale, idx in rows:
         xs = x[idx]
         for i in range(len(bounds) - 1):

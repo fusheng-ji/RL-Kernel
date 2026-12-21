@@ -29,7 +29,9 @@ counts a visit in the trainer readback. Under ``v1``-``v3`` (or a ``native`` ove
 function runs and counts a ``native`` visit, so a run shows which seams it reached.
 
 LoRA: the dense adapters (Miles' native LoRA: ``F.linear`` down / up, ``torch.add(alpha=s)``)
-already run on the strict ``gemm`` / ``tp_reduce`` seams; the routed-expert adapters are applied
+already run on the strict ``gemm`` / ``tp_reduce`` seams, except the KDA ``out_proj`` adapter,
+which joins its host before the TP reduce and is added per canonical K slice instead of per rank
+(:func:`_hook_miles_lora`: same bits at every TP size); the routed-expert adapters are applied
 inside the strict MoE block (:func:`_expert_lora`) in the same order. The SGLang seams follow
 each layer's order (``full_seams``). Known limits: single-adapter only, no LoRA dropout, CP > 1 is
 refused by the MLA block, and backward passes are autograd-correct but not strict.
@@ -51,8 +53,9 @@ TE_EXT = "megatron.core.extensions.transformer_engine"
 MEGATRON_MAPPINGS = "megatron.core.tensor_parallel.mappings"
 MEGATRON_MOE_LAYER = "megatron.core.transformer.moe.moe_layer"
 MEGATRON_LM_HEAD = "megatron.core.transformer.linear_cross_entropy"
+MILES_LORA_LINEAR = "miles.backends.megatron_utils.lora.native.modules.linear"
 
-TARGETS = (TE_EXT, MEGATRON_MAPPINGS, MEGATRON_MOE_LAYER, MEGATRON_LM_HEAD)
+TARGETS = (TE_EXT, MEGATRON_MAPPINGS, MEGATRON_MOE_LAYER, MEGATRON_LM_HEAD, MILES_LORA_LINEAR)
 
 _PATCHED = "_rlk_k31_native"
 _F_LINEAR_NATIVE = torch.nn.functional.linear
@@ -513,11 +516,61 @@ def _hook_lm_head(module: Any) -> None:
     cls.forward = forward
 
 
+# ------------------------------------------------------------------ gemm: KDA out_proj LoRA
+
+
+def _hook_miles_lora(module: Any) -> None:
+    """``LoRAUnreducedRowLinear`` (KDA ``out_proj``) rounds ``base + delta`` once per TP rank, so
+    its bits follow the TP size. Miles calls ``bind_host`` right after it made the adapter part of
+    the host's forward: wrap that forward with the TP-independent order."""
+    cls = module.LoRAUnreducedRowLinear
+    native_bind = cls.bind_host
+    if hasattr(native_bind, _PATCHED):
+        return
+
+    @functools.wraps(native_bind)
+    def bind_host(self, host):
+        native_bind(self, host)
+        composed = host.forward
+
+        def forward(x, *args, **kwargs):
+            w = host.weight
+            if (
+                x.dtype != torch.bfloat16
+                or w.dtype != torch.bfloat16
+                or args
+                or kwargs
+                or not _active("gemm")
+            ):
+                return composed(x, *args, **kwargs)
+            if getattr(host, "bias", None) is not None:
+                raise RuntimeError("strict Kimi-K3.1 LoRA: out_proj with a bias is not supported")
+            lora = self.context.lora
+            if lora.dropout and host.training:
+                raise RuntimeError("strict Kimi-K3.1 LoRA: dropout is not supported")
+            _visit("gemm", "LoRAUnreducedRowLinear")
+            return sm.row_lora_partial(
+                x,
+                w,
+                getattr(self, f"{self.param_prefix}_A"),
+                getattr(self, f"{self.param_prefix}_B"),
+                float(lora.scale),
+                int(self.context.tp_size),
+            )
+
+        setattr(forward, _PATCHED, composed)
+        host.forward = forward
+
+    setattr(bind_host, _PATCHED, native_bind)
+    cls.bind_host = bind_host
+
+
 HOOKS: dict[str, Callable[[Any], None]] = {
     TE_EXT: _hook_te,
     MEGATRON_MAPPINGS: _hook_mappings,
     MEGATRON_MOE_LAYER: _hook_moe_layer,
     MEGATRON_LM_HEAD: _hook_lm_head,
+    MILES_LORA_LINEAR: _hook_miles_lora,
 }
 
 __all__ = ["HOOKS", "TARGETS", "hook_k31_model", "make_forward_mla", "make_moe_forward"]

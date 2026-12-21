@@ -253,7 +253,7 @@ def test_routed_expert_lora_sabotage_is_caught(env, monkeypatch):
 
 
 # ----------------------------------------------------------------------------- dense adapters
-H, N, K = 64, 96, 128
+H, N, K = 64, 96, 512  # K: 8 canonical slices of two 32-wide leaves
 
 
 def _dense_backend():
@@ -315,7 +315,7 @@ def _row_rollout(env, mode: str, case):
         lora_b = torch.stack([b, torch.zeros_like(b)])
         layer = types.SimpleNamespace(
             base_layer=types.SimpleNamespace(
-                input_is_parallel=True, _rlk_row_mode=mode, tp_group=ex.coord()
+                input_is_parallel=True, _rlk_row_mode=mode, tp_group=ex.coord(), weight=wr
             )
         )
         out = full_seams.strict_forward_with_base(
@@ -354,22 +354,101 @@ def test_row_reduce_first_lora_matches_miles_lora_linear(env):
     assert not torch.equal(_bits(_row_rollout(env, ROW_PER_RANK, case)[0]), _bits(want))
 
 
-def test_row_per_rank_lora_matches_miles_unreduced_row(env):
+def _miles_unreduced_row(case, tp: int, *, per_rank: bool = False):
+    """The KDA ``o_proj`` output of a trainer at TP ``tp``: the strict per-slice partial of every
+    rank, then the reduce. ``per_rank``: Miles' own order, ``bf16(base_r + s B (A_r x_r))``."""
+    x, wt, a, b = case
+    k = K // tp
+    parts = []
+    for r in range(tp):
+        ks = slice(r * k, (r + 1) * k)
+        xr, wr, ar = x[:, ks].contiguous(), wt[:, ks].contiguous(), a[:, ks].contiguous()
+        p = sm.strict_linear(xr, wr)
+        if per_rank:
+            p[ROWS] = sm.lora_add(p[ROWS], sm.lora_delta(xr[ROWS], ar, b), SCALE)
+        else:
+            p[ROWS] = sm.row_lora_partial(xr[ROWS], wr, ar, b, SCALE, tp)
+        parts.append(p)
+    return sm.fixed_tree(parts)
+
+
+def test_row_per_rank_lora_does_not_depend_on_the_tp_size(env):
+    """Trainer TP8, rollout attention TP4. Equal while ``B`` is zero, not after."""
+    case = _row_case(3)
+    want = _miles_unreduced_row(case, 8)
+    # one slice per rank at the canonical TP: Miles' order, so TP8 runs keep their bits
+    assert torch.equal(_bits(want), _bits(_miles_unreduced_row(case, 8, per_rank=True)))
+    for tp in (1, 2, 4):
+        assert torch.equal(_bits(_miles_unreduced_row(case, tp)), _bits(want))
+        # sabotage: the per-rank order rounds elsewhere at any other TP size
+        assert not torch.equal(_bits(_miles_unreduced_row(case, tp, per_rank=True)), _bits(want))
+        zero_b = (*case[:3], torch.zeros_like(case[3]))
+        assert torch.equal(
+            _bits(_miles_unreduced_row(zero_b, tp, per_rank=True)),
+            _bits(_miles_unreduced_row(zero_b, 8)),
+        )
+
+
+def test_row_per_rank_lora_rollout_tp2_equals_trainer_tp8(env):
     from rl_engine.integrations.engines.rollout.sglang.kimi_k31_strict.full_seams import (
         ROW_PER_RANK,
     )
 
-    case = x, wt, a, b = _row_case(3)
-    # Miles LoRAUnreducedRowLinear (KDA o_proj): each rank adds s B (A_r x_r), then the reduce
-    k = K // TP
-    parts = []
-    for r, p in enumerate(_partials(x, wt)):
-        p = p.clone()
-        d = sm.lora_delta(
-            x[ROWS, r * k : (r + 1) * k].contiguous(), a[:, r * k : (r + 1) * k].contiguous(), b
-        )
-        p[ROWS] = torch.add(p[ROWS], d, alpha=SCALE)
-        parts.append(p)
-    want = sm.fixed_tree(parts)
+    case = _row_case(3)
+    want = _miles_unreduced_row(case, 8)
     for got in _row_rollout(env, ROW_PER_RANK, case):
         assert torch.equal(_bits(got), _bits(want))
+
+
+def test_row_lora_refuses_layouts_without_canonical_slices(env):
+    x, wt, a, b = _row_case(4)
+    with pytest.raises(ValueError, match="does not divide"):
+        sm.row_lora_partial(x, wt, a, b, SCALE, 16)
+    with pytest.raises(ValueError, match="leaf-aligned"):
+        sm.row_lora_partial(x[:, :128], wt[:, :128], a[:, :128], b, SCALE, 1)
+
+
+@pytest.mark.parametrize("tp", [4, 8])
+def test_trainer_hook_replaces_the_per_rank_order(env, monkeypatch, tp):
+    """``_hook_miles_lora`` on a stand-in with Miles' attach order: wrap the host, then bind it."""
+    from rl_engine.integrations.orchestrators.miles.kimi_k31_megatron import strict_full
+
+    visits: list[str] = []
+    monkeypatch.setattr(strict_full, "_active", lambda op: True)
+    monkeypatch.setattr(strict_full, "_visit", lambda op, entry, **k: visits.append(entry))
+
+    class LoRAUnreducedRowLinear:
+        param_prefix = "o"
+
+        def __init__(self, a, b):
+            self.o_A, self.o_B = a, b
+            lora = types.SimpleNamespace(scale=SCALE, dropout=0.0)
+            self.context = types.SimpleNamespace(lora=lora, tp_size=tp)
+
+        def bind_host(self, host):
+            self.host = host
+
+    module = types.SimpleNamespace(LoRAUnreducedRowLinear=LoRAUnreducedRowLinear)
+    strict_full._hook_miles_lora(module)
+    strict_full._hook_miles_lora(module)  # idempotent
+
+    x, wt, a, b = _row_case(5)
+    k = K // tp
+    xr, wr, ar = (t[:, :k].contiguous() for t in (x, wt, a))
+    b = b.clone().requires_grad_(True)
+    host = torch.nn.Linear(k, H, bias=False, dtype=torch.bfloat16)
+    host.weight = torch.nn.Parameter(wr, requires_grad=False)
+    native = host.forward
+    host.forward = lambda x: native(x) + 1000  # Miles' composed forward: must not run
+    LoRAUnreducedRowLinear(ar, b).bind_host(host)
+    out = host(xr.view(T, 1, k))  # [s, b, K_r], as the trainer calls it
+    want = sm.row_lora_partial(xr, wr, ar, b.detach(), SCALE, tp)
+    assert torch.equal(_bits(out.view(T, H).detach()), _bits(want))
+    assert visits == ["LoRAUnreducedRowLinear"]
+    out.float().sum().backward()
+    # d/dB sum(s B A x) = s * 1 (A x)^T, whatever the slicing
+    grad = SCALE * (xr.float() @ ar.float().t()).sum(0).expand(H, R)
+    assert torch.allclose(b.grad.float(), grad, rtol=0.1, atol=0.5)
+
+    monkeypatch.setattr(strict_full, "_active", lambda op: False)
+    assert host(xr).float().min() > 500  # native mode: Miles' forward untouched

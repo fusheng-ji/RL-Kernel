@@ -67,6 +67,7 @@ BINDING_TARGETS = (
     "megatron.core.tensor_parallel.mappings",
     "megatron.core.transformer.moe.moe_layer",
     "megatron.core.transformer.linear_cross_entropy",
+    "miles.backends.megatron_utils.lora.native.modules.linear",
 )
 PERF_PROBE = "rl_engine.integrations.orchestrators.miles.kimi_k31_megatron.perf_probe"
 # Mirrors perf_probe.TARGETS (checked by tests).

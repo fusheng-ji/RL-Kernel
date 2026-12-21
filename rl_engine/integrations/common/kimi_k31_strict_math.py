@@ -656,6 +656,37 @@ def lora_delta(x: Tensor, a: Tensor, b: Tensor) -> Tensor:
     return strict_linear(strict_linear(x, a), b)
 
 
+def row_lora_partial(
+    x: Tensor, w: Tensor, a: Tensor, b: Tensor, scale: float, world: int
+) -> Tensor:
+    """This rank's partial of a row-parallel host whose adapter joins *before* the TP reduce
+    (Miles ``LoRAUnreducedRowLinear``: KDA ``o_proj``), with bits that do not depend on ``world``.
+
+    ``bf16(base_r + s B (A_r x_r))`` rounds once per rank, so a trainer and a rollout with
+    different (attention) TP sizes disagree as soon as ``B`` is nonzero. The add is therefore done
+    per canonical K slice (:data:`CANONICAL_TP` over the full K) and the slices are summed with
+    the fixed tree, which the TP reduce then continues. ``world == CANONICAL_TP`` is one slice per
+    rank: the per-rank order itself. ``x [..., K_r]``, ``w [N, K_r]``, ``a [r, K_r]``, ``b [N, r]``.
+    """
+    k = x.shape[-1]
+    if world < 1 or CANONICAL_TP % world:
+        raise ValueError(f"row LoRA: TP {world} does not divide the canonical {CANONICAL_TP}")
+    slices = CANONICAL_TP // world
+    if w.shape[1] != k or a.shape[1] != k or k % (slices * K_TREE_LEAF):
+        raise ValueError(
+            f"row LoRA: K {k} (w {tuple(w.shape)}, a {tuple(a.shape)}) has no {slices} "
+            f"leaf-aligned slices"
+        )
+    width = k // slices
+    parts = []
+    for i in range(slices):
+        xs = x.narrow(-1, i * width, width).contiguous()
+        ws = w.narrow(1, i * width, width).contiguous()
+        as_ = a.narrow(1, i * width, width).contiguous()
+        parts.append(lora_add(strict_linear(xs, ws), lora_delta(xs, as_, b), scale))
+    return fixed_tree(parts)
+
+
 def is_pow2(v: float) -> bool:
     """``v`` is a power of two: a pre-scaled BF16 ``B`` (SGLang's MoE buffers) divides back
     exactly, and ``det(x, s B) == s det(x, B)`` bit for bit."""
