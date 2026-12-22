@@ -628,20 +628,11 @@ def _group_lora(experts: Any, slot: int, scale: float, e: torch.Tensor) -> sm.Ex
     return lora
 
 
-GROUP_ROWS = 128  # det-GEMM M tile: every group is padded to whole tiles
 GROUP_CHUNK = 128  # groups per dequant / GEMM pass (bounds the BF16 expert copies)
 
 
 def _bf16(t: torch.Tensor) -> torch.Tensor:
     return t if t.dtype == torch.bfloat16 else t.to(torch.bfloat16)
-
-
-def _dequant(packed: torch.Tensor, scale: torch.Tensor, cols: int) -> torch.Tensor:
-    """``[G, rows, cols]`` BF16 experts: the LUT dequant is elementwise, so stacking the
-    experts' rows gives each expert's own dequant bit for bit."""
-    g, rows = packed.shape[:2]
-    flat = sm.dequant_mxfp4(packed.reshape(g * rows, -1), scale.reshape(g * rows, -1), cols)
-    return flat.view(g, rows, cols)
 
 
 @sm.traced("experts")
@@ -656,7 +647,8 @@ def _experts_partials(
 
     Pairs are grouped by (adapter, expert): adapter groups first (adapter order), then the
     base-only tokens; inside a group, ascending (token, slot). Each group's rows are padded to
-    whole 128-row tiles, so a grouped det-GEMM row has the bits of the per-expert det-GEMM
+    whole tiles of the grouped kernel (none off SM90), so a grouped det-GEMM row has the bits of
+    the per-expert det-GEMM
     (rows never mix; the kernel and its K-tree are the per-expert ones). Returns the K-slice
     partials ``out [t, k, latent]`` of ``w2 act`` and ``inner [t, k, r]`` of ``a2 act`` (per
     (token, slot); zeros for other ranks' experts), and ``r``."""
@@ -691,7 +683,8 @@ def _experts_partials(
     LAYOUT["expert_pairs"] += int(cnt.sum())
     if active.numel() == 0:
         return out.view(t, k, -1), None if inner is None else inner.view(t, k, -1), r_max
-    padded = (cnt + GROUP_ROWS - 1) // GROUP_ROWS * GROUP_ROWS
+    tile = sm.group_row_tile()
+    padded = (cnt + tile - 1) // tile * tile
     start_p = torch.cumsum(padded, 0) - padded
     start_c = torch.cumsum(cnt, 0) - cnt
     gid = torch.repeat_interleave(torch.arange(len(cnt)), cnt).to(dev)
@@ -715,7 +708,7 @@ def _experts_partials(
         )
         e = g_expert[c0:c1]
         xc = xp[r0:r1]
-        gu = sm.det_grouped_linear(xc, _dequant(w13[e], s13[e], latent), rg)
+        gu = sm.det_grouped_linear(xc, sm.dequant_mxfp4_experts(w13, s13, e, latent), rg)
         # adapter groups: the gate/up delta before SiTU (Miles' fc1 order), per adapter run
         lo_g = c0
         while lo_g < c1 and g_adapter[lo_g] < len(adapters):
@@ -737,7 +730,7 @@ def _experts_partials(
             gu[a0:a1] = sm.lora_add(gu[a0:a1], d, scale)
             lo_g = hi_g
         act = sm.situ(gu, sm.SITU_BETA, sm.SITU_LINEAR_BETA)
-        yp[r0:r1] = sm.det_grouped_linear(act, _dequant(w2[e], s2[e], inter), rg)
+        yp[r0:r1] = sm.det_grouped_linear(act, sm.dequant_mxfp4_experts(w2, s2, e, inter), rg)
         if ip is not None:
             lo_g = c0
             while lo_g < c1 and g_adapter[lo_g] < len(adapters):

@@ -187,24 +187,37 @@ class _StrictLinearFn(torch.autograd.Function):
         return dx, dw
 
 
+@functools.lru_cache(maxsize=None)
+def group_row_tile() -> int:
+    """Rows each group of :func:`det_grouped_linear` is padded to. The SM90 kernel needs whole
+    128-row tiles; every other kernel takes any row count, and padding would only be computed
+    and thrown away. Rows never mix, so the padding changes no bit."""
+    if not torch.cuda.is_available():
+        return 1
+    from rl_engine.backends.extension import _C
+
+    return int(_C.det_gemm_group_row_tile())
+
+
 @traced("grouped_gemm")
 def det_grouped_linear(x: Tensor, w: Tensor, row_group: Tensor) -> Tensor:
     """Row ``r`` of ``x [R, K]`` times ``w[row_group[r]] [N, K]^T`` (BF16 in / out).
 
-    ``R`` is a multiple of 128 and every 128-row tile belongs to one group (callers pad each
-    group). Each row has the bits of :func:`det_tree_linear` on its group's rows: the CUDA
-    kernel is the det-GEMM tile with a per-tile B offset, and its kernel choice mirrors the
-    plain call. Off the GPU it is that per-group loop."""
+    ``R`` is a multiple of :func:`group_row_tile` and every tile of that many rows belongs to
+    one group (callers pad each group). Each row has the bits of :func:`det_tree_linear` on its
+    group's rows: the CUDA kernel is the det-GEMM with a per-group B offset, and its kernel
+    choice mirrors the plain call. Off the GPU it is that per-group loop."""
     if x.dtype != torch.bfloat16 or w.dtype != torch.bfloat16:
         raise TypeError(f"det_grouped_linear takes BF16, got {x.dtype} x {w.dtype}")
     if x.shape[1] % K_TREE_LEAF or canonical_k_chunks(x.shape[1]) != 1:
         raise ValueError(f"det_grouped_linear: K={x.shape[1]} needs the single-chunk K-tree")
-    if x.shape[0] % 128:
-        raise ValueError(f"det_grouped_linear: {x.shape[0]} rows are not 128-padded")
     if not x.is_cuda:
         out = x.new_empty((x.shape[0], w.shape[1]))
-        for t0 in range(0, x.shape[0], 128):
-            out[t0 : t0 + 128] = det_tree_linear(x[t0 : t0 + 128], w[int(row_group[t0])])
+        groups, runs = torch.unique_consecutive(row_group, return_counts=True)
+        r0 = 0
+        for g, n in zip(groups.tolist(), runs.tolist()):
+            out[r0 : r0 + n] = det_tree_linear(x[r0 : r0 + n], w[g])
+            r0 += n
         return out
     from rl_engine.backends.extension import _C
 
@@ -745,7 +758,35 @@ def _byte_lut(device: torch.device) -> Tensor:
 @traced("dequant_mxfp4")
 def dequant_mxfp4(packed: Tensor, scale: Tensor, cols: int) -> Tensor:
     """BF16 ``[rows, cols]`` from MXFP4 ``packed [rows, cols / 2]`` (low nibble first) and E8M0
-    ``scale [rows, cols / 32]``: ``E2M1 x 2^(scale - 127)``, exact in BF16 (#1040 LUT version)."""
+    ``scale [rows, cols / 32]``: ``E2M1 x 2^(scale - 127)``, exact in BF16."""
+    if packed.is_cuda:
+        first = torch.zeros(1, dtype=torch.long, device=packed.device)
+        return _dequant_mxfp4_cuda(packed[None], scale[None], first, cols)[0]
+    return dequant_mxfp4_reference(packed, scale, cols)
+
+
+@traced("dequant_mxfp4")
+def dequant_mxfp4_experts(packed: Tensor, scale: Tensor, experts: Tensor, cols: int) -> Tensor:
+    """``[G, rows, cols]`` BF16 of ``experts [G]`` out of ``packed [E, rows, cols / 2]``: each
+    expert's :func:`dequant_mxfp4`, stacked (elementwise, so stacking changes no bit)."""
+    if packed.is_cuda:
+        return _dequant_mxfp4_cuda(packed, scale, experts, cols)
+    g, rows = experts.shape[0], packed.shape[1]
+    flat_p = packed[experts].reshape(g * rows, -1)
+    flat_s = scale[experts].reshape(g * rows, -1)
+    return dequant_mxfp4_reference(flat_p, flat_s, cols).view(g, rows, cols)
+
+
+def _dequant_mxfp4_cuda(packed: Tensor, scale: Tensor, experts: Tensor, cols: int) -> Tensor:
+    from rl_engine.backends.extension import _C
+
+    if packed.shape[-1] * 2 != cols:
+        raise ValueError(f"MXFP4 rows of {packed.shape[-1]} bytes do not hold {cols} elements")
+    return _C.k31_mxfp4_dequant(packed.view(torch.uint8), scale.view(torch.uint8), experts.long())
+
+
+def dequant_mxfp4_reference(packed: Tensor, scale: Tensor, cols: int) -> Tensor:
+    """The PyTorch LUT version (#1040), the reference of the CUDA kernel."""
     rows = packed.shape[0]
     elems = _byte_lut(packed.device)[packed.long()].reshape(rows, cols // 32, 32)
     sc = torch.ldexp(
@@ -937,10 +978,13 @@ __all__ = [
     "canonical_rmsnorm",
     "combine_slots",
     "dequant_mxfp4",
+    "dequant_mxfp4_experts",
+    "dequant_mxfp4_reference",
     "det_tree_linear",
     "expert_mlp",
     "expert_plan",
     "fixed_tree",
+    "group_row_tile",
     "indexer_logits_rows",
     "indexer_logits_tree",
     "indexer_payload",

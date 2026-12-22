@@ -259,6 +259,8 @@ torch::Tensor det_gemm_fwd(torch::Tensor a, torch::Tensor b);
 torch::Tensor det_gemm_fwd_rhs_transposed(torch::Tensor a, torch::Tensor bt);
 torch::Tensor det_gemm_grouped_rhs_transposed(torch::Tensor a, torch::Tensor bt,
                                               torch::Tensor row_group);
+int64_t det_gemm_group_row_tile();
+torch::Tensor det_gemm_naive_rhs_transposed(torch::Tensor a, torch::Tensor bt);
 torch::Tensor det_gemm_da(torch::Tensor dc, torch::Tensor b);
 torch::Tensor det_gemm_db(torch::Tensor a, torch::Tensor dc);
 torch::Tensor det_gemm_db_transposed(torch::Tensor a, torch::Tensor dc);
@@ -829,6 +831,9 @@ torch::Tensor k31_grouped_expert_lora_down_cuda(torch::Tensor x, torch::Tensor l
 torch::Tensor k31_grouped_expert_lora_up_add_cuda(torch::Tensor y_base, torch::Tensor h,
                                                   torch::Tensor lora_b, torch::Tensor expert_ids,
                                                   double scale);
+// Kimi-K3.1 MXFP4 -> BF16 of indexed experts (csrc/cuda/quant/k31_mxfp4_dequant.cu)
+torch::Tensor k31_mxfp4_dequant_cuda(torch::Tensor packed, torch::Tensor scale,
+                                     torch::Tensor index);
 // DSv4 selected-token log-probability (csrc/cuda/logprob/dsv4_logprob.cu)
 std::vector<torch::Tensor> dsv4_logprob_tile_stats(torch::Tensor z, int64_t tile_len,
                                                    double temperature);
@@ -1139,6 +1144,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
           "Kimi-K3.1 batch-invariant grouped routed-expert LoRA down projection h = BF16(x @ A[e]^T)");
     m.def("k31_grouped_expert_lora_up_add", &k31_grouped_expert_lora_up_add_cuda,
           "Kimi-K3.1 batch-invariant grouped routed-expert LoRA up projection + residual epilogue");
+    m.def("k31_mxfp4_dequant", &k31_mxfp4_dequant_cuda,
+          "Kimi-K3.1 MXFP4 -> BF16 [G,R,C] of the experts index[G]");
 #endif
 
 #if defined(__CUDACC__) || defined(KERNEL_ALIGN_WITH_SM90)
@@ -1360,6 +1367,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         "det_gemm_grouped_rhs_transposed",
         &det_gemm_grouped_rhs_transposed,
         "Grouped batch-invariant deterministic GEMM: row r uses Bt[row_group[r]] (BF16)");
+    m.def("det_gemm_group_row_tile", &det_gemm_group_row_tile,
+          "Rows per group tile the grouped GEMM needs on this device (1: no padding)");
+    m.def("det_gemm_naive_rhs_transposed", &det_gemm_naive_rhs_transposed,
+          "Scalar reference of det_gemm_fwd_rhs_transposed (tests)");
     m.def("det_gemm_da", &det_gemm_da, "Batch-invariant deterministic GEMM backward dA (dC@B^T)");
     m.def("det_gemm_db", &det_gemm_db, "Batch-invariant deterministic GEMM backward dB (A^T@dC)");
     m.def(

@@ -172,6 +172,87 @@ __global__ void det_gemm_naive_grouped(const nv_bf16* __restrict__ A,
       __float2bfloat16(__bfloat162float(k_tree_naive(a_row, b_col, N, K)));
 }
 
+// The same sums as det_gemm_naive with the K tree spread over threads, for a physical Bt[N,K].
+//
+// det_gemm_naive walks all of K in one thread per output element, so a call costs K dependent
+// loads however few rows it has.  When every midpoint split is even, the tree is 2^d leaves of
+// one width w (16..32) under an adjacent-pair tree: here each lane sums one leaf (the same FP32
+// FMA chain, rounded to BF16) and the pairs are added with the same BF16-rounded node.  Same
+// leaves, same nodes, same roundings: the bits of det_gemm_naive.
+//
+// One CTA owns one row and TREE_COLS columns; ``row_group`` (optional) picks the row's
+// Bt[g] of a stacked Bt[G,N,K], so rows of any number of groups need no padding.
+constexpr int TREE_THREADS = 256;
+constexpr int TREE_WARPS = TREE_THREADS / 32;
+constexpr int TREE_COLS = 32;
+constexpr int TREE_MAX_SUBTREES = 32;  // 32 warps' worth of 32 leaves: K <= 32768
+
+__device__ __forceinline__ float tree_node(float a, float b) {
+  return __bfloat162float(__float2bfloat16(a + b));
+}
+
+template <typename output_t>
+__global__ void det_gemm_leaf_tree(const nv_bf16* __restrict__ A, const nv_bf16* __restrict__ Bt,
+                                   const int* __restrict__ row_group, output_t* __restrict__ C,
+                                   int N, int K, int leaves, int width) {
+  __shared__ float roots[TREE_COLS][TREE_MAX_SUBTREES];
+  const int col_tiles = cdiv(N, TREE_COLS);
+  const int64_t row = blockIdx.x / col_tiles;
+  const int col0 = (blockIdx.x % col_tiles) * TREE_COLS;
+  const nv_bf16* a_row = A + row * K;
+  const nv_bf16* b0 =
+      Bt + (row_group ? static_cast<int64_t>(row_group[row]) * N * K : 0);
+
+  const int lane = threadIdx.x % 32;
+  const int per_warp = min(leaves, 32);          // leaves of one column in this warp
+  const int cols_per_item = 32 / per_warp;       // short K: several columns per warp
+  const int subtrees = cdiv(leaves, 32);         // long K: several warps per column
+  const int items = TREE_COLS / cols_per_item * subtrees;
+  for (int item = threadIdx.x / 32; item < items; item += TREE_WARPS) {
+    const int sub = item % subtrees;
+    const int c = item / subtrees * cols_per_item + lane / per_warp;
+    const int lo = (sub * 32 + lane % per_warp) * width;
+    float acc = 0.0f;
+    if (col0 + c < N) {
+      const nv_bf16* a = a_row + lo;
+      const nv_bf16* b = b0 + static_cast<int64_t>(col0 + c) * K + lo;
+      for (int k = 0; k < width; ++k)
+        acc += __bfloat162float(a[k]) * __bfloat162float(b[k]);
+      acc = __bfloat162float(__float2bfloat16(acc));
+    }
+    for (int s = 1; s < per_warp; s <<= 1) {
+      const float right = __shfl_down_sync(0xffffffffu, acc, s);
+      if ((lane & (2 * s - 1)) == 0) acc = tree_node(acc, right);
+    }
+    if (lane % per_warp == 0) roots[c][sub] = acc;
+  }
+  __syncthreads();
+  const int c = threadIdx.x;
+  if (c >= TREE_COLS || col0 + c >= N) return;
+  for (int m = subtrees; m > 1; m /= 2)
+    for (int i = 0; i < m / 2; ++i) roots[c][i] = tree_node(roots[c][2 * i], roots[c][2 * i + 1]);
+  C[row * N + col0 + c] = cast_output<output_t>(roots[c][0]);
+}
+
+// False when K has no even split down to one leaf width, or the launch grid would overflow: the
+// caller then runs det_gemm_naive (same bits).
+template <typename output_t>
+bool launch_leaf_tree(const nv_bf16* A, const nv_bf16* Bt, const int* row_group, output_t* C,
+                      int M, int N, int K, cudaStream_t stream) {
+  int leaves = 1, width = K;
+  while (width > K_TREE_LEAF) {
+    if (width % 2) return false;
+    width /= 2;
+    leaves *= 2;
+  }
+  const int64_t ctas = static_cast<int64_t>(M) * cdiv(N, TREE_COLS);
+  if (leaves > 32 * TREE_MAX_SUBTREES || ctas > INT32_MAX) return false;
+  det_gemm_leaf_tree<output_t>
+      <<<static_cast<unsigned int>(ctas), TREE_THREADS, 0, stream>>>(
+          A, Bt, row_group, C, N, K, leaves, width);
+  return true;
+}
+
 // Weight gradients in the FFN are an outer-product GEMM when the token batch
 // is small: dW = dY^T @ X.  The regular scalar fallback assigns one 16x16
 // block to each output tile.  For Qwen3's [out,in] projections that creates
@@ -522,7 +603,7 @@ bool launch_sm90_grouped(const nv_bf16* A, const nv_bf16* Bt, const int* tile_gr
 }
 #endif  // RL_KERNEL_ENABLE_SM90
 
-int sm_major() {
+[[maybe_unused]] int sm_major() {
   int dev = 0; cudaGetDevice(&dev);
   cudaDeviceProp p{}; cudaGetDeviceProperties(&p, dev);
   return p.major;
@@ -602,6 +683,15 @@ torch::Tensor gemm_dispatch(const torch::Tensor& a, const torch::Tensor& rhs,
   }
 #endif
 
+  if (rhs_layout == RhsLayout::kNK && !transpose_output) {
+    const torch::Tensor bt = rhs.contiguous();
+    const bool done =
+        output_fp32
+            ? launch_leaf_tree<float>(bf16(a), bf16(bt), nullptr, c.data_ptr<float>(), M, N, K, stream)
+            : launch_leaf_tree<nv_bf16>(bf16(a), bf16(bt), nullptr, bf16o(c), M, N, K, stream);
+    if (done) return c;
+  }
+
   // The scalar fallback keeps its original logical [K,N] operand traversal.
   // Materialize only for the new physical-[N,K] contract.
   torch::Tensor b = rhs_layout == RhsLayout::kKN ? rhs : rhs.t().contiguous();
@@ -647,9 +737,33 @@ torch::Tensor det_gemm_fwd_rhs_transposed(torch::Tensor a, torch::Tensor bt) {
 }
 
 // C[R,N] = per-row A[r] @ Bt[row_group[r]]^T for stacked Bt[G,N,K] (BF16 out).
-// R is a multiple of 128 and every 128-row tile belongs to one group (the caller pads each
-// group).  The kernel choice mirrors gemm_dispatch for an [M,K] x [N,K] call, so each row's
-// bits equal det_gemm_fwd_rhs_transposed(rows of its group, Bt[g]).
+// R is a multiple of det_gemm_group_row_tile() and every tile of that many rows belongs to one
+// group (the caller pads each group): 128 on the SM90 tile kernel, 1 (no padding) elsewhere.
+// The kernel choice mirrors gemm_dispatch for an [M,K] x [N,K] call, so each row's bits equal
+// det_gemm_fwd_rhs_transposed(rows of its group, Bt[g]).
+int64_t det_gemm_group_row_tile() {
+#if defined(RL_KERNEL_ENABLE_SM90)
+  if (sm_major() >= 9) return BM;
+#endif
+  return 1;
+}
+
+// det_gemm_naive on a physical Bt[N,K]: the reference the tree kernels are tested against.
+torch::Tensor det_gemm_naive_rhs_transposed(torch::Tensor a, torch::Tensor bt) {
+  check_in(a, "A"); check_in(bt, "Bt");
+  TORCH_CHECK(a.dim() == 2 && bt.dim() == 2 && bt.size(1) == a.size(1),
+              "det_gemm_naive_rhs_transposed: expect A[M,K] and Bt[N,K]");
+  a = a.contiguous();
+  torch::Tensor b = bt.t().contiguous();
+  const int M = a.size(0), K = a.size(1), N = bt.size(0);
+  auto c = torch::empty({M, N}, a.options());
+  if (M == 0 || N == 0) return c;
+  if (K == 0) return c.zero_();
+  launch_naive<nv_bf16, false>(bf16(a), bf16(b), bf16o(c), M, N, K,
+                               at::cuda::getCurrentCUDAStream());
+  return c;
+}
+
 torch::Tensor det_gemm_grouped_rhs_transposed(torch::Tensor a, torch::Tensor bt,
                                               torch::Tensor row_group) {
   check_in(a, "A"); check_in(bt, "Bt");
@@ -662,7 +776,8 @@ torch::Tensor det_gemm_grouped_rhs_transposed(torch::Tensor a, torch::Tensor bt,
   TORCH_CHECK(row_group.dim() == 1 && row_group.size(0) == a.size(0),
               "det_gemm_grouped_rhs_transposed: one group per row");
   const int R = a.size(0), K = a.size(1), G = bt.size(0), N = bt.size(1);
-  TORCH_CHECK(R % 128 == 0, "det_gemm_grouped_rhs_transposed: rows must be 128-padded");
+  TORCH_CHECK(R % det_gemm_group_row_tile() == 0,
+              "det_gemm_grouped_rhs_transposed: rows must be padded to whole group tiles");
   auto c = torch::empty({R, N}, a.options());
   if (R == 0 || N == 0 || G == 0) return c;
   if (K == 0) return c.zero_();
@@ -680,6 +795,10 @@ torch::Tensor det_gemm_grouped_rhs_transposed(torch::Tensor a, torch::Tensor bt,
       return c;
   }
 #endif
+
+  if (launch_leaf_tree<nv_bf16>(bf16(a), bf16(bt), row_group.data_ptr<int>(), bf16o(c), R, N, K,
+                                stream))
+    return c;
 
   torch::Tensor b = bt.transpose(1, 2).contiguous();  // [G,K,N]: the naive traversal
   dim3 block(NAIVE_TILE, NAIVE_TILE);

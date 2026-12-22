@@ -171,25 +171,38 @@ def test_grouped_partials_equal_per_expert(full_seams, monkeypatch, device):
     assert out.abs().sum() > 0 and inner.abs().sum() > 0
 
 
-@pytest.mark.parametrize(
-    "n,k",
-    [(768, 3584), (3584, 384), (384, 32), (64, 3584), (32, 384), (48, 96)],  # last two: naive
-)
-def test_grouped_kernel_equals_per_group(n, k):
+KERNEL_SHAPES = [
+    # uniform K trees: 1 leaf, short, 7 x 2^n (28-wide), several warps per column, 512 leaves
+    (768, 3584), (3584, 384), (384, 32), (64, 3584), (32, 384), (48, 96), (33, 7168), (70, 14336),
+    (5, 64),
+    # no uniform tree (odd split): the scalar kernel
+    (40, 3104),
+]  # fmt: skip
+
+
+def _gpu():
     if not torch.cuda.is_available():
         pytest.skip("no GPU")
     from rl_engine.backends.extension import _C
 
+    return _C
+
+
+@pytest.mark.parametrize("padded", [True, False], ids=["padded", "unpadded"])
+@pytest.mark.parametrize("n,k", KERNEL_SHAPES)
+def test_grouped_kernel_equals_per_group(n, k, padded):
+    _C = _gpu()
+    tile = 128 if padded else _C.det_gemm_group_row_tile()
     g = torch.Generator(device="cuda").manual_seed(n + k)
     sizes = [1, 130, 5, 128]
-    padded = [(c + 127) // 128 * 128 for c in sizes]
+    rows_of = [(c + tile - 1) // tile * tile for c in sizes]
     w = (torch.randn(len(sizes), n, k, generator=g, device="cuda") * 0.3).to(torch.bfloat16)
-    x = torch.zeros(sum(padded), k, device="cuda", dtype=torch.bfloat16)
+    x = torch.zeros(sum(rows_of), k, device="cuda", dtype=torch.bfloat16)
     rg = torch.repeat_interleave(
-        torch.arange(len(sizes), dtype=torch.int32), torch.tensor(padded)
+        torch.arange(len(sizes), dtype=torch.int32), torch.tensor(rows_of)
     ).cuda()
     rows, r0 = [], 0
-    for c, p in zip(sizes, padded):
+    for c, p in zip(sizes, rows_of):
         x[r0 : r0 + c] = torch.randn(c, k, generator=g, device="cuda").to(torch.bfloat16)
         rows.append((r0, c))
         r0 += p
@@ -197,3 +210,52 @@ def test_grouped_kernel_equals_per_group(n, k):
     for i, (r0, c) in enumerate(rows):
         want = _C.det_gemm_fwd_rhs_transposed(x[r0 : r0 + c].contiguous(), w[i])
         assert torch.equal(_bits(got[r0 : r0 + c]), _bits(want)), (n, k, i)
+
+
+@pytest.mark.parametrize("m", [1, 17, 300])
+@pytest.mark.parametrize("n,k", KERNEL_SHAPES)
+def test_parallel_tree_equals_the_scalar_kernel(n, k, m):
+    """Off SM90 the forward spreads the K tree over threads: the bits of the scalar kernel, on
+    wide-range inputs (rounding at every node matters) and on signed zeros."""
+    _C = _gpu()
+    if _C.det_gemm_group_row_tile() != 1:
+        pytest.skip("SM90 runs its own tile kernel")
+    g = torch.Generator(device="cuda").manual_seed(n * k + m)
+
+    def r(*shape):
+        mag = torch.exp2(torch.randint(-12, 12, shape, generator=g, device="cuda").float())
+        return (torch.randn(*shape, generator=g, device="cuda") * mag).to(torch.bfloat16)
+
+    x, w = r(m, k), r(n, k)
+    x[0] = -0.0
+    got = _C.det_gemm_fwd_rhs_transposed(x, w)
+    assert torch.equal(_bits(got), _bits(_C.det_gemm_naive_rhs_transposed(x, w)))
+    # sabotage: the same sum with two leaves swapped is a different tree
+    if k >= 384 and m > 1:
+        perm = torch.arange(k, device="cuda").roll(16)
+        moved = _C.det_gemm_fwd_rhs_transposed(x[:, perm].contiguous(), w[:, perm].contiguous())
+        assert not torch.equal(_bits(moved), _bits(got))
+
+
+def test_dequant_kernel_equals_the_lookup_table():
+    """All 256 bytes under every finite E8M0 scale, contiguous and from Miles' [packed | scale]
+    rows, and experts read in any order with repeats."""
+    _gpu()
+    e, cols = 5, 32 * 8
+    g = torch.Generator().manual_seed(1)
+    packed = torch.randint(0, 256, (e, 255, cols // 2), generator=g, dtype=torch.uint8)
+    packed[0] = torch.arange(cols // 2, dtype=torch.uint8)
+    packed[1] = torch.arange(cols // 2, dtype=torch.uint8) + 128
+    scale = torch.arange(255, dtype=torch.uint8).view(1, 255, 1).expand(e, 255, cols // 32)
+    idx = torch.tensor([3, 0, 0, 4, 1])
+    want = torch.stack(
+        [sm.dequant_mxfp4_reference(packed[i], scale[i], cols) for i in idx.tolist()]
+    )
+    got = sm.dequant_mxfp4_experts(packed.cuda(), scale.contiguous().cuda(), idx.cuda(), cols)
+    assert torch.equal(_bits(got.cpu()), _bits(want))
+    joint = torch.cat([packed[2], scale[2]], dim=1).cuda()
+    half = cols // 2
+    got = sm.dequant_mxfp4(joint[:, :half], joint[:, half:], cols)
+    assert torch.equal(
+        _bits(got.cpu()), _bits(sm.dequant_mxfp4_reference(packed[2], scale[2], cols))
+    )

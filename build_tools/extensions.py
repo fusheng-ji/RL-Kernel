@@ -304,6 +304,8 @@ def get_extensions():
             cuda_sources.append("csrc/cuda/utils/k31_row_fingerprint.cu")
             # Kimi-K3.1 unmerged all-linear & grouped routed-expert LoRA (RFC #924 item 25).
             cuda_sources.append("csrc/cuda/lora/k31_unmerged_lora.cu")
+            # Kimi-K3.1 strict experts: MXFP4 -> BF16 of indexed experts.
+            cuda_sources.append("csrc/cuda/quant/k31_mxfp4_dequant.cu")
 
         nvcc_flags = ["-O3", "-Xfatbin", "-compress-all"]
         # Rejected on ROCm too: hipcc defines __FAST_MATH__, not nvcc's
