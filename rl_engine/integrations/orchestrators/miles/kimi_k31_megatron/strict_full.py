@@ -275,6 +275,7 @@ def make_forward_mla(native: Callable[..., Any]) -> Callable[..., Any]:
     from megatron.core.tensor_parallel.mappings import copy_to_tensor_model_parallel_region
     from miles_plugins.models.kimi_k3.layers import _linear
 
+    @sm.traced("train_mla")
     @functools.wraps(native)
     def _forward_mla(self, hidden_states: torch.Tensor, packed_seq_params: Any) -> torch.Tensor:
         if not _active("mla"):
@@ -339,6 +340,7 @@ def hook_k31_model(module: Any) -> None:
 # ------------------------------------------------------------------ moe: latent-MoE block
 
 
+@sm.traced("train_expert_weights")
 def _expert_weights(experts: Any, i: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """BF16 ``(w1, w3, w2)`` of local expert ``i`` from Miles' frozen MXFP4 grouped linears
     (``weight{i}`` = ``[rows, cols/2 packed | cols/32 E8M0]`` uint8) or BF16 weights."""
@@ -387,6 +389,7 @@ def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
     import torch.distributed as dist
     import torch.distributed.nn.functional as dnn
 
+    @sm.traced("train_moe")
     @functools.wraps(native)
     def forward(self, hidden_states: torch.Tensor, *args: Any, **kwargs: Any):
         if not getattr(self.config, "moe_latent_size", None) or not _active("moe"):

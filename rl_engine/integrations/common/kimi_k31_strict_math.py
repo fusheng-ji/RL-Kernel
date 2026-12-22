@@ -32,7 +32,9 @@ of the same weights, and LoRA updates are synced to the rollout, so only the for
 
 from __future__ import annotations
 
+import functools
 import math
+import os
 from typing import Any, Callable, Optional, Sequence
 
 import torch
@@ -61,6 +63,31 @@ SITU_BETA = 4.0
 RMS_EPS = 1e-5
 INDEXER_K_NORM_EPS = 1e-6
 SITU_LINEAR_BETA = 25.0
+
+
+#: ``RL_KERNEL_KIMI_K31_NVTX=1``: NVTX ranges on the strict blocks, for a profiler. Read at import.
+NVTX = os.environ.get("RL_KERNEL_KIMI_K31_NVTX") == "1"
+
+
+def traced(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """An NVTX range ``k31.<name>`` around the call when :data:`NVTX` is on, else nothing."""
+
+    def wrap(fn: Callable[..., Any]) -> Callable[..., Any]:
+        if not NVTX:
+            return fn
+
+        @functools.wraps(fn)
+        def ranged(*args: Any, **kwargs: Any) -> Any:
+            torch.cuda.nvtx.range_push(f"k31.{name}")
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                torch.cuda.nvtx.range_pop()
+
+        return ranged
+
+    return wrap
+
 
 # --------------------------------------------------------------------------- reductions
 
@@ -160,6 +187,7 @@ class _StrictLinearFn(torch.autograd.Function):
         return dx, dw
 
 
+@traced("grouped_gemm")
 def det_grouped_linear(x: Tensor, w: Tensor, row_group: Tensor) -> Tensor:
     """Row ``r`` of ``x [R, K]`` times ``w[row_group[r]] [N, K]^T`` (BF16 in / out).
 
@@ -185,6 +213,7 @@ def det_grouped_linear(x: Tensor, w: Tensor, row_group: Tensor) -> Tensor:
     )
 
 
+@traced("gemm")
 def strict_linear(x: Tensor, w: Tensor, bias: Optional[Tensor] = None) -> Tensor:
     """``F.linear`` with a det-GEMM forward on any leading shape (BF16)."""
     x_dtype = x.dtype
@@ -216,6 +245,7 @@ def _gather_rank_ordered(t: Tensor, group: Any) -> Tensor:
 TP_REDUCE_CHUNK_BYTES = 256 * 1024 * 1024
 
 
+@traced("tp_reduce")
 def tp_tree_all_reduce(partial: Tensor, group: Any) -> Tensor:
     """Sum of every TP rank's ``partial`` with the item 31 fixed tree (forward only)."""
     if group is None or dist.get_world_size(group) == 1:
@@ -346,6 +376,7 @@ def indexer_quantize_q(q: Tensor, w: Tensor) -> tuple[Tensor, Tensor]:
     return (qf / scale).to(fp8).contiguous(), (w * scale[:, :, 0]).contiguous()
 
 
+@traced("indexer_logits")
 def indexer_logits_tree(
     q8: Tensor,
     w_eff: Tensor,
@@ -390,6 +421,7 @@ def indexer_logits_tree(
 _TOPK_CONTRACTS: dict[int, Any] = {}
 
 
+@traced("topk")
 def dsa_topk(scores: Tensor, starts: Tensor, ends: Tensor, top_k: int) -> Tensor:
     """The batch-invariant stable top-k of #932 (``dsa_topk`` seam), request-local ids."""
     from rl_engine.contracts.operators.dsa_topk import DSATopKContract
@@ -429,6 +461,7 @@ def _gather_chunk(k: Tensor, v: Tensor, ids: Tensor):
     return ids, valid, k[safe].float(), v[safe].float()
 
 
+@traced("sparse_attention")
 def sparse_attention(
     q: Tensor, k: Tensor, v: Tensor, idx: Tensor, *, scale: float, chunk: int = 8
 ) -> Tensor:
@@ -547,6 +580,7 @@ def mla_latent(
     return torch.cat([c_n, kva[:, d.kv_lora :]], dim=-1)
 
 
+@traced("mla_expand_kv")
 def mla_expand_kv(
     latent: Tensor, kv_b: Callable[[Tensor], Tensor], d: MLADims
 ) -> tuple[Tensor, Tensor]:
@@ -559,6 +593,7 @@ def mla_expand_kv(
     return torch.cat([k_nope, extra], dim=-1).contiguous(), v.contiguous()
 
 
+@traced("indexer_payload")
 def indexer_payload(
     q_an: Tensor,
     x: Tensor,
@@ -626,6 +661,7 @@ def _byte_lut(device: torch.device) -> Tensor:
     return lut
 
 
+@traced("dequant_mxfp4")
 def dequant_mxfp4(packed: Tensor, scale: Tensor, cols: int) -> Tensor:
     """BF16 ``[rows, cols]`` from MXFP4 ``packed [rows, cols / 2]`` (low nibble first) and E8M0
     ``scale [rows, cols / 32]``: ``E2M1 x 2^(scale - 127)``, exact in BF16 (#1040 LUT version)."""
@@ -638,6 +674,7 @@ def dequant_mxfp4(packed: Tensor, scale: Tensor, cols: int) -> Tensor:
     return (elems * sc.unsqueeze(-1)).reshape(rows, cols).to(torch.bfloat16)
 
 
+@traced("situ")
 def situ(gate_up: Tensor, beta: float, linear_beta: float) -> Tensor:
     """The #931 SiTU-GLU kernel (``situ_glu`` seam, both sides) on ``[.., 2 * I]``."""
     from rl_engine.ops.activation.situ_glu import situ_glu
@@ -656,6 +693,7 @@ def lora_delta(x: Tensor, a: Tensor, b: Tensor) -> Tensor:
     return strict_linear(strict_linear(x, a), b)
 
 
+@traced("row_lora")
 def row_lora_partial(
     x: Tensor, w: Tensor, a: Tensor, b: Tensor, scale: float, world: int
 ) -> Tensor:
@@ -764,6 +802,7 @@ def expert_mlp_partial(
     return strict_linear(act, w2), inner
 
 
+@traced("combine_slots")
 def combine_slots(out: Tensor, w: Tensor) -> Tensor:
     """``sum_s w[:, s] * out[:, s]`` in router slot order, FP32, one rounding (#1040 combine)."""
     acc = out[:, 0].float() * w[:, 0:1].float()
@@ -772,6 +811,7 @@ def combine_slots(out: Tensor, w: Tensor) -> Tensor:
     return acc.to(out.dtype)
 
 
+@traced("route")
 def route(x: Tensor, gate_w: Tensor, bias: Tensor, scaling: float) -> tuple[Tensor, Tensor, Tensor]:
     """The #958 router: exact FP32 gate GEMM, sigmoid top-16 of 896 with the correction bias
     (choice only), renormalised weights. Returns ``(weights [T,16] fp32, ids [T,16], logits)``."""
@@ -791,6 +831,7 @@ def weights_for_ids(logits: Tensor, ids: Tensor, scaling: float) -> Tensor:
     return strict_weights_for_ids(logits, ids, scaling)
 
 
+@traced("expert_plan")
 def expert_plan(ids: Tensor, lo: int, hi: int) -> list[tuple[int, Tensor, Tensor]]:
     """``[(expert, token rows, slots)]`` for experts ``lo <= e < hi``, ascending expert, rows in
     ascending (token, slot) order. One device->host copy."""
@@ -834,6 +875,7 @@ __all__ = [
     "tp_all_reduce",
     "tp_reduce_scatter",
     "tp_tree_all_reduce",
+    "traced",
     "tree_sum",
     "weights_for_ids",
 ]

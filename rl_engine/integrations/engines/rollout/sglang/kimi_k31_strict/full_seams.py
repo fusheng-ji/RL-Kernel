@@ -249,6 +249,7 @@ def mark_row_lora_modes(model: torch.nn.Module) -> int:
     return n
 
 
+@sm.traced("lora_rows")
 def _dense_lora_rows(backend: Any, t: int, device: torch.device, r: int):
     """``[(adapter slot, scale, token rows)]`` of the batch's active dense adapters."""
     bi = backend.get_batch_info()
@@ -296,6 +297,7 @@ def _row_host_group(host: Any) -> Any:
     return group
 
 
+@sm.traced("dense_lora")
 def strict_forward_with_base(backend: Any, layer: Any, x: torch.Tensor, base_fn: Callable[[], Any],
                              lora_a: torch.Tensor, lora_b: torch.Tensor, offsets: Any,
                              reduce: bool = False) -> torch.Tensor:  # fmt: skip
@@ -496,6 +498,7 @@ def _install_mxfp4_raw_keep() -> None:
 # ------------------------------------------------------------------------- moe block
 
 
+@sm.traced("raw_bytes")
 def _raw_bytes(experts: Any) -> tuple[torch.Tensor, ...]:
     """The kept MXFP4 bytes (on the FusedMoE base layer under a LoRA wrapper), checked against
     the fingerprint taken when they were kept: a weight release without CPU backup, or a
@@ -521,6 +524,7 @@ def _fingerprint(raw: tuple[torch.Tensor, ...]) -> tuple[int, ...]:
     return tuple(out)
 
 
+@sm.traced("moe_lora_rows")
 def _moe_lora_rows(experts: Any, t: int, device: torch.device):
     """``[(adapter slot, scale, token rows)]`` of this batch's active routed-expert adapters."""
     if (
@@ -589,6 +593,7 @@ def _dequant(packed: torch.Tensor, scale: torch.Tensor, cols: int) -> torch.Tens
     return flat.view(g, rows, cols)
 
 
+@sm.traced("experts")
 def _experts_partials(
     x: torch.Tensor,
     ids: torch.Tensor,
@@ -723,6 +728,7 @@ def _local_expert_ids(experts: Any, ids: torch.Tensor, n_local: int) -> torch.Te
 def _moe_experts_forward(moe: Any, experts: Any, native: Callable[..., Any]):
     from sglang.srt.distributed import get_tp_group
 
+    @sm.traced("moe")
     def forward(hidden_states: torch.Tensor, topk_output: Any, *args: Any, **kwargs: Any):
         if not _on("moe"):
             return native(hidden_states, topk_output, *args, **kwargs)
@@ -917,6 +923,7 @@ def _token_requests(fb: Any, t: int) -> list[tuple[int, int, int]]:
 
 
 def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
+    @sm.traced("mla")
     def forward(positions, hidden_states, forward_batch, zero_allocator=None, **kwargs):
         if not _on("mla"):
             return native(positions, hidden_states, forward_batch, zero_allocator, **kwargs)
