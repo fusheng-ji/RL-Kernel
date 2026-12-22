@@ -220,6 +220,32 @@ def group_row_tile() -> int:
     return int(_C.det_gemm_group_row_tile())
 
 
+@functools.lru_cache(maxsize=None)
+def gemm_kernel() -> str:
+    """The kernel behind this process's det-GEMMs (recorded in both readbacks): its bits are part
+    of the v4 contract, and an extension built without the tile kernel has other bits."""
+    if not torch.cuda.is_available():
+        return "cpu"
+    if group_row_tile() > 1:
+        return f"mma-tile-{group_row_tile()}x{DET_GEMM_COL_TILE}x{K_TREE_LEAF}+column-pad"
+    return "scalar-ktree"
+
+
+@functools.lru_cache(maxsize=None)
+def require_tile_gemm() -> None:
+    """Refuse a v4 run whose extension lacks the tile kernel on a GPU that has it (H100, B200).
+
+    The scalar fallback is as deterministic, but its bits differ and it is 4-24x slower on many
+    rows; without this check a forgotten build flag would change the results silently."""
+    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 9:
+        return
+    if gemm_kernel() == "scalar-ktree":
+        raise RuntimeError(
+            "strict Kimi-K3.1 v4 needs the tile det-GEMM: rebuild rl_engine._C with "
+            "KERNEL_ALIGN_DET_GEMM_SM90=1 (H100 and B200); refusing the scalar fallback"
+        )
+
+
 @traced("grouped_gemm")
 def det_grouped_linear(x: Tensor, w: Tensor, row_group: Tensor) -> Tensor:
     """Row ``r`` of ``x [R, K]`` times ``w[row_group[r]] [N, K]^T`` (BF16 in / out).
@@ -992,6 +1018,7 @@ def expert_plan(ids: Tensor, lo: int, hi: int) -> list[tuple[int, Tensor, Tensor
 
 
 __all__ = [
+    "require_tile_gemm",
     "GEMM_PROFILE",
     "INDEXER_PROFILE",
     "MLA_PROFILE",
@@ -1008,6 +1035,7 @@ __all__ = [
     "expert_mlp",
     "expert_plan",
     "fixed_tree",
+    "gemm_kernel",
     "group_row_tile",
     "pad_columns",
     "indexer_logits_rows",

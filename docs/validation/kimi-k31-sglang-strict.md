@@ -74,6 +74,12 @@ custom logit processors, watermarked logits, `SGLANG_RETURN_ORIGINAL_LOGPROB`, a
 vocabulary that does not split evenly over TP. Strict mode also sets
 `RL_KERNEL_REQUIRE_EXT=1`, so the operators cannot JIT-build a fallback.
 
+`RL_KERNEL_KIMI_K31_ARITH=v4` also needs `rl_engine._C` built with
+`KERNEL_ALIGN_DET_GEMM_SM90=1`, on H100 and on B200: the tile det-GEMM uses TMA and
+`mma.sync` only, which SM100 has too. The scalar fallback of a build without it has
+other bits, so v4 refuses it on both sides, and each readback line names the kernel
+that ran (`gemm_kernel`). Compare v4 bits only between runs with the same value.
+
 ## What is bound
 
 Each contract group runs the operator item 39's trainer binding (#1003) runs, with the

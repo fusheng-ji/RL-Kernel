@@ -73,7 +73,10 @@ def _backend(op: str) -> str:
 
 def _active(op: str) -> bool:
     b = _binding()
-    return b.state().k31_active and b.state().backend(op) != "native"
+    active = b.state().k31_active and b.state().backend(op) != "native"
+    if active:
+        sm.require_tile_gemm()
+    return active
 
 
 def _visit(op: str, entry: str, *, native: bool = False) -> None:

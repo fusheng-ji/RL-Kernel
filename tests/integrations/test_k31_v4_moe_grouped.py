@@ -296,3 +296,25 @@ def test_columns_are_padded_only_for_the_tile_kernel(monkeypatch):
     assert sm.pad_columns(w) == (0, 0, 0, 52)
     w.shape = (128, 32)
     assert sm.pad_columns(w) is w
+
+
+@pytest.mark.parametrize(
+    "cc,tile,refused",
+    [((10, 0), 1, True), ((9, 0), 1, True), ((9, 0), 128, False), ((8, 0), 1, False)],
+)
+def test_v4_refuses_an_extension_without_the_tile_kernel(monkeypatch, cc, tile, refused):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda: cc)
+    monkeypatch.setattr(sm, "group_row_tile", lambda: tile)
+    sm.gemm_kernel.cache_clear()
+    sm.require_tile_gemm.cache_clear()
+    try:
+        if refused:
+            with pytest.raises(RuntimeError, match="KERNEL_ALIGN_DET_GEMM_SM90=1"):
+                sm.require_tile_gemm()
+        else:
+            sm.require_tile_gemm()
+            assert ("mma-tile-128x64x32" in sm.gemm_kernel()) == (tile == 128)
+    finally:
+        sm.gemm_kernel.cache_clear()
+        sm.require_tile_gemm.cache_clear()

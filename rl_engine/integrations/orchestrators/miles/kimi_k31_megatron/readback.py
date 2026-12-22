@@ -58,6 +58,12 @@ def trainer_unbound(backends: dict[str, object]) -> list[str]:
 _FLUSH_SECONDS = 30.0
 
 
+def _gemm_kernel() -> str:
+    from rl_engine.integrations.common.kimi_k31_strict_math import gemm_kernel
+
+    return gemm_kernel()
+
+
 def _rank() -> int:
     for var in ("RANK", "OMPI_COMM_WORLD_RANK", "SLURM_PROCID"):
         value = os.environ.get(var)
@@ -189,6 +195,7 @@ class Readback:
             "pid": os.getpid(),
             "mode": self.mode,
             "arith": self.arith,
+            "gemm_kernel": _gemm_kernel(),
             "ops": ops,
             "bound": expected,
             "unbound": self.unbound,

@@ -253,6 +253,7 @@ class KimiK31ForConditionalGeneration(_NativeKimiK31):
             "tokens": int(forward_batch.input_ids.shape[0]),
             "weight_version": ctx.weight_version,
             "v4_layout": dict(full_seams.LAYOUT),
+            "gemm_kernel": full_seams.sm.gemm_kernel(),
             "seam_backends": dict(ctx.impls),
             "bound_seams": list(self.rlk_seams),
             "unbound_seams": [s for s in SEAMS if s not in self.rlk_seams],

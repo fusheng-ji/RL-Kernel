@@ -1147,6 +1147,8 @@ def _install_mla(model: torch.nn.Module) -> int:
 def install_class_hooks(ctx: Any, seams: tuple[str, ...]) -> None:
     """Before weights load: class-level patches and the raw-MXFP4 keep."""
     activate(ctx)
+    if {"gemm", "mla", "moe", "lm_head"} & set(seams):
+        sm.require_tile_gemm()
     if "gemm" in seams:
         _install_gemm()
         _install_dense_lora()
