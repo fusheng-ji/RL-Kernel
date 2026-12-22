@@ -418,12 +418,45 @@ def indexer_logits_tree(
     return out
 
 
+#: bound on the FP32 product block of :func:`indexer_logits_rows` (bytes); changes no bit
+INDEXER_ROWS_BYTES = 512 * 1024 * 1024
+
+
+@traced("indexer_logits")
+def indexer_logits_rows(
+    q8: Tensor, w_eff: Tensor, k8: Tensor, k_scale: Tensor, ends: Tensor
+) -> Tensor:
+    """:func:`indexer_logits_tree` when every query row has its own key table (a decode batch:
+    one row per request): ``k8 [T, S, D]`` / ``k_scale [T, S]``, row ``t`` over keys
+    ``[0, ends[t])``, ``-inf`` elsewhere. Same products and same trees per ``(query, key)``, so
+    each logit has the bits of the per-request call."""
+    t, h, dim = q8.shape
+    s = k8.shape[1]
+    out = torch.full((t, s), float("-inf"), dtype=torch.float32, device=q8.device)
+    if t == 0 or s == 0:
+        return out
+    q = q8.float()[:, :, None, :]  # [T, H, 1, D]
+    w = w_eff.float()[:, :, None]
+    ksc = k_scale.float()
+    valid = torch.arange(s, device=q8.device)[None, :] < ends[:, None]
+    step = max(1, INDEXER_ROWS_BYTES // (t * h * dim * 4))
+    for a in range(0, s, step):
+        b = min(s, a + step)
+        dots = tree_sum(q * k8[:, None, a:b].float(), -1) * ksc[:, None, a:b]  # [T, H, S']
+        out[:, a:b] = tree_sum(torch.relu(dots) * w, 1)
+    return out.masked_fill_(~valid, float("-inf"))
+
+
 _TOPK_CONTRACTS: dict[int, Any] = {}
 
 
 @traced("topk")
-def dsa_topk(scores: Tensor, starts: Tensor, ends: Tensor, top_k: int) -> Tensor:
-    """The batch-invariant stable top-k of #932 (``dsa_topk`` seam), request-local ids."""
+def dsa_topk(
+    scores: Tensor, starts: Tensor, ends: Tensor, top_k: int, check_ranges: bool = True
+) -> Tensor:
+    """The batch-invariant stable top-k of #932 (``dsa_topk`` seam), request-local ids.
+    ``check_ranges=False`` skips the kernel's range check (a device sync) for ranges the caller
+    built and bounded itself."""
     from rl_engine.contracts.operators.dsa_topk import DSATopKContract
     from rl_engine.ops.attention.dsa_topk import dsa_topk_select
 
@@ -433,7 +466,12 @@ def dsa_topk(scores: Tensor, starts: Tensor, ends: Tensor, top_k: int) -> Tensor
     # the CUDA kernel and the PyTorch golden select the same ids (#932); CPU is for host tests
     impl = "cuda" if scores.is_cuda else "golden"
     return dsa_topk_select(
-        scores, starts.to(torch.int32), ends.to(torch.int32), contract=contract, impl=impl
+        scores,
+        starts.to(torch.int32),
+        ends.to(torch.int32),
+        contract=contract,
+        impl=impl,
+        check_ranges=check_ranges,
     )
 
 
@@ -474,6 +512,49 @@ def sparse_attention(
     for i in range(0, t, chunk):
         ids, valid, gk, gv = _gather_chunk(k, v, idx[i : i + chunk])
         out[i : i + chunk] = _chunk_attention(q[i : i + chunk].float(), gk, gv, valid, scale)
+    return out
+
+
+@traced("sparse_attention")
+def sparse_attention_latent_rows(
+    q: Tensor,
+    latent: Tensor,
+    rows: Tensor,
+    idx: Tensor,
+    expand: Callable[[Tensor], tuple[Tensor, Tensor]],
+    *,
+    scale: float,
+    max_valid: int,
+    chunk: int = 16,
+) -> Tensor:
+    """:func:`sparse_attention` when every query row has its own latent table (a decode batch):
+    query ``t`` reads ``latent[rows[t], idx[t]]``. Only the selected latent rows go through
+    ``expand`` (:func:`mla_expand_kv`, row-wise), so their K / V have the bits of the
+    full-table expansion; slot order, trees and the power-of-two slot trim are the same.
+
+    ``max_valid`` bounds the valid ids of every row (the caller knows it on the host), so no
+    length is read back from the device."""
+    t, h, _ = q.shape
+    width = min(_next_pow2(max(1, max_valid)), idx.shape[1])
+    out = None
+    for i in range(0, t, chunk):
+        ids = idx[i : i + chunk, :width]
+        valid = ids >= 0
+        c = ids.shape[0]
+        lat = latent[rows[i : i + chunk, None], ids.clamp(min=0).long()]  # [c, width, D]
+        gk, gv = expand(lat.reshape(c * width, -1))
+        o = _chunk_attention(
+            q[i : i + chunk].float(),
+            gk.reshape(c, width, h, -1).float(),
+            gv.reshape(c, width, h, -1).float(),
+            valid,
+            scale,
+        )
+        if out is None:
+            out = o.new_empty((t, h, o.shape[-1]))
+        out[i : i + chunk] = o
+    if out is None:
+        raise ValueError("sparse_attention_latent_rows needs at least one query row")
     return out
 
 
@@ -860,6 +941,7 @@ __all__ = [
     "expert_mlp",
     "expert_plan",
     "fixed_tree",
+    "indexer_logits_rows",
     "indexer_logits_tree",
     "indexer_payload",
     "mla_expand_kv",
@@ -871,6 +953,7 @@ __all__ = [
     "situ",
     "sparse_attention",
     "sparse_attention_autograd",
+    "sparse_attention_latent_rows",
     "strict_linear",
     "tp_all_reduce",
     "tp_reduce_scatter",

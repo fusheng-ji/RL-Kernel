@@ -249,12 +249,31 @@ def mark_row_lora_modes(model: torch.nn.Module) -> int:
     return n
 
 
+def _per_batch(bi: Any, key: tuple, build: Callable[[], Any]) -> Any:
+    """``build()`` once per LoRA batch object. Without CUDA graphs SGLang builds a new
+    ``LoRABatchInfo`` for every batch and fills it before the forward, so every layer of the
+    forward reads the same values; a graph batch is updated in place and never remembered."""
+    if getattr(bi, "use_cuda_graph", True):
+        return build()
+    memo = getattr(bi, "_rlk_v4_memo", None)
+    if memo is None:
+        memo = {}
+        object.__setattr__(bi, "_rlk_v4_memo", memo)
+    if key not in memo:
+        memo[key] = build()
+    return memo[key]
+
+
 @sm.traced("lora_rows")
 def _dense_lora_rows(backend: Any, t: int, device: torch.device, r: int):
     """``[(adapter slot, scale, token rows)]`` of the batch's active dense adapters."""
     bi = backend.get_batch_info()
     if bi is None:
         return []
+    return _per_batch(bi, ("dense", t, r), lambda: _read_dense_lora_rows(bi, t, device, r))
+
+
+def _read_dense_lora_rows(bi: Any, t: int, device: torch.device, r: int):
     if getattr(bi, "permutation", None) is not None:
         raise RuntimeError("strict v4 LoRA: permuted LoRA batches are not supported")
     ns = int(bi.num_segments)
@@ -264,15 +283,16 @@ def _dense_lora_rows(backend: Any, t: int, device: torch.device, r: int):
     weights = bi.weight_indices[:ns].tolist()
     ranks = bi.lora_ranks.tolist()
     scalings = bi.scalings.tolist()
-    by_slot: dict[int, list[torch.Tensor]] = {}
+    by_slot: dict[int, list[int]] = {}
     for i, slot in enumerate(weights):
         if ranks[slot] == 0 or seg[i + 1] == seg[i]:
             continue
         if ranks[slot] != r:
             raise RuntimeError(f"strict v4 LoRA: adapter rank {ranks[slot]} != buffer rank {r}")
-        by_slot.setdefault(slot, []).append(torch.arange(seg[i], seg[i + 1], device=device))
+        by_slot.setdefault(slot, []).extend(range(seg[i], seg[i + 1]))
     return [
-        (slot, float(scalings[slot]), torch.cat(parts)) for slot, parts in sorted(by_slot.items())
+        (slot, float(scalings[slot]), torch.tensor(rows, dtype=torch.long, device=device))
+        for slot, rows in sorted(by_slot.items())
     ]
 
 
@@ -399,6 +419,8 @@ def _install_lm_head() -> None:
         @functools.wraps(native)
         def _compute_lm_head(self, hidden_states, lm_head, embedding_bias=None, *, out=None):
             w = getattr(lm_head, "weight", None)
+            if _on("moe"):
+                check_raw_bytes()  # before this forward's logits exist
             if (
                 _on("lm_head")
                 and not (hasattr(lm_head, "set_lora") and hasattr(lm_head, "apply_lora"))
@@ -498,30 +520,55 @@ def _install_mxfp4_raw_keep() -> None:
 # ------------------------------------------------------------------------- moe block
 
 
+#: fingerprints of the bytes the running forward used, not yet read back:
+#: ``id(holder) -> (expected, device sums)``
+_PENDING_FP: dict[int, tuple[tuple[int, ...], torch.Tensor]] = {}
+
+
 @sm.traced("raw_bytes")
 def _raw_bytes(experts: Any) -> tuple[torch.Tensor, ...]:
     """The kept MXFP4 bytes (on the FusedMoE base layer under a LoRA wrapper), checked against
     the fingerprint taken when they were kept: a weight release without CPU backup, or a
-    reload that bypassed ``process_weights_after_loading``, must fail loudly, not silently."""
+    reload that bypassed ``process_weights_after_loading``, must fail loudly, not silently.
+
+    The sums are taken here, on the bytes this layer is about to use, and compared once per
+    forward for all layers (:func:`check_raw_bytes`: before the LM head, or at this layer's
+    next forward), so the check costs one device read per forward instead of four per layer."""
     holder = getattr(experts, "base_layer", experts)
     raw = getattr(holder, "_rlk_mxfp4_raw", None)
     if raw is None:
         raise RuntimeError("strict v4 moe: no raw MXFP4 bytes kept for this layer")
-    if _fingerprint(raw) != getattr(holder, "_rlk_mxfp4_fp", None):
+    if id(holder) in _PENDING_FP:  # a new forward, and no LM head closed the last one
+        check_raw_bytes()
+    _PENDING_FP[id(holder)] = (getattr(holder, "_rlk_mxfp4_fp", ()), _byte_sums(raw))
+    return raw
+
+
+def check_raw_bytes() -> None:
+    """Compare every fingerprint taken since the last check (one device read)."""
+    if not _PENDING_FP:
+        return
+    pending = list(_PENDING_FP.values())
+    _PENDING_FP.clear()
+    got = torch.stack([sums for _, sums in pending]).tolist()
+    if any(tuple(g) != tuple(want) for g, (want, _) in zip(got, pending)):
         raise RuntimeError(
             "strict v4 moe: the kept MXFP4 bytes changed (weights released without CPU backup "
             "or reloaded in place); keep --lora-base-cpu-backup on"
         )
-    return raw
 
 
-def _fingerprint(raw: tuple[torch.Tensor, ...]) -> tuple[int, ...]:
+def _byte_sums(raw: tuple[torch.Tensor, ...]) -> torch.Tensor:
     out = []
     for t in raw:
         flat = t.reshape(-1)
         step = max(1, flat.numel() // 4096)
-        out.append(int(flat[::step].to(torch.int64).sum().item()))
-    return tuple(out)
+        out.append(flat[::step].to(torch.int64).sum())
+    return torch.stack(out)
+
+
+def _fingerprint(raw: tuple[torch.Tensor, ...]) -> tuple[int, ...]:
+    return tuple(_byte_sums(raw).tolist())
 
 
 @sm.traced("moe_lora_rows")
@@ -537,10 +584,14 @@ def _moe_lora_rows(experts: Any, t: int, device: torch.device):
     bi = experts.lora_backend.get_batch_info(LoRABatchLayout.TP_GLOBAL)
     if bi is None or bi.moe_lora_info is None:
         return []
+    r_max = experts.gate_up_lora_a_weights.shape[2] // 2
+    return _per_batch(bi, ("moe", t, r_max), lambda: _read_moe_lora_rows(bi, t, device, r_max))
+
+
+def _read_moe_lora_rows(bi: Any, t: int, device: torch.device, r_max: int):
     mapping = bi.moe_lora_info.token_lora_mapping[:t].to(device).long()
     ranks = bi.lora_ranks.tolist()
     scalings = bi.scalings.tolist()
-    r_max = experts.gate_up_lora_a_weights.shape[2] // 2
     rows = []
     for slot in sorted(set(mapping.tolist())):
         if slot < 0 or ranks[slot] == 0:
@@ -922,6 +973,64 @@ def _token_requests(fb: Any, t: int) -> list[tuple[int, int, int]]:
     return rows
 
 
+class _ForwardMemo:
+    """A host value read from the device once per model forward instead of once per layer.
+
+    It is recomputed when the batch object or the source tensor differs, and whenever the layer
+    index does not advance (a new forward), so a batch object that a later forward reuses or
+    updates in place is read again."""
+
+    def __init__(self) -> None:
+        self.layer = -1
+        self.owner: Any = None
+        self.source: Any = None
+        self.value: int = 0
+
+
+_POSITIONS = _ForwardMemo()
+
+
+def _positions_needed(layer_id: int, fb: Any, positions: torch.Tensor) -> int:
+    """Largest position of the batch + 1 (one device read per forward)."""
+    m = _POSITIONS
+    if layer_id <= m.layer or m.owner is not fb or m.source is not positions:
+        m.value = int(positions.max().item()) + 1
+        m.owner, m.source = fb, positions
+    m.layer = layer_id
+    return m.value
+
+
+def _mla_decode_rows(
+    attn: Any,
+    d: sm.MLADims,
+    q4: torch.Tensor,
+    q8: torch.Tensor,
+    w_eff: torch.Tensor,
+    lat_c: torch.Tensor,
+    k8_c: torch.Tensor,
+    ksc_c: torch.Tensor,
+    rows: torch.Tensor,
+    ends: torch.Tensor,
+    need: int,
+) -> torch.Tensor:
+    """One query row per request, each over its own cached keys ``[0, ends[b])``.
+
+    Every logit, id and K / V row is a pure function of its query, key and latent row, so the
+    batch has the bits of the per-request loop; K / V are expanded for the selected rows only."""
+    logits = sm.indexer_logits_rows(q8, w_eff, k8_c[rows, :need], ksc_c[rows, :need], ends)
+    # the ranges are [0, position + 1) with position < need: in bounds by construction
+    idx = sm.dsa_topk(logits, torch.zeros_like(ends), ends, d.topk, check_ranges=False)
+    return sm.sparse_attention_latent_rows(
+        q4,
+        lat_c,
+        rows,
+        idx,
+        lambda lat: sm.mla_expand_kv(lat, lambda v: attn.kv_b_proj(v)[0], d),
+        scale=d.scale,
+        max_valid=min(need, d.topk),
+    )
+
+
 def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
     @sm.traced("mla")
     def forward(positions, hidden_states, forward_batch, zero_allocator=None, **kwargs):
@@ -964,21 +1073,35 @@ def _strict_mla_forward(attn: Any, native: Callable[..., Any]):
         fb = forward_batch
         pool = _req_to_token(fb)
         pos = positions.long()
+        need = _positions_needed(attn.layer_id, fb, positions)
         lat_c, k8_c, ksc_c = _CACHES.get(
             attn.layer_id,
             pool,
-            int(pos.max().item()) + 1,
+            need,
             latent.shape[1],
             k8.shape[1],
             k8.dtype,
             x.device,
         )
-        slots = fb.req_pool_indices.tolist()
         o = q4.new_zeros((t, d.local_heads, d.v_head))  # padding rows stay zero
         requests = _token_requests(fb, t)
         real = sum(n for _, _, n in requests)
         LAYOUT["mla_rows"] += real
         LAYOUT["mla_padding_rows"] += t - real
+        if requests and all(n == 1 for _, _, n in requests):
+            # decode: row b is request b's next token; every request in one pass
+            rows = fb.req_pool_indices[:real].long()
+            p = pos[:real]
+            lat_c[rows, p] = latent[:real]
+            k8_c[rows, p] = k8[:real]
+            ksc_c[rows, p] = ksc[:real]
+            o[:real] = _mla_decode_rows(
+                attn, d, q4[:real], q8[:real], w_eff[:real], lat_c, k8_c, ksc_c, rows, p + 1, need
+            )
+            for _ in requests:
+                _bump("dsa_topk")  # one stable top-k row per request, as in the loop below
+            requests = []
+        slots = fb.req_pool_indices.tolist() if requests else []
         for b, r0, n in requests:
             slot = int(slots[b])
             p = pos[r0 : r0 + n]
