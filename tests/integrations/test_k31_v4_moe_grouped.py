@@ -259,3 +259,40 @@ def test_dequant_kernel_equals_the_lookup_table():
     assert torch.equal(
         _bits(got.cpu()), _bits(sm.dequant_mxfp4_reference(packed[2], scale[2], cols))
     )
+
+
+@pytest.mark.parametrize("k", [32, 384, 3584, 7168, 14336])
+@pytest.mark.parametrize("widths", [(128, 16), (128, 12), (32, 32), (64, 1), (12, 84), (576, 72)])
+def test_a_column_does_not_depend_on_its_neighbours(widths, k):
+    """The same weight rows alone or concatenated with others give the same bits. SGLang fuses the
+    KDA ``f_a`` and ``b`` projections (128 + 12 + 4 zero columns); the tile build computed them
+    with the
+    scalar kernel and the trainer's lone ``f_a`` with the tile kernel, and every token differed."""
+    _gpu()
+    g = torch.Generator(device="cuda").manual_seed(sum(widths) + k)
+    x = (torch.randn(37, k, generator=g, device="cuda") * 0.3).to(torch.bfloat16)
+    parts = [
+        (torch.randn(n, k, generator=g, device="cuda") * 0.3).to(torch.bfloat16) for n in widths
+    ]
+    joint = sm.det_tree_linear(x, torch.cat(parts))
+    alone = torch.cat([sm.det_tree_linear(x, w) for w in parts], dim=-1)
+    assert joint.shape == alone.shape == (37, sum(widths))
+    assert torch.equal(_bits(joint), _bits(alone))
+    if k <= 7168:
+        tile = sm.group_row_tile()
+        xg = torch.zeros(-(-37 // tile) * tile, k, device="cuda", dtype=torch.bfloat16)
+        xg[:37] = x
+        rg = torch.zeros(xg.shape[0], device="cuda", dtype=torch.int32)
+        grouped = sm.det_grouped_linear(xg, torch.cat(parts)[None], rg)[:37]
+        assert torch.equal(_bits(grouped), _bits(alone))
+
+
+def test_columns_are_padded_only_for_the_tile_kernel(monkeypatch):
+    w = types.SimpleNamespace(shape=(140, 32), is_cuda=True)
+    monkeypatch.setattr(sm, "group_row_tile", lambda: 1)
+    assert sm.pad_columns(w) is w
+    monkeypatch.setattr(sm, "group_row_tile", lambda: 128)
+    monkeypatch.setattr(torch.nn.functional, "pad", lambda t, p: p)
+    assert sm.pad_columns(w) == (0, 0, 0, 52)
+    w.shape = (128, 32)
+    assert sm.pad_columns(w) is w

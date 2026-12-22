@@ -53,6 +53,8 @@ MOE_PROFILE = "k31-moe-mxfp4-lut-det-gemm-slot-combine-v1"
 #: det_gemm TMA kernel limits (item 31): 32-wide K leaves, tree depth 10.
 K_TREE_LEAF = 32
 DET_GEMM_TMA_MAX_K = K_TREE_LEAF * (1 << 10)
+#: output columns per tile of the same kernel (its scalar fallback has other bits)
+DET_GEMM_COL_TILE = 64
 #: finest TP the canonical K chunking supports
 CANONICAL_TP = 8
 FP8_MAX = 448.0
@@ -136,6 +138,21 @@ def canonical_k_chunks(k: int) -> int:
     return chunks
 
 
+def pad_columns(w: Tensor) -> Tensor:
+    """``w [..., N, K]`` with zero output columns up to a whole tile, where the tile kernel runs.
+
+    det_gemm takes the tile kernel only for ``N % 64 == 0`` and the scalar one otherwise, and
+    their bits differ. The two sides do not call with the same N: SGLang computes the KDA
+    ``f_a`` (128 columns) and ``b`` (12 per rank) projections as one 144-column GEMM (padded to
+    a multiple of 8), Miles ``f_a`` alone. Padding makes the kernel, hence a column's bits,
+    independent of which columns
+    share the call."""
+    short = -w.shape[-2] % DET_GEMM_COL_TILE
+    if not short or not w.is_cuda or group_row_tile() == 1:
+        return w
+    return torch.nn.functional.pad(w, (0, 0, 0, short))
+
+
 def det_tree_linear(x: Tensor, w: Tensor) -> Tensor:
     """``x [M, K] @ w [N, K]^T`` (BF16 in, BF16 out) through the det_gemm K-tree."""
     from rl_engine.backends.extension import _C
@@ -151,9 +168,12 @@ def det_tree_linear(x: Tensor, w: Tensor) -> Tensor:
         pad = K_TREE_LEAF - x.shape[1] % K_TREE_LEAF
         x = torch.nn.functional.pad(x, (0, pad))
         w = torch.nn.functional.pad(w, (0, pad))
+    n = w.shape[0]
+    w = pad_columns(w)
     chunks = canonical_k_chunks(x.shape[1])
     if chunks == 1:
-        return _C.det_gemm_fwd_rhs_transposed(x, w)
+        y = _C.det_gemm_fwd_rhs_transposed(x, w)
+        return y if w.shape[0] == n else y[:, :n].contiguous()
     width = x.shape[1] // chunks
     parts = [
         _C.det_gemm_fwd_rhs_transposed(
@@ -162,7 +182,8 @@ def det_tree_linear(x: Tensor, w: Tensor) -> Tensor:
         )
         for i in range(chunks)
     ]
-    return fixed_tree(parts)
+    y = fixed_tree(parts)
+    return y if w.shape[0] == n else y[:, :n].contiguous()
 
 
 class _StrictLinearFn(torch.autograd.Function):
@@ -221,9 +242,12 @@ def det_grouped_linear(x: Tensor, w: Tensor, row_group: Tensor) -> Tensor:
         return out
     from rl_engine.backends.extension import _C
 
-    return _C.det_gemm_grouped_rhs_transposed(
+    n = w.shape[1]
+    w = pad_columns(w)
+    y = _C.det_gemm_grouped_rhs_transposed(
         x.contiguous(), w.contiguous(), row_group.to(torch.int32)
     )
+    return y if w.shape[1] == n else y[:, :n].contiguous()
 
 
 @traced("gemm")
@@ -985,6 +1009,7 @@ __all__ = [
     "expert_plan",
     "fixed_tree",
     "group_row_tile",
+    "pad_columns",
     "indexer_logits_rows",
     "indexer_logits_tree",
     "indexer_payload",
