@@ -185,6 +185,10 @@ __global__ void det_gemm_naive_grouped(const nv_bf16* __restrict__ A,
 constexpr int TREE_THREADS = 256;
 constexpr int TREE_WARPS = TREE_THREADS / 32;
 constexpr int TREE_COLS = 32;
+// Used for few rows and long K only: a CTA per row rereads B for every row, so on many rows
+// det_gemm_naive, whose 16-row tiles share the B columns, is 2-6x faster (measured on B200).
+constexpr int TREE_MAX_ROWS = 32;
+constexpr int TREE_MIN_K = 256;
 constexpr int TREE_MAX_SUBTREES = 32;  // 32 warps' worth of 32 leaves: K <= 32768
 
 __device__ __forceinline__ float tree_node(float a, float b) {
@@ -683,7 +687,8 @@ torch::Tensor gemm_dispatch(const torch::Tensor& a, const torch::Tensor& rhs,
   }
 #endif
 
-  if (rhs_layout == RhsLayout::kNK && !transpose_output) {
+  // The two scalar-tree kernels have the same bits, so the row count may pick between them.
+  if (rhs_layout == RhsLayout::kNK && !transpose_output && M <= TREE_MAX_ROWS && K >= TREE_MIN_K) {
     const torch::Tensor bt = rhs.contiguous();
     const bool done =
         output_fp32
