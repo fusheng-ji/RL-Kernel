@@ -388,6 +388,27 @@ def _expert_lora(experts: Any, i: int) -> sm.ExpertLoRA | None:
     return lora
 
 
+def _ep_max_tokens(t: int, group: Any, device: Any) -> int:
+    """The largest token count in the EP group."""
+    import torch.distributed as dist
+
+    n = torch.tensor([t], dtype=torch.int64, device=device)
+    dist.all_reduce(n, op=dist.ReduceOp.MAX, group=group)
+    return int(n.item())
+
+
+def _pad_ep_rows(
+    x: torch.Tensor, ids: torch.Tensor, rows: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Pad ``x [t, latent]`` with zero rows and ``ids [t, k]`` with expert -1 to ``rows``.
+    No rank owns expert -1 (``expert_plan`` skips it), so experts see the same rows as before."""
+    extra = rows - x.shape[0]
+    if extra == 0:
+        return x, ids
+    pad = torch.nn.functional.pad
+    return pad(x, (0, 0, 0, extra)), pad(ids, (0, 0, 0, extra), value=-1)
+
+
 def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
     import torch.distributed as dist
     import torch.distributed.nn.functional as dnn
@@ -433,9 +454,13 @@ def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
         per = n_exp // ep
         lo, hi = rank * per, (rank + 1) * per
         if ep > 1:
-            x_all = torch.cat(dnn.all_gather(x_lat.contiguous(), group=group), dim=0)
-            ids_parts = [torch.empty_like(ids) for _ in range(ep)]
-            dist.all_gather(ids_parts, ids.contiguous(), group=group)
+            # one EP group can span data-parallel halves whose micro-batches were padded to
+            # different lengths (TP4 x EP8), and these collectives need equal shapes
+            t_ep = _ep_max_tokens(t, group, x.device)
+            x_ep, ids_ep = _pad_ep_rows(x_lat, ids, t_ep)
+            x_all = torch.cat(dnn.all_gather(x_ep.contiguous(), group=group), dim=0)
+            ids_parts = [torch.empty_like(ids_ep) for _ in range(ep)]
+            dist.all_gather(ids_parts, ids_ep.contiguous(), group=group)
             ids_all = torch.cat(ids_parts, dim=0)
         else:
             x_all, ids_all = x_lat, ids
@@ -452,7 +477,7 @@ def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
         if ep > 1:
             recv = torch.empty_like(out_local)
             recv = dnn.all_to_all_single(recv, out_local.contiguous(), group=group)
-            recv = recv.view(ep, t, ids.shape[1], -1)
+            recv = recv.view(ep, t_ep, ids.shape[1], -1)[:, :t]
             owner = (ids.long() // per).clamp(max=ep - 1)
             mine = (
                 recv.permute(1, 2, 0, 3)
