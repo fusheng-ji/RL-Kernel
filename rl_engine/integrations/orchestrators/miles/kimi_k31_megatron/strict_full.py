@@ -436,10 +436,8 @@ def make_moe_forward(native: Callable[..., Any]) -> Callable[..., Any]:
                 kwargs.get("input_ids"),
                 kwargs.get("packed_seq_params"),
             )
+        w, ids, _logits = sm.route_autograd(x, router.weight, router.expert_bias, scaling)
         with torch.no_grad():
-            w, ids, _logits = sm.route(
-                x.detach(), router.weight.detach(), router.expert_bias, scaling
-            )
             own = torch.zeros_like(native_map, dtype=torch.bool).reshape(t, -1)
             own.scatter_(1, ids.long(), True)
             differ = int((own != native_map.reshape(t, -1)).any(-1).sum())

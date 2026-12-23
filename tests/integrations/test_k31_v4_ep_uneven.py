@@ -38,7 +38,7 @@ def _weights():
 def _route(x, gate, _bias, _scaling):
     logits = x @ gate.t()
     w, ids = torch.topk(torch.sigmoid(logits), TOPK, dim=-1)
-    return w, ids.int(), logits
+    return w / w.sum(-1, keepdim=True), ids.int(), logits
 
 
 def _hidden(rank: int, t: int) -> torch.Tensor:
@@ -48,7 +48,7 @@ def _hidden(rank: int, t: int) -> torch.Tensor:
 
 def _reference(x: torch.Tensor, w: dict, experts: torch.Tensor) -> torch.Tensor:
     flat = x.reshape(-1, HIDDEN)
-    r, ids, _ = _route(flat.detach(), w["gate"], None, 1.0)
+    r, ids, _ = _route(flat, w["gate"], None, 1.0)
     lat = flat @ w["down"].t()
     slots = torch.einsum("tl,tsol->tso", lat, experts[ids.long()])
     comb = (slots.float() * r[..., None].float()).sum(1).to(x.dtype)
@@ -125,3 +125,37 @@ def test_padding_is_a_no_op_for_even_ranks():
     assert torch.equal(px[:5], x) and not px[5:].any()
     assert (pids[5:] == -1).all() and pids.dtype == ids.dtype
     assert sf.sm.expert_plan(pids[5:], 0, EXPERTS) == []
+
+
+def test_router_weights_carry_megatrons_gradient(monkeypatch):
+    """The weights keep ``route``'s bits; their gradient is plain autograd through the gate GEMM,
+    the sigmoid, the top-k gather and the renormalisation."""
+    from rl_engine.integrations.common import kimi_k31_strict_math as sm
+
+    g = torch.Generator().manual_seed(3)
+    x0 = torch.randn(9, HIDDEN, generator=g, dtype=torch.float64)
+    gate0 = torch.randn(EXPERTS, HIDDEN, generator=g, dtype=torch.float64)
+    bias = torch.randn(EXPERTS, generator=g, dtype=torch.float64)
+    dy = torch.randn(9, 3, generator=g, dtype=torch.float64)
+
+    def route(x, gate, b, scaling):
+        logits = x @ gate.t()
+        scores = torch.sigmoid(logits)
+        ids = torch.topk(scores + b, 3, dim=-1).indices
+        picked = scores.gather(1, ids)
+        return picked / picked.sum(-1, keepdim=True) * scaling, ids.int(), logits
+
+    monkeypatch.setattr(sm, "route", route)
+    x, gate = x0.clone().requires_grad_(), gate0.clone().requires_grad_()
+    w, ids, logits = sm.route_autograd(x, gate, bias, 2.5)
+    rx, rgate = x0.clone().requires_grad_(), gate0.clone().requires_grad_()
+    ref = route(rx, rgate, bias, 2.5)
+    assert torch.equal(w, ref[0]) and torch.equal(ids, ref[1]) and not logits.requires_grad
+    (w * dy).sum().backward()
+    (ref[0] * dy).sum().backward()
+    torch.testing.assert_close(x.grad, rx.grad)
+    torch.testing.assert_close(gate.grad, rgate.grad)
+    frozen = sm.route_autograd(x0.clone().requires_grad_(), gate0, bias, 2.5)[0]
+    assert frozen.requires_grad
+    with torch.no_grad():
+        assert not sm.route_autograd(x, gate, bias, 2.5)[0].requires_grad

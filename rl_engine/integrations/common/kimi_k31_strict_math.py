@@ -995,6 +995,46 @@ def route(x: Tensor, gate_w: Tensor, bias: Tensor, scaling: float) -> tuple[Tens
     return w, ids, logits
 
 
+class _RouterWeightsFn(torch.autograd.Function):
+    """Identity on :func:`route`'s weights; the backward is the router's own (plain math, not
+    strict): renormalised top-k sigmoid scores, then the gate GEMM, to the hidden states."""
+
+    @staticmethod
+    def forward(ctx, x: Tensor, gate_w: Tensor, w: Tensor, ids: Tensor, logits, scaling: float):
+        ids = ids.long()
+        ctx.save_for_backward(x if gate_w.requires_grad else None, gate_w, ids)
+        ctx.selected = logits.gather(1, ids)
+        ctx.experts, ctx.scaling, ctx.x_dtype = logits.shape[1], scaling, x.dtype
+        return w.clone()
+
+    @staticmethod
+    def backward(ctx, dw: Tensor):  # type: ignore[override]
+        x, gate_w, ids = ctx.saved_tensors
+        s = torch.sigmoid(ctx.selected)
+        total = s.sum(-1, keepdim=True)
+        dw = dw.to(s.dtype)
+        ds = (dw - (dw * s).sum(-1, keepdim=True) / total) * (ctx.scaling / total)
+        dlogits = s.new_zeros((s.shape[0], ctx.experts)).scatter_(1, ids, ds * s * (1 - s))
+        dx = dgate = None
+        if ctx.needs_input_grad[0]:
+            dx = (dlogits @ gate_w.to(s.dtype)).to(ctx.x_dtype)
+        if ctx.needs_input_grad[1]:
+            dgate = (dlogits.t() @ x.to(s.dtype)).to(gate_w.dtype)
+        return dx, dgate, None, None, None, None
+
+
+def route_autograd(
+    x: Tensor, gate_w: Tensor, bias: Tensor, scaling: float
+) -> tuple[Tensor, Tensor, Tensor]:
+    """:func:`route` for the trainer: the same bits, and weights that carry the gradient to ``x``
+    as Megatron's router does (the expert choice and the logits stay without gradient)."""
+    with torch.no_grad():
+        w, ids, logits = route(x.detach(), gate_w.detach(), bias, scaling)
+    if torch.is_grad_enabled() and (x.requires_grad or gate_w.requires_grad):
+        w = _RouterWeightsFn.apply(x, gate_w, w, ids, logits, scaling)
+    return w, ids, logits
+
+
 def weights_for_ids(logits: Tensor, ids: Tensor, scaling: float) -> Tensor:
     """Router weights of replayed ids (R3) from this run's logits (#960
     ``strict_weights_for_ids``)."""
