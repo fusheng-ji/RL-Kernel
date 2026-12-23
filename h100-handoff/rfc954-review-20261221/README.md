@@ -21,7 +21,7 @@ file of the row). Each arm builds its own detached worktree at the exact PR head
 | 24 | #1154 | `4759ab0ad` |
 | 12 | #1162 | `be4ff9c44` |
 | 04 (covers 07) | #1194 (and #1193) | `72fb1d715` |
-| 03 (run separately) | #1195 | `b9ffc2594` |
+| 03 (run separately) | #1195 | `1283ec038` |
 
 Arm 04 compiles nothing: its head contains #1193's head `9d0b40e0a`. No checkpoint is needed except for arm 04.
 
@@ -77,7 +77,7 @@ CKPT=<CKPT> SQSH=<WORK03>/vime.sqsh bash <OUT>/run.sh <REPO> <WORK> <OUT>/arms 0
 bash <OUT>/run.sh <REPO> <WORK> <OUT>/arms 18 19 20 21 23 22 08 10 11 24 12 > <OUT>/run.log 2>&1
 
 # arm 03: the row 03 script at the new head; <WORK03> may be the earlier one (it keeps vime.sqsh)
-git worktree add --detach <RLK03> b9ffc2594
+git worktree add --detach <RLK03> 1283ec038
 git show 12be80c16:h100-handoff/rfc954-03-20261217/run.sh > <OUT>/run03.sh
 bash <OUT>/run03.sh <RLK03> <WORK03> build > <OUT>/build03.log 2>&1     # CPU with network; reuses an existing image
 bash <OUT>/run03.sh <RLK03> <WORK03> gate  > <OUT>/gate03.log 2>&1      # starts its own container step on the H100
