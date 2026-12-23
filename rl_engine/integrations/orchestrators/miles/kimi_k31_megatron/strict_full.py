@@ -301,8 +301,12 @@ def make_forward_mla(native: Callable[..., Any]) -> Callable[..., Any]:
         latent = sm.mla_latent(
             x, lambda v: _linear(self.kv_a_proj_with_mqa, v), self.kv_a_layernorm.weight, d
         )
-        # the latent bypasses kv_b_proj's input copy: sum its gradient over TP (as Miles does)
-        latent = copy_to_tensor_model_parallel_region(latent, group=self.tp_group)
+        # Sum the latent's gradient over TP exactly once. kv_b_proj is called as a module, so its
+        # input copy does that for the normalised latent; only the key extra, which bypasses it,
+        # needs a copy here. (Miles uses kv_b_proj.weight directly and copies the whole latent.)
+        c_n, extra = latent.split([d.kv_lora, latent.shape[1] - d.kv_lora], dim=-1)
+        extra = copy_to_tensor_model_parallel_region(extra, group=self.tp_group)
+        latent = torch.cat([c_n, extra], dim=-1)
         k_tab, v_tab = sm.mla_expand_kv(latent, lambda v: _linear(self.kv_b_proj, v), d)
         ind = self.indexer
         q8, w_eff, k8, ksc = sm.indexer_payload(
