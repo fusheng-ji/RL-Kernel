@@ -20,7 +20,7 @@ file of the row). Each arm builds its own detached worktree at the exact PR head
 | 11 | #1153 | `f904c28ab` |
 | 24 | #1154 | `4759ab0ad` |
 | 12 | #1162 | `be4ff9c44` |
-| 04 (covers 07) | #1194 (and #1193) | `ff7960bbd` |
+| 04 (covers 07) | #1194 (and #1193) | `72fb1d715` |
 | 03 (run separately) | #1195 | `b9ffc2594` |
 
 Arm 04 compiles nothing: its head contains #1193's head `9d0b40e0a`. No checkpoint is needed except for arm 04.
@@ -103,7 +103,7 @@ Every arm prints its HEAD; it must start with the SHA in the table. `build rc=0`
 | 11 | S1a 18 passed; S1b 9 passed, 9 skipped |
 | 24 | S1a and S1b 13 passed |
 | 12 | S1 46 passed; S2 about 150 passed, 73 skipped, **10 failed** (7 NVRTC as in arm 22, 2 preprocess tests that need `transformer_engine`, `test_registry_dispatches_rms_norm`) |
-| 04 | S1 78 passed; S2 both fixtures materialize and trace (290 / 565 records); S3 every `meg_*` and `vllm_*` `rc=0` with `absent_sites=0 unexpected=0`, B200 counts Megatron 116 / 226 and vLLM 174 / 339; every `strict_*` exits 1 as intended. A different record count is a finding to report |
+| 04 | S1 79 passed; S2 both fixtures materialize and trace (290 / 565 records); S3 every `meg_*` and `vllm_*` `rc=0` with `absent_sites=0 unexpected=0`, B200 counts Megatron 116 / 226 and vLLM 174 / 339; every `strict_*` exits 1 as intended; backward records carry no `kernel_id` (58 on `l4`, 113 on `l8`, reference and Megatron), so strict also lists it as missing there. A different record count is a finding to report |
 | 03 | every step `rc=0`, `gate status=0`; `vime_converters` 60, `output_gate` 50, `gdn_decode` 4 passed, `gdn_module` 27 passed 1 skipped |
 
 The numbers marked for H100 are derived from the earlier H100 rounds plus the new tests; the B200 dry run gives the same
