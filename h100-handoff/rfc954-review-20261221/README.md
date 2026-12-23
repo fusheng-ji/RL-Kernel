@@ -20,16 +20,23 @@ file of the row). Each arm builds its own detached worktree at the exact PR head
 | 11 | #1153 | `f904c28ab` |
 | 24 | #1154 | `4759ab0ad` |
 | 12 | #1162 | `be4ff9c44` |
-| 04 (covers 07) | #1194 (and #1193) | `197b944d0` |
+| 04 (covers 07) | #1194 (and #1193) | `ff7960bbd` |
 | 03 (run separately) | #1195 | `b9ffc2594` |
 
-Arm 04 compiles nothing: its head contains #1193's head `4d79f98ce`. No checkpoint is needed except for arm 04.
+Arm 04 compiles nothing: its head contains #1193's head `9d0b40e0a`. No checkpoint is needed except for arm 04.
+
+**Arm 04 changed on 2026-12-23 and can run alone, first.** The reviewer of #1194 asked for the Megatron and vLLM traces
+of `l4` on one H100 (family coverage, absent sites, strict reject). The arm now uses the `run.sh` of
+`handoff/h100-rfc954-04-engine-20261217` (`190c7929a`), which contains the earlier rows 07/04 steps plus those engine
+traces, so that handoff needs no run of its own. `run.sh` here only replaces its test path: the tests moved to
+`tests/models/qwen3_8/`. A B200 dry run of this arm at its new head gave every line expected below.
 
 ## Hardware and time
 
 | Part | Hardware | Booking |
 |---|---|---|
-| arms 18-12 and 04 | 1 H100, 256 GB host memory | 2.5 h |
+| arms 18-12 | 1 H100, 256 GB host memory | 2.5 h |
+| arm 04 | 1 H100, 96 GB host memory, the container image of the row 03 round | 1 h |
 | arm 03 | 1 H100, 64 GB host memory, the container image of the row 03 round | 30 min |
 
 Heads updated after the fourth review round (the skips in arms 18-23 and 22 are the new two-GPU tests); `run.sh` differs from the dry run only in those SHAs, and the new heads
@@ -42,7 +49,7 @@ has killed this build before.
 `export CUDA_VISIBLE_DEVICES=<gpu>`; no two-node pairs.
 
 **Checkpoint (arm 04).** `Qwen/Qwen3.8-27B` at revision `37561816e66b5b9153b1b64c10968c18c1e6f4a0`, the same copy as the
-rows 07/04 round (index plus shards 1, 2, 3, 16, 18). The files are data; run nothing from that directory.
+rows 07/04 round (index plus shards 1, 2, 3, 16, 18; download command in the README of `190c7929a`). The files are data; run nothing from that directory.
 
 ## Checkout and run
 
@@ -58,13 +65,16 @@ git fetch $R \
   handoff/h100-rfc954-18-20261214 handoff/h100-rfc954-19-20261214 handoff/h100-rfc954-20-20261214 \
   handoff/h100-rfc954-21-triton-20261214 handoff/h100-rfc954-22-20261214 handoff/h100-rfc954-23-20261215 \
   handoff/h100-rfc954-10-11-08-24-tip-20261215 handoff/h100-rfc954-12-20261215 \
-  handoff/h100-rfc954-07-04-20261217 handoff/h100-rfc954-03-20261217
+  handoff/h100-rfc954-04-engine-20261217 handoff/h100-rfc954-03-20261217
 git fetch $R handoff/h100-rfc954-review-20261221
 mkdir -p <OUT>
 git show FETCH_HEAD:h100-handoff/rfc954-review-20261221/run.sh > <OUT>/run.sh
 
-# arms 18 ... 12 and 04, one allocation
-CKPT=<CKPT> bash <OUT>/run.sh <REPO> <WORK> <OUT>/arms > <OUT>/run.log 2>&1
+# arm 04, from the batch shell of its own one-GPU allocation (it starts a container step with srun)
+CKPT=<CKPT> SQSH=<WORK03>/vime.sqsh bash <OUT>/run.sh <REPO> <WORK> <OUT>/arms 04 > <OUT>/run04.log 2>&1
+
+# arms 18 ... 12, one allocation
+bash <OUT>/run.sh <REPO> <WORK> <OUT>/arms 18 19 20 21 23 22 08 10 11 24 12 > <OUT>/run.log 2>&1
 
 # arm 03: the row 03 script at the new head; <WORK03> may be the earlier one (it keeps vime.sqsh)
 git worktree add --detach <RLK03> b9ffc2594
@@ -93,7 +103,7 @@ Every arm prints its HEAD; it must start with the SHA in the table. `build rc=0`
 | 11 | S1a 18 passed; S1b 9 passed, 9 skipped |
 | 24 | S1a and S1b 13 passed |
 | 12 | S1 46 passed; S2 about 150 passed, 73 skipped, **10 failed** (7 NVRTC as in arm 22, 2 preprocess tests that need `transformer_engine`, `test_registry_dispatches_rms_norm`) |
-| 04 | S1 78 passed; S2 both fixtures materialize and trace, `strict_*` exits 1 as intended |
+| 04 | S1 78 passed; S2 both fixtures materialize and trace (290 / 565 records); S3 every `meg_*` and `vllm_*` `rc=0` with `absent_sites=0 unexpected=0`, B200 counts Megatron 116 / 226 and vLLM 174 / 339; every `strict_*` exits 1 as intended. A different record count is a finding to report |
 | 03 | every step `rc=0`, `gate status=0`; `vime_converters` 60, `output_gate` 50, `gdn_decode` 4 passed, `gdn_module` 27 passed 1 skipped |
 
 The numbers marked for H100 are derived from the earlier H100 rounds plus the new tests; the B200 dry run gives the same
@@ -117,6 +127,6 @@ happens, report it as it is.
 
 Per arm under `results/<arm>/`: `S0/` (`env.txt`, `gpus-before.txt`, `head.txt`, `tree-before.txt`, `tree-after.txt`, the
 redacted last 3 lines of `build.log`), each step's `tests.txt` and redacted `junit.xml`; for arm 04 also the
-`materialize_*.json`, `trace_*.txt` and `strict_*.txt` files; for arm 03 `gate.log`, `build.log` and `<WORK03>/out/*.log`
+`S2` and `S3` files (never `logs/`, which prints host names and addresses); for arm 03 `gate.log`, `build.log` and `<WORK03>/out/*.log`
 (never the image or the checkpoint files). Plus `results/RESULTS.md` with one row per arm and step (passed / skipped /
 failed), the first line of every failure and every unexpected skip.
