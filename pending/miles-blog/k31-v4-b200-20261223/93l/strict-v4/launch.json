@@ -1,0 +1,47 @@
+{
+ "arm_env": {
+  "RL_KERNEL_KIMI_K31_ARITH": "v4",
+  "RL_KERNEL_KIMI_K31_MULTIUPDATE_DIR": "<path>",
+  "RL_KERNEL_KIMI_K31_PERF_DIR": "<path>",
+  "RL_KERNEL_KIMI_K31_READBACK_DIR": "<path>",
+  "RL_KERNEL_KIMI_K31_STRICT": "1"
+ },
+ "derived": {
+  "context_parallel_size": 1,
+  "expert_parallel_size": 8,
+  "num_gpus": 32,
+  "pipeline_parallel_size": 4,
+  "rollout_attn_dp_size": 4,
+  "rollout_ep_size": 32,
+  "rollout_tp_size": 32,
+  "tensor_parallel_size": 4
+ },
+ "dropped_from_recipe": [
+  "--use-rollout-logprobs",
+  "--ci-test",
+  "--ci-disable-logprobs-checker",
+  "--ci-disable-weight-update-checker"
+ ],
+ "extra_env_vars": {
+  "NCCL_TIMEOUT": "3600",
+  "PYTHONPATH": "<path>:<path>",
+  "SGLANG_DSA_TOPK_BROADCAST": "1",
+  "SGLANG_JIT_ROUTE_RADIX": "1",
+  "SGLANG_K3_AR_FUSION": "0",
+  "SGLANG_NUMA_BIND_V2": "0",
+  "TORCHINDUCTOR_CACHE_DIR": "<path>",
+  "TRITON_CACHE_DIR": "<path>"
+ },
+ "hardware": "B200",
+ "layers": 93,
+ "layout_deviation": {
+  "context_parallel_size": {
+   "recipe": 2,
+   "run": 1
+  }
+ },
+ "loss": "recipe",
+ "num_nodes": 4,
+ "recipe_train_args": "--hf-checkpoint <path> --ref-load <path> --megatron-to-hf-mode raw --model-name kimi_k3  --lora-rank 32 --lora-alpha 64 --lora-dropout 0.0 --target-modules \"all-linear\" --no-gradient-accumulation-fusion --lora-base-cpu-backup --experts-shared-outer-loras  --prompt-data <path> --input-key prompt --label-key label --apply-chat-template --rollout-shuffle --balance-data --rm-type deepscaler --num-rollout 2 --rollout-batch-size 32 --n-samples-per-prompt 16 --rollout-max-response-len 3072 --rollout-temperature 1 --global-batch-size 512 --use-dynamic-global-batch-size  --optimizer adam --lr 1e-05 --lr-decay-style constant --weight-decay 0.1 --adam-beta1 0.9 --adam-beta2 0.98 --optimizer-cpu-offload --optimizer-offload-fraction 0.8 --overlap-cpu-optimizer-d2h-h2d --use-precision-aware-optimizer --use-distributed-optimizer  --advantage-estimator grpo --kl-loss-coef 0.0 --kl-loss-type low_var_kl --entropy-coef 0.0 --eps-clip 0.2 --eps-clip-high 0.28   --tensor-model-parallel-size 4 --sequence-parallel --pipeline-model-parallel-size 4 --decoder-first-pipeline-num-layers 24 --decoder-last-pipeline-num-layers 21 --context-parallel-size 1 --expert-model-parallel-size 8 --expert-tensor-parallel-size 1 --recompute-granularity full --recompute-method uniform --recompute-num-layers 1 --use-dynamic-batch-size --max-tokens-per-gpu 8192 --log-probs-chunk-size 512 --distributed-timeout-minutes 60  --rollout-num-gpus-per-engine 32 --sglang-tp-size 32 --sglang-ep-size 32 --sglang-server-concurrency 256 --sglang-max-running-requests 256 --sglang-max-mamba-cache-size 1280 --sglang-attn-dp-size 4 --sglang-load-balance-method total_requests --sglang-lora-backend triton --sglang-lora-strict-loading --sglang-max-lora-rank 32 --no-sglang-lora-use-virtual-experts --sglang-lora-no-cpu-backup --sglang-moe-runner-backend marlin --sglang-mamba-radix-cache-strategy extra_buffer --sglang-cuda-graph-bs-decode 8 16 24 32 40 48 56 64 --sglang-cuda-graph-backend-prefill disabled --sglang-max-total-tokens 262144  --attention-dropout 0.0 --hidden-dropout 0.0 --accumulate-allreduce-grads-in-fp32 --colocate --offload-train --update-weight-buffer-size <run> --train-memory-margin-bytes 4294967296 --actor-num-nodes 4 --actor-num-gpus-per-node 8 --num-gpus-per-node 8 --check-weight-update-skip-list vision_tower. mm_projector. --check-weight-update-allow-quant-error  --sglang-mem-fraction-static 0.9 --sglang-kv-cache-dtype bfloat16 --sglang-chunked-prefill-size 4096 --loss-type score_centering --rollout-top-logprobs-num 128 --score-centering-is none --use-rollout-logprobs --disable-grpo-std-normalization --calculate-per-token-loss --use-rollout-routing-replay --no-enable-sample-ownership-checker --ci-test --ci-disable-logprobs-checker --ci-disable-weight-update-checker --update-weights-timeout 3600 --update-weight-engine-request-timeout 1800 --seed 1234 --rollout-seed 1234 --sglang-disable-radix-cache --use-miles-router --sglang-disable-cuda-graph --save-debug-rollout-data <path> --offload-train-target disk --offload-train-disk-dir <path>  --deploy-component all",
+ "train_args": "--hf-checkpoint <path> --ref-load <path> --megatron-to-hf-mode raw --model-name kimi_k3 --lora-rank 32 --lora-alpha 64 --lora-dropout 0.0 --target-modules all-linear --no-gradient-accumulation-fusion --lora-base-cpu-backup --experts-shared-outer-loras --prompt-data <path> --input-key prompt --label-key label --apply-chat-template --rollout-shuffle --balance-data --rm-type deepscaler --num-rollout 2 --rollout-batch-size 32 --n-samples-per-prompt 16 --rollout-max-response-len 3072 --rollout-temperature 1 --global-batch-size 512 --use-dynamic-global-batch-size --optimizer adam --lr 1e-05 --lr-decay-style constant --weight-decay 0.1 --adam-beta1 0.9 --adam-beta2 0.98 --optimizer-cpu-offload --optimizer-offload-fraction 0.8 --overlap-cpu-optimizer-d2h-h2d --use-precision-aware-optimizer --use-distributed-optimizer --advantage-estimator grpo --kl-loss-coef 0.0 --kl-loss-type low_var_kl --entropy-coef 0.0 --eps-clip 0.2 --eps-clip-high 0.28 --tensor-model-parallel-size 4 --sequence-parallel --pipeline-model-parallel-size 4 --decoder-first-pipeline-num-layers 24 --decoder-last-pipeline-num-layers 21 --context-parallel-size 1 --expert-model-parallel-size 8 --expert-tensor-parallel-size 1 --recompute-granularity full --recompute-method uniform --recompute-num-layers 1 --use-dynamic-batch-size --max-tokens-per-gpu 8192 --log-probs-chunk-size 512 --distributed-timeout-minutes 60 --rollout-num-gpus-per-engine 32 --sglang-tp-size 32 --sglang-ep-size 32 --sglang-server-concurrency 256 --sglang-max-running-requests 256 --sglang-max-mamba-cache-size 1280 --sglang-attn-dp-size 4 --sglang-load-balance-method total_requests --sglang-lora-backend triton --sglang-lora-strict-loading --sglang-max-lora-rank 32 --no-sglang-lora-use-virtual-experts --sglang-lora-no-cpu-backup --sglang-moe-runner-backend marlin --sglang-mamba-radix-cache-strategy extra_buffer --sglang-cuda-graph-bs-decode 8 16 24 32 40 48 56 64 --sglang-cuda-graph-backend-prefill disabled --sglang-max-total-tokens 262144 --attention-dropout 0.0 --hidden-dropout 0.0 --accumulate-allreduce-grads-in-fp32 --colocate --offload-train --update-weight-buffer-size <run> --train-memory-margin-bytes 4294967296 --actor-num-nodes 4 --actor-num-gpus-per-node 8 --num-gpus-per-node 8 --check-weight-update-skip-list vision_tower. mm_projector. --check-weight-update-allow-quant-error --sglang-mem-fraction-static 0.9 --sglang-kv-cache-dtype bfloat16 --sglang-chunked-prefill-size 4096 --loss-type score_centering --rollout-top-logprobs-num 128 --score-centering-is none --disable-grpo-std-normalization --calculate-per-token-loss --use-rollout-routing-replay --no-enable-sample-ownership-checker --update-weights-timeout 3600 --update-weight-engine-request-timeout 1800 --seed 1234 --rollout-seed 1234 --sglang-disable-radix-cache --use-miles-router --sglang-disable-cuda-graph --save-debug-rollout-data '<path>' --offload-train-target disk --offload-train-disk-dir <path> --deploy-component all"
+}
