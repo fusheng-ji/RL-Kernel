@@ -295,6 +295,7 @@ def get_extensions():
             cuda_sources.append("csrc/cuda/moe/moe_swiglu_quant.cu")
             # P5-1 MXFP8 activation quantization (was JIT-only).
             cuda_sources.append("csrc/cuda/moe/mxfp8_act_quant.cu")
+            cuda_sources.append("csrc/cuda/moe/k31_mxfp4_dequant.cu")
             # Kimi-K3.1 strict KDA recurrence (kda-recurrent-cuda-v1).
             cuda_sources.append("csrc/cuda/linear_attn/kda_recurrent.cu")
             # Kimi-K3.1 operator trace deterministic GPU row fingerprint (RFC #924 item 06).
@@ -322,8 +323,9 @@ def get_extensions():
                     "KERNEL_ALIGN_MOE_SM90=1 requires an SM90 (Hopper) build target, "
                     f"got compute capability {cc_major}.{cc_minor}"
                 )
-            if not enable_sm90 and not enable_moe_sm90:
-                # SM90 build emits 90a below; mixing plain compute_90 breaks TMA ptxas.
+            if not enable_sm90 and not enable_moe_sm90 and not os.getenv("TORCH_CUDA_ARCH_LIST"):
+                # Let BuildExtension honor an explicit TORCH_CUDA_ARCH_LIST.
+                # TMA builds set their architecture flags below.
                 nvcc_flags.append(
                     f"-gencode=arch=compute_{cc_major}{cc_minor},code=sm_{cc_major}{cc_minor}"
                 )
