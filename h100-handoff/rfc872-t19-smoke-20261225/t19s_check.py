@@ -1,8 +1,8 @@
 """Verdict of one arm of the smoke (TRUSTED / NOT_TRUSTED), from its run directory.
 
-Every arm: three updates completed, the pinned revisions, this package's RL-Kernel tree and AReaL
-checkout in the driver, in Ray's workers and in every process seen while it ran, a checkpoint, and
-no non-finite log-probability. Then:
+Every arm: all updates (T19S_UPDATES) completed, the pinned revisions, this package's RL-Kernel tree
+and AReaL checkout in the driver, in Ray's workers and in every process seen while it ran, a
+checkpoint, and no non-finite log-probability. Then:
 
   B0  the fused-RoPE check held on all four actor ranks;
   B1  the strict gate passed, with same-version tokens both before and after a weight update, and
@@ -10,7 +10,7 @@ no non-finite log-probability. Then:
   B2  every worker ran the selected groups on RL-Kernel and the others natively. Its same-version
       mismatch is reported, not judged: relaxed promises no equality.
 
-Step times over three small updates are no performance result, so none is reported as one.
+Step times are not judged here.
 
 usage: python t19s_check.py RUN_DIR     (writes RUN_DIR/check.json; exit 0 = TRUSTED)
 """
@@ -25,7 +25,7 @@ from pathlib import Path
 
 from rl_engine.integrations.orchestrators.areal.experiments.outcome import relaxed, revisions
 
-UPDATES = 3
+UPDATES = int(os.environ.get("T19S_UPDATES", "3"))
 FUSED = "native model built with fused RoPE"
 CKPT = re.compile(r"^epoch\d+epochstep\d+globalstep(\d+)$")
 COUNTS = "compute_logp/consistency/"

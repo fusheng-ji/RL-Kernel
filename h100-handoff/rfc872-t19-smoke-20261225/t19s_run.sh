@@ -5,7 +5,7 @@
 # usage (login shell): bash t19s_run.sh JOB B0|B1|B2 [MAX_MINUTES]
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd); source "$D/t19s_env.sh"
-J=${1:?job}; ARM=${2:?arm}; MAXMIN=${3:-45}
+J=${1:?job}; ARM=${2:?arm}; MAXMIN=${3:-$T19S_CAP_MIN}
 t19s_arm_args "$ARM" || exit 2
 TREE_ID=$(cat "$T19S_TREE/RLK_TREE_ID" 2>/dev/null) || { echo "run t19s_build.sh first" >&2; exit 2; }
 tail -1 "$T19S_OUT/prepare/prepare.log" 2>/dev/null | grep -q "PREPARE OK" || { echo "run t19s_prepare.sh first" >&2; exit 2; }
@@ -54,9 +54,11 @@ while kill -0 $DRV 2>/dev/null; do
   rows=0; [ -f "$stats" ] && rows=$(wc -l < "$stats")
   el=$(( $(date +%s) - t0 ))
   if [ -z "$first" ] && [ "$rows" -ge 1 ]; then first=$el; log "$ARM first update after ${first}s"; fi
-  for p in "a:$NA" "b:$NB"; do
-    "${S[@]}" -w "${p#*:}" -J t19s_snap bash -c "T19S_ROLE=node-${p%%:*}; $T19S_SNAP" >> "$R/snap/node-${p%%:*}.txt" 2>&1
-  done
+  if [ "$rows" -lt "$T19S_SNAP_UPDATES" ]; then
+    for p in "a:$NA" "b:$NB"; do
+      "${S[@]}" -w "${p#*:}" -J t19s_snap bash -c "T19S_ROLE=node-${p%%:*}; $T19S_SNAP" >> "$R/snap/node-${p%%:*}.txt" 2>&1
+    done
+  fi
   if [ $el -gt $(( MAXMIN * 60 )) ]; then stop_run "longer than $MAXMIN min"; break; fi
   sleep "${T19S_POLL:-30}"
 done

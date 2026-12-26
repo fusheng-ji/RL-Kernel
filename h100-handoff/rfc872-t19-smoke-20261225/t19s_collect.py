@@ -21,7 +21,8 @@ ROOTS = {
     "T17_MODEL": "<MODEL>", "T17_AREAL_ROOT": "<PILOT_A_AREAL>", "AREAL_BUNDLE": "<BUNDLE>",
     "T17_BUNDLE_SCRIPTS": "<BUNDLE_SCRIPTS>", "HOME": "<HOME>",
 }  # fmt: skip
-TOP = ("t19s.log", "pins.json", "pins-snapshot.json", "pilot-a-areal.json",
+TOP = ("t19s.log", "retime.json", "retime.md", "pins.json",
+       "pins-snapshot.json", "pilot-a-areal.json",
        "build/build-check.txt", "build/build.log", "prepare/prepare.log")  # fmt: skip
 RUN = ("*.json", "*.txt", "driver.log", "snap/*.txt", "logs/check.log", "logs/probe-*",
        "launch/config.yaml", "launch/run.json", "launch/stats.jsonl", "launch/trainer.log",

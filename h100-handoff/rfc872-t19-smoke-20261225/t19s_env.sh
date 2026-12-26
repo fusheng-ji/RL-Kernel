@@ -10,13 +10,20 @@
 T17_AREAL_ROOT=${T17_AREAL_ROOT:-$AREAL_BUNDLE/AReaL}  # pilot a's AReaL, only compared
 T19S_TREE=${T19S_TREE:-$T19S_OUT/trees/rlk-t19s}       # checkout of handoff/h100-rfc872-t19-smoke-20261225
 T19S_AREAL=${T19S_AREAL:-$T19S_OUT/trees/areal-pilot-b} # checkout of fusheng-ji/AReaL rl-kernel-pilot-b
-T19S_BRANCH=handoff/h100-rfc872-t19-smoke-20261225
+T19S_BRANCH=${T19S_BRANCH:-handoff/h100-rfc872-t19-smoke-20261225}
 T19S_GROUPS=${T19S_GROUPS:-G1,G3,G4}                   # B2's groups: those of the draft preset
 T19S_RAY_PORT=${RAY_PORT:-26379}
+# The next five have the smoke's values by default. The re-time package sets others.
+T19S_ARMS=${T19S_ARMS:-B0 B1 B2}
+T19S_SCALE=${T19S_SCALE:-smoke}                        # smoke: short outputs; protocol: pilot a's settings
+T19S_UPDATES=${T19S_UPDATES:-3}
+T19S_CAP_MIN=${T19S_CAP_MIN:-45}                       # an arm is stopped after this many minutes
+T19S_SNAP_UPDATES=${T19S_SNAP_UPDATES:-1000000}        # no process snapshot after this many updates
 T19S_HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 T19S_PKG=rl_engine.integrations.orchestrators.areal.experiments.outcome
 export AREAL_BUNDLE T17_BUNDLE_SCRIPTS T17_MODEL T17_DATA T17_AREAL_ROOT T19S_OUT T19S_TREE \
-  T19S_AREAL T19S_BRANCH T19S_GROUPS T19S_RAY_PORT T19S_HERE T19S_PKG
+  T19S_AREAL T19S_BRANCH T19S_GROUPS T19S_RAY_PORT T19S_HERE T19S_PKG \
+  T19S_ARMS T19S_SCALE T19S_UPDATES T19S_CAP_MIN T19S_SNAP_UPDATES
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$T19S_OUT/t19s.log" >&2; }
 
@@ -103,8 +110,14 @@ t19s_as_step() {
 # Three updates, not two: every token of update 2 is stale, so update 3 is the first one that
 # compares training with a rollout that ran on synchronised weights.
 t19s_arm_args() {
-  T19S_ARGS=(--arm "$1" --phase pilot_a --seed 1 --launcher adapter --steps 3
-    --set max_new_tokens=1024 --set n_samples=4 --set batch_size=16 --set checkpoint_every=3
+  T19S_ARGS=(--arm "$1" --phase pilot_a --seed 1 --launcher adapter --steps "$T19S_UPDATES")
+  case $T19S_SCALE in
+    smoke) T19S_ARGS+=(--set max_new_tokens=1024 --set n_samples=4 --set batch_size=16
+      --set checkpoint_every="$T19S_UPDATES") ;;
+    protocol) ;;
+    *) echo "unknown T19S_SCALE $T19S_SCALE" >&2; return 2 ;;
+  esac
+  T19S_ARGS+=(
     --model "$T17_MODEL" --data "$T17_DATA" --areal-root "$T19S_AREAL" --pins "$T19S_OUT/pins.json")
   case $1 in
     B0|B1) ;;

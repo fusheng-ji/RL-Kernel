@@ -21,7 +21,7 @@ python -m "$T19S_PKG.revisions" snapshot --areal-root "$T19S_AREAL" --model "$T1
   --out "$T19S_OUT/pins-snapshot.json" --pins-out "$T19S_OUT/pins.json" > /dev/null || fail "revisions snapshot failed"
 python "$D/t19s_versions.py" || fail "data, versions or AReaL commit are not the expected ones"
 rm -rf "$P/dry"; mkdir -p "$P/dry"   # this script's own dry runs
-for arm in B0 B1 B2; do
+for arm in $T19S_ARMS; do
   t19s_arm_args "$arm"
   python -m "$T19S_PKG.run_arm" "${T19S_ARGS[@]}" --run-id "$arm" --out "$P/dry" --dry-run \
     > "$P/dry-$arm.log" 2>&1 || { tail -n 15 "$P/dry-$arm.log"; fail "dry run of $arm"; }
