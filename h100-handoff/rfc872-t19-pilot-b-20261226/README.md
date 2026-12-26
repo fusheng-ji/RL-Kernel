@@ -5,7 +5,7 @@ G2, G5 native), at pilot a's budget, seed and mode: Qwen3-8B-Base, DAPO-Math-17k
 updates, a checkpoint every 10. Then its evaluation (MATH500, AIME 2024, GSM8K) and the summary of
 B0, B1 and B2. B0 and B1 are pilot a's finished seed-1 runs; they are not run again.
 
-Nothing here has run on a GPU, and the run and queue loops have not been executed.
+Nothing here has run on a GPU. The scripts were rehearsed with stand-ins for Slurm, Ray, training and vLLM.
 
 ## The gate
 
@@ -80,9 +80,17 @@ The last lines of `$T19B_OUT/t19b.log` say why.
 | 3 | not enough time left, or the gate | next allocation, same command |
 | 4 | the run is not `TRUSTED`, or the evaluation or the summary failed | report `runs/pilot_b-B2-s1/check.json` and the log |
 
-- An incomplete evaluation resumes with the same command. The run itself is **not** repeated without the
-  owner's word: every launch counts in the summary. For an allowed repeat, first move the first run to
-  `$T19B_OUT/not-green/` and keep it.
+- An incomplete evaluation resumes with the same command.
+- "was not launched" (`runs/pilot_b-B2-s1/start-failed.txt`: Ray, GPUs or imports): no training started.
+  Fix the cause, move the directory aside as below and give the same command again.
+- A run that was launched is **not** repeated without the owner's word. The protocol allows one rerun of a
+  failed run, and both are reported. Move the first one aside and keep it; the summary and the collection
+  read it there:
+
+  ```bash
+  mkdir -p "$T19B_OUT/not-green" && mv "$T19B_OUT/runs/pilot_b-B2-s1" "$T19B_OUT/not-green/pilot_b-B2-s1-$(date -u +%m%dT%H%M%S)"
+  ```
+
 - Same-version mismatches are the measurement here, not an error. Relaxed promises no equality.
 - To stop the run: `echo "stopped: <reason>" > "$T19B_OUT/runs/pilot_b-B2-s1/STOP.txt"`, then cancel its
   `t19b_*` steps. The scripts cancel only their own steps. No `ray stop`, no `pkill`.

@@ -10,11 +10,22 @@ stop() { echo "PILOT B STOP: $1" >&2; exit "${2:-1}"; }
 mkdir -p "$T19B_OUT"; cd "$T19B_OUT" || stop "cd T19B_OUT"   # not in some other RL-Kernel checkout
 R=$T19B_OUT/runs/$T19B_ID
 
-summary() {
+summary() {  # also the failed launches set aside in not-green/: the protocol reports every one
+  local d others=()
+  for d in "$T19B_OUT"/not-green/*/; do [ -f "$d/run_record.json" ] && others+=("${d%/}"); done
   (t19s_bundle_env; python -m "$T19B_PKG.pilot_summary" --protocol "$T19B_PROTOCOL" --out "$T19B_OUT/summary" \
-    --runs "$T19B_REF" "$T19B_OUT/reference/pilot_a-B1-s1" "$R") > "$T19B_OUT/summary.log" 2>&1 \
+    --runs "$T19B_REF" "$T19B_OUT/reference/pilot_a-B1-s1" "$R" "${others[@]}") > "$T19B_OUT/summary.log" 2>&1 \
     || { log "summary failed (summary.log)"; return 1; }
   log "SUMMARY: summary/PILOT_SUMMARY.md"
+}
+
+not_trusted() {
+  if [ -f "$R/start-failed.txt" ]; then
+    log "QUEUE STOP: $T19B_ID was not launched ($(cat "$R/start-failed.txt")); see README, 'When the queue stops'"
+  else
+    log "QUEUE STOP: $T19B_ID is not TRUSTED; report it, do not repeat it"
+  fi
+  exit 4
 }
 
 STEP=${1:-}; [ $# -gt 0 ] && shift
@@ -35,9 +46,9 @@ case $STEP in
     if [ ! -e "$R" ]; then
       left=$(remaining_min "$J"); need=$(( T19B_LIMIT_MIN + 15 ))
       [ "$left" -ge "$need" ] || { log "QUEUE STOP: the run needs $need min, $left left"; exit 3; }
-      bash "$D/t19b_run.sh" "$J" || { log "QUEUE STOP: $T19B_ID is not TRUSTED; report it, do not repeat it"; exit 4; }
+      bash "$D/t19b_run.sh" "$J" || not_trusted
     fi
-    grep -q '"verdict": "TRUSTED"' "$R/check.json" 2>/dev/null || { log "QUEUE STOP: $T19B_ID is not TRUSTED"; exit 4; }
+    grep -q '"verdict": "TRUSTED"' "$R/check.json" 2>/dev/null || not_trusted
     if [ ! -e "$R/EVAL_OK" ]; then
       left=$(remaining_min "$J")
       [ "$left" -ge "$T19B_EVAL_MIN" ] || { log "QUEUE STOP: the evaluation needs $T19B_EVAL_MIN min, $left left: next allocation"; exit 3; }

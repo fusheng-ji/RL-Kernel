@@ -1,8 +1,9 @@
 """Copy the run's artefacts into a redacted directory for the results branch.
 
 The smoke package's rules and scan (t19s_collect.py). --hosts takes the two hosts of every
-allocation in turn (node-a first), --jobs every job id. Copied: the run's records, checks,
-statistics, configuration, evaluations and log tails, the summary, pins, and the build and prepare
+allocation in turn (node-a first), --jobs every job id. Copied: the records, checks,
+statistics, configuration, evaluations and log tails of the run and of launches set aside in
+not-green/, the summary, pins, and the build and prepare
 logs. Never checkpoints, rollout dumps or name_resolve.
 
 usage: python3 t19b_collect.py --out DIR --hosts HOST_A,HOST_B[,...] --jobs JOB[,...]
@@ -58,9 +59,10 @@ def main() -> int:
     for path in sorted((source / "summary").rglob("*")):
         if path.suffix in (".md", ".json"):
             C.copy(path, args.out, path.relative_to(source), active, seen)
-    for run in sorted((source / "runs").iterdir()) if (source / "runs").is_dir() else []:
-        for path in sorted({path for pattern in RUN for path in run.glob(pattern)}):
-            C.copy(path, args.out, path.relative_to(source), active, seen)
+    for kind in ("runs", "not-green"):
+        for run in sorted((source / kind).iterdir()) if (source / kind).is_dir() else []:
+            for path in sorted({path for pattern in RUN for path in run.glob(pattern)}):
+                C.copy(path, args.out, path.relative_to(source), active, seen)
     found = sorted({line for job in jobs for line in C.leaks(args.out, hosts, job, seen)})
     for line in found:
         print(f"LEAK {line}")
