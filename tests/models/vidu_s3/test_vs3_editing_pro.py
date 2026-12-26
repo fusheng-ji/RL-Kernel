@@ -168,11 +168,15 @@ def test_shards_do_not_alias_the_whole_block():
     tpfx = _tp_fixture(cfg, fx, par.TPGroup(2, 1, object()))
     whole = {t.untyped_storage().data_ptr() for w in fx.blocks for t in w.values()}
     assert not whole & {t.untyped_storage().data_ptr() for w in tpfx.blocks for t in w.values()}
+    epfx = _tp_fixture(cfg, fx, par.TPGroup(2, 1, object()), tp_block.EPGroup(2, 1, object()))
+    assert not whole & {t.untyped_storage().data_ptr() for w in epfx.blocks for t in w.values()}
+    e = "x_mlp.experts.linear_fc1.weight"
+    owned = epfx.blocks[1][e]
+    assert owned.untyped_storage().nbytes() * 2 == fx.blocks[1][e].untyped_storage().nbytes()
     # Editing keeps c_proj and the dense FFN of block 0 whole; the expert slices are halves
     b0, b1 = tpfx.blocks
     for name in ("x_mlp.linear_fc1.weight", "self_attention.c_proj.weight"):
         assert b0[name].numel() == fx.blocks[0][name].numel()
-    e = "x_mlp.experts.linear_fc1.weight"
     assert b1[e].numel() * 2 == fx.blocks[1][e].numel()
 
 

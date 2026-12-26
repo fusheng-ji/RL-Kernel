@@ -79,11 +79,17 @@ def build_tp_fixture(
     for layer, dev in zip(layer_ids, where):
         whole = load(layer)
         shard = tp_block.shard_block_weights(cfg, whole, layer, tp, ep)
-        # clone what still aliases the whole block, or its memory stays alive
+        # A view (the owned experts under EP) or an untouched tensor would keep the whole
+        # block's memory alive: 8 GB per layer.
+        held = {t.untyped_storage().data_ptr() for t in whole.values()}
+        placed = {k: t.to(dev) for k, t in shard.items()}
         shards.append(
-            {k: v.to(dev).clone() if v is whole.get(k) else v.to(dev) for k, v in shard.items()}
+            {
+                k: t.clone() if t.untyped_storage().data_ptr() in held else t
+                for k, t in placed.items()
+            }
         )
-        del whole, shard
+        del whole, shard, placed
     fx = build_fixture(
         cfg, shards, globals_, layer_ids=layer_ids, device=device, layer_devices=layer_devices
     )
