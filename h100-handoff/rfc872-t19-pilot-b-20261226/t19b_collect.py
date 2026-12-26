@@ -1,0 +1,72 @@
+"""Copy the run's artefacts into a redacted directory for the results branch.
+
+The smoke package's rules and scan (t19s_collect.py). --hosts takes the two hosts of every
+allocation in turn (node-a first), --jobs every job id. Copied: the run's records, checks,
+statistics, configuration, evaluations and log tails, the summary, pins, and the build and prepare
+logs. Never checkpoints, rollout dumps or name_resolve.
+
+usage: python3 t19b_collect.py --out DIR --hosts HOST_A,HOST_B[,...] --jobs JOB[,...]
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.environ["SMOKE"])
+import t19s_collect as C  # noqa: E402
+
+C.ROOTS = {
+    **C.ROOTS, "T17_OUT": "<T17_OUT>", "T19B_B1_RUN": "<PILOT_A_B1>", "T19B_B0_RUN": "<PILOT_A_B0>",
+    "T19B_SMOKE_OUT": "<SMOKE_OUT>", "T19B_RETIME_OUT": "<RETIME_OUT>",
+}  # fmt: skip
+TOP = ("t19b.log", "t19s.log", "queue.out", "pins.json", "pins-snapshot.json",
+       "pilot-a-areal.json", "summary.log", "build/build-check.txt", "build/build.log",
+       "prepare/prepare.log", "prepare/dry.log")  # fmt: skip
+RUN = (*C.RUN, "logs/after.log", "eval/*/step_*.json",
+       "eval-logs/*.log")  # fmt: skip
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--out", type=Path, required=True, help="a new directory")
+    parser.add_argument("--hosts", required=True, help="two per allocation, node-a first")
+    parser.add_argument("--jobs", required=True, help="every job id")
+    args = parser.parse_args()
+    if args.out.exists():
+        parser.error(f"{args.out} exists; choose a new directory")
+    hosts = [host for host in args.hosts.split(",") if host]
+    jobs = [job for job in args.jobs.split(",") if job]
+    if not jobs or len(hosts) < 2 or len(hosts) % 2:
+        parser.error("give the job ids and two hosts per allocation")
+    source = Path(os.environ["T19B_OUT"])
+    active, seen = C.rules([], jobs[0]), set()
+    extra = [(re.compile(rf"(?<!\d){re.escape(job)}(?!\d)"), "<JOB>", True) for job in jobs[1:]]
+    names = {}
+    for index, host in enumerate(hosts):
+        for name in (host, host.split(".")[0]):
+            names[name] = f"node-{'ab'[index % 2]}"
+    extra += [(re.compile(re.escape(name)), names[name], True)
+              for name in sorted(names, key=len, reverse=True)]  # fmt: skip
+    active = extra + active
+    for name in TOP:
+        if (source / name).is_file():
+            C.copy(source / name, args.out, Path(name), active, seen)
+    for path in sorted((source / "summary").rglob("*")):
+        if path.suffix in (".md", ".json"):
+            C.copy(path, args.out, path.relative_to(source), active, seen)
+    for run in sorted((source / "runs").iterdir()) if (source / "runs").is_dir() else []:
+        for path in sorted({path for pattern in RUN for path in run.glob(pattern)}):
+            C.copy(path, args.out, path.relative_to(source), active, seen)
+    found = sorted({line for job in jobs for line in C.leaks(args.out, hosts, job, seen)})
+    for line in found:
+        print(f"LEAK {line}")
+    print("REDACTION OK" if not found else f"REDACTION FAILED ({len(found)})")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

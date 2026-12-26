@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# B2 on a fresh Ray cluster, in pilot a's layout: Ray head, driver and the Megatron actor on node-a
+# (custom resource rlk_actor_node), vLLM on node-b. Every step is `srun --overlap` named t19b_* and
+# detached from this shell; only those steps are cancelled. After T19B_PROJECT_AT updates the length
+# is projected against T19B_LIMIT_MIN. Same-version mismatches are recorded, never a reason to stop:
+# relaxed promises no equality. To stop the run by hand: echo "stopped: <reason>" > runs/<id>/STOP.txt,
+# then cancel its t19b_* steps.
+# usage: bash t19b_run.sh JOB     (exit 0 = TRUSTED)
+set -uo pipefail
+D=$(cd "$(dirname "$0")" && pwd); source "$D/t19b_env.sh"
+J=${1:?job}; ID=$T19B_ID; MAXMIN=$T19B_LIMIT_MIN
+TREE_ID=$(cat "$T19B_TREE/RLK_TREE_ID" 2>/dev/null) || { log "STOP: $ID: no build"; exit 1; }
+R=$T19B_OUT/runs/$ID
+[ -e "$R" ] && { log "STOP: $R exists"; exit 1; }
+mkdir -p "$R/snap" "$R/logs"
+printf '%s\n' "id=$ID tree=$TREE_ID preset=$T19B_PRESET max=$MAXMIN" > "$R/run-args.txt"
+
+t19s_clean_launch_shell
+mapfile -t N < <(nodes_of "$J"); NA=${N[0]}; NB=${N[1]:-}
+CPN=$(job_cpus_per_node "$J"); [ -n "$CPN" ] || { log "STOP: $ID: cannot read NumCPUs/NumNodes (2 nodes expected)"; exit 1; }
+busy=$(squeue -h -s -j "$J" -o '%i' | grep -vE '\.(batch|extern|interactive)$' | grep -c . || true)
+[ "$busy" = 0 ] || { log "STOP: $ID: job has $busy other steps"; exit 1; }
+S=(srun "--jobid=$J" --overlap --ntasks=1 -c "$CPN")
+early_stop() { log "STOP: $ID: $1"; echo "$1" > "$R/start-failed.txt"; t19b_stop "$J" "$R"; exit 1; }
+
+log "$ID start: tree=$TREE_ID cpus/task=$CPN"
+RAY_NODE_RESOURCES='{"rlk_actor_node": 1}' setsid nohup "${S[@]}" -w "$NA" -J t19b_head \
+  bash -c "T19S_ROLE=node-a; { $T19S_REC; } > '$R/step-head.txt' 2>&1; exec bash '$SMOKE/t19s_start_ray.sh' head" > "$R/logs/ray_head.log" 2>&1 < /dev/null &
+HIP=""; for _ in $(seq 1 40); do
+  grep -q 'already running' "$R/logs/ray_head.log" 2>/dev/null && early_stop "a Ray cluster is already running"
+  HIP=$(grep -oE 'RAY_ADDRESS=[0-9.]+:' "$R/logs/ray_head.log" 2>/dev/null | head -1 | sed 's/RAY_ADDRESS=//;s/:$//')
+  [ -n "$HIP" ] && break; sleep "${T19B_POLL:-5}"
+done
+[ -n "$HIP" ] || early_stop "no head address"
+RAY_NODE_RESOURCES='' setsid nohup "${S[@]}" -w "$NB" -J t19b_worker \
+  bash -c "T19S_ROLE=node-b; { $T19S_REC; } > '$R/step-worker.txt' 2>&1; exec bash '$SMOKE/t19s_start_ray.sh' worker '$HIP'" > "$R/logs/ray_worker.log" 2>&1 < /dev/null &
+
+ok=0
+for i in $(seq 1 8); do
+  if "${S[@]}" -w "$NA" -J t19b_probe bash -c "source '$D/t19b_env.sh'; t19s_bundle_env
+    RAY_ADDRESS='$HIP:$T19S_RAY_PORT' timeout 360 python '$SMOKE/t19s_probe.py' '$TREE_ID' '$HIP'" \
+    > "$R/logs/probe-$i.out" 2>"$R/logs/probe-$i.err" < /dev/null; then ok=1; fi
+  tail -n 1 "$R/logs/probe-$i.out" > "$R/probe.json"
+  [ $ok = 1 ] && break; sleep "${T19B_POLL:-20}"
+done
+[ $ok = 1 ] || early_stop "probe failed (8 GPUs, and the pinned imports on both nodes): probe.json"
+
+log "$ID driver start"
+setsid nohup "${S[@]}" -w "$NA" -J t19b_driver \
+  bash -c "T19S_ROLE=node-a; { $T19S_REC; } > '$R/step-driver.txt' 2>&1; exec bash '$D/t19b_driver.sh' '$HIP'" \
+  > "$R/driver.log" 2>&1 < /dev/null &
+DRV=$!
+t0=$(date +%s); first=""; projected=""; ownstop=none
+stats=$R/launch/stats.jsonl
+stop_run() { log "STOP: $ID: $1"; echo "stopped: $1" > "$R/STOP.txt"; ownstop=$2; t19b_stop "$J" "$R"; }
+while kill -0 $DRV 2>/dev/null; do
+  rows=0; [ -f "$stats" ] && rows=$(wc -l < "$stats")
+  el=$(( $(date +%s) - t0 ))
+  if [ -z "$first" ] && [ "$rows" -ge 1 ]; then first=$el; log "$ID first update after ${first}s"; fi
+  if [ -z "$projected" ] && [ "$rows" -ge "$T19B_PROJECT_AT" ] && [ -f "$R/run_spec.json" ]; then
+    projected=$(python3 "$D/t19b_project.py" "$stats" "$R/run_spec.json" "$el")
+    echo "after $rows updates: projected $projected min for the run (limit $MAXMIN)" > "$R/projection.txt"
+    log "$ID $(cat "$R/projection.txt")"
+    if [ "${projected:-0}" -gt "$MAXMIN" ]; then stop_run "projected $projected min > $MAXMIN min after $rows updates" limit; break; fi
+  fi
+  if [ "$rows" -lt 2 ]; then
+    for p in "a:$NA" "b:$NB"; do
+      "${S[@]}" -w "${p#*:}" -J t19b_snap bash -c "T19S_ROLE=node-${p%%:*}; $T19S_SNAP" >> "$R/snap/node-${p%%:*}.txt" 2>&1 < /dev/null
+    done
+  fi
+  if [ -z "$first" ] && [ $el -gt 3600 ]; then stop_run "no stats row after 3600 s" limit; break; fi
+  if [ $el -gt $(( MAXMIN * 60 )) ]; then stop_run "longer than $MAXMIN min" limit; break; fi
+  sleep "${T19B_POLL:-60}"
+done
+wait $DRV; drc=$?
+echo "driver_exit=$drc first_update_s=${first:-none}" > "$R/driver-exit.txt"
+t19b_stop "$J" "$R" || true
+
+(t19s_bundle_env; cd "$R" || exit 1
+  python "$D/t19b_after.py" "$R" "$ownstop"
+  python "$D/t19b_check.py" "$R" "$T19B_OUT/pins.json") > "$R/logs/after.log" 2>&1
+log "$ID ended: driver_exit=$drc $(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["verdict"], d["problems"])' "$R/check.json" 2>/dev/null || echo "no verdict, see logs/after.log")"
+grep -q '"verdict": "TRUSTED"' "$R/check.json" 2>/dev/null
