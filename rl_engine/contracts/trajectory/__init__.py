@@ -8,6 +8,7 @@ from rl_engine.contracts.trajectory.condition_inputs import (
     ConditionInputMismatch,
     ConditionRecorder,
     require_match,
+    select_samples,
 )
 from rl_engine.contracts.trajectory.schema import SCHEMA_VERSION, TrajectoryRecorder, verify
 
@@ -19,6 +20,7 @@ __all__ = [
     "compare",
     "input_mismatches",
     "require_match",
+    "select_samples",
     "verify",
     "verify_tier",
 ]

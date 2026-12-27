@@ -33,7 +33,7 @@ The seal covers the field, so an artifact without it keeps its bytes and its has
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from rl_engine.contracts.trajectory import digest as dg
@@ -317,6 +317,31 @@ def require_match(
     return report
 
 
+def select_samples(
+    records: Iterable[Mapping[str, Any]], sample_ids: Sequence[str]
+) -> dict[str, Any]:
+    """The rollout's record of exactly ``sample_ids``, in this order, out of any number of records.
+
+    A training micro-batch rarely holds the samples of one rollout request batch. Pass the
+    records of every rank: a sample that several ranks recorded must be the same on all of
+    them, or :class:`ConditionInputMismatch` is raised. A sample nobody recorded raises
+    ``KeyError``.
+    """
+
+    found: dict[str, dict[str, Any]] = {}
+    for record in records:
+        validate(record)
+        for sample in record["samples"]:
+            one = {"digest_convention": dg.CANONICAL, "samples": [sample]}
+            first = found.setdefault(sample["sample_id"], one)
+            if first is not one:
+                require_match(first, one)
+    samples = [found[sample_id]["samples"][0] for sample_id in sample_ids]
+    selected = {"digest_convention": dg.CANONICAL, "samples": samples}
+    validate(selected)
+    return selected
+
+
 __all__ = [
     "ARTIFACT_KEY",
     "KINDS",
@@ -328,5 +353,6 @@ __all__ = [
     "condition_key",
     "describe",
     "require_match",
+    "select_samples",
     "validate",
 ]

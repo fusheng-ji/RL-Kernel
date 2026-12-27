@@ -279,6 +279,28 @@ def test_sample_missing_or_out_of_order(rollout):
     assert "sample order differs" in found["why"]
 
 
+def _part(record, *ids):
+    return {**record, "samples": [s for s in record["samples"] if s["sample_id"] in ids]}
+
+
+def test_micro_batch_is_checked_against_the_records_of_several_rollout_batches():
+    rollout, replay = _record().record(), _record().record()
+    ranks = [_part(rollout, "p0", "p1"), _part(rollout, "p0", "p1"), _part(rollout, "p2")]
+    micro_batch = {**replay, "samples": [replay["samples"][2], replay["samples"][0]]}
+    expected = cond.select_samples(ranks, ["p2", "p0"])
+    assert cond.require_match(expected, micro_batch)["status"] == "match"
+    with pytest.raises(KeyError, match="p9"):
+        cond.select_samples(ranks, ["p9"])
+    with pytest.raises(ValueError, match="unique"):
+        cond.select_samples(ranks, ["p0", "p0"])
+
+
+def test_a_sample_must_be_the_same_on_every_rank():
+    first, second = _record().record(), _record("half_positions").record()
+    with pytest.raises(cond.ConditionInputMismatch, match="p1 target_position_ids"):
+        cond.select_samples([_part(first, "p0", "p1"), _part(second, "p1")], ["p0"])
+
+
 def test_no_verdict_or_tier_is_given_across_different_conditions(rollout):
     candidate, _ = _capture(_record("swapped"))
     report = cmp.compare(rollout[0], candidate)

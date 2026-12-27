@@ -50,6 +50,19 @@ sample and field. When the replay holds the value of another sample of the same 
 the entry names it (`same_as`), which is what a swapped or badly grouped batch looks like. With
 one record per sample there is no other sample to name; the mismatch is still reported.
 
+A training micro-batch rarely holds the samples of one rollout request batch, and a parallel
+rollout has several ranks. Keep every record and pick the samples of the micro-batch:
+
+```python
+from rl_engine.contracts.trajectory import select_samples
+
+expected = select_samples(rollout_records, micro_batch_sample_ids)
+require_match(expected, recorder.record())
+```
+
+`select_samples` also raises when two ranks recorded different values for one sample. The
+sample id has to travel with the sample from the rollout to the trainer.
+
 With the replay driver, give the adapter a `condition_inputs()` method that returns the
 record. `capture` seals it and `replay` checks it before the first step. `compare` and
 `verify_tier` give no verdict across different conditions.
@@ -61,6 +74,13 @@ Rules for an integration:
 - Use one layout. If the engine flattens a patch as (channel, height, width) and the trainer as
   (height, width, channel), record one of them on both sides.
 - Give one sample its own tensors, without padding that depends on the batch.
+- If the trainer receives an input instead of computing it, for example the VAE latents that
+  the rollout encoded, record what it received. Declare what it never sees, here `pixels`,
+  absent on **both** sides. The check then covers the hand-over, not how the rollout prepared
+  the image; compare the pixels offline.
+- Batch the encoders in the same way on both sides, or hand the encoded result over. In BF16, a
+  VAE can give one sample other latents when it is encoded together with others, and engines
+  form these batches from whatever requests are waiting. Tiled VAE encoding differs as well.
 - Run the encoders with the same settings on both sides: precision, and the attention backend.
   Importing vLLM turns cuDNN attention off for the whole process; a Diffusers process leaves it
   on, and the same text encoder then gives other features. Call
