@@ -13,6 +13,11 @@
   - ``free_running``: the candidate's own outputs feed its next step, so errors propagate
     (they may grow or decay) and the path deviation is measured.
 
+An adapter may also have ``condition_inputs()``, returning the record of
+:class:`~rl_engine.contracts.trajectory.condition_inputs.ConditionRecorder`. The record is
+sealed with the trajectory, and :func:`replay` raises ``ConditionInputMismatch`` before the
+first step when the candidate was not given the reference's conditions.
+
 Adapters own model specifics; this module never touches weights, schedulers or kernels.
 """
 
@@ -23,6 +28,7 @@ from typing import Any, Protocol
 
 from rl_engine.contracts import numerical
 from rl_engine.contracts.trajectory import comparison as cmp
+from rl_engine.contracts.trajectory import condition_inputs as cond
 from rl_engine.contracts.trajectory import schema
 
 MODES = ("forced", "free_running")
@@ -85,6 +91,12 @@ def build_profile(
     }
 
 
+def _condition_inputs(adapter: DenoisingAdapter) -> Mapping[str, Any] | None:
+    # Not a Protocol member: existing adapters without it stay valid.
+    method = getattr(adapter, "condition_inputs", None)
+    return None if method is None else method()
+
+
 def _recorder(
     adapter: DenoisingAdapter,
     profile: Mapping[str, Any],
@@ -92,6 +104,7 @@ def _recorder(
     num_steps: int,
     label: str,
     metadata: Mapping[str, Any],
+    conditions: Mapping[str, Any] | None,
 ) -> schema.TrajectoryRecorder:
     return schema.TrajectoryRecorder(
         streams=adapter.streams,
@@ -107,6 +120,7 @@ def _recorder(
         label=label,
         metadata=metadata,
         keep_tensors=True,
+        condition_inputs=conditions,
     )
 
 
@@ -120,7 +134,8 @@ def capture(
     """Run ``num_steps`` steps and return ``(sealed artifact, kept tensors)``."""
 
     initial = dict(adapter.initial_state())
-    rec = _recorder(adapter, profile, initial, num_steps, label, {"mode": "capture"})
+    conditions = _condition_inputs(adapter)
+    rec = _recorder(adapter, profile, initial, num_steps, label, {"mode": "capture"}, conditions)
     state, solver_state = initial, dict(adapter.initial_solver_state())
     for index in range(num_steps):
         draws = dict(adapter.draw(index))
@@ -151,6 +166,10 @@ def replay(
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     schema.verify(reference)
+    conditions = _condition_inputs(adapter)
+    expected = reference.get(cond.ARTIFACT_KEY)
+    if expected is not None or conditions is not None:
+        cond.require_match(expected, conditions)
     steps = reference["num_steps"]
     streams = reference["streams"]
     sb = reference["state_boundary"]
@@ -167,7 +186,7 @@ def replay(
         return {s: reference_tensors[schema.draw_key(step, s)].clone() for s in names}
 
     initial = ref_state(schema.INITIAL_STEP)
-    rec = _recorder(adapter, profile, initial, steps, label, {"mode": mode})
+    rec = _recorder(adapter, profile, initial, steps, label, {"mode": mode}, conditions)
     state, solver_state = initial, ref_solver(0)
     for index in range(steps):
         if mode == "forced" and index > 0:

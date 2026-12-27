@@ -21,7 +21,9 @@ of the sealed content; :mod:`rl_engine.contracts.trajectory.comparison` refuses 
 trajectories that were given different inputs.
 
 The profile may claim a consistency tier (:mod:`rl_engine.contracts.trajectory.tiers`). The
-field is optional: artifacts without it stay valid, with the same bytes and hash.
+field is optional: artifacts without it stay valid, with the same bytes and hash. So is
+``condition_inputs`` (:mod:`rl_engine.contracts.trajectory.condition_inputs`), the digests of
+what each sample was conditioned on.
 
 This generalises ``rlkernel.h3.trajectory.v1`` (RFC #420) and the Vidu S3 ledger
 (RFC #1015) without replacing them; their artifacts convert through
@@ -34,6 +36,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from rl_engine.contracts.trajectory import condition_inputs as cond
 from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import tiers
 
@@ -83,6 +86,7 @@ class TrajectoryRecorder:
     metadata: Mapping[str, Any] = field(default_factory=dict)
     keep_tensors: bool = False
     digest_convention: str = dg.CANONICAL
+    condition_inputs: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         self.streams = tuple(self.streams)
@@ -108,6 +112,8 @@ class TrajectoryRecorder:
                 boundaries=self.boundaries,
                 rng_kind=self.rng_kind,
             )
+        if self.condition_inputs is not None:
+            cond.validate(self.condition_inputs)
         if set(self.initial_state) != set(self.streams):
             raise ValueError(f"initial_state must cover exactly {self.streams}")
         self.grids: dict[str, list[str]] | None = None
@@ -208,6 +214,8 @@ class TrajectoryRecorder:
             "step_records": list(self.records),
             "final_state_sha256": dict(self.records[-1]["digests"][self.state_boundary]),
         }
+        if self.condition_inputs is not None:
+            artifact[cond.ARTIFACT_KEY] = dict(self.condition_inputs)
         artifact["artifact_sha256"] = dg.json_sha256(artifact)
         return artifact
 
@@ -230,6 +238,8 @@ def verify(artifact: Mapping[str, Any]) -> None:
             boundaries=artifact["boundaries"],
             rng_kind=artifact["rng"]["kind"],
         )
+    if cond.ARTIFACT_KEY in artifact:
+        cond.validate(artifact[cond.ARTIFACT_KEY])
     steps = artifact["num_steps"]
     records = artifact["step_records"]
     if len(records) != steps:

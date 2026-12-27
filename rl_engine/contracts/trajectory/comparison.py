@@ -13,9 +13,10 @@ Two verdict classes, never mixed:
   bounded comparison needs both sides' tensors and fails closed without them.
 
 Inputs must match before outputs are compared: model / adapter identity, solver and sigma
-grids, initial state, every random draw and the solver state of step 0. The numerical
-profile must name the same WS1 tolerance-contract fingerprint. In a strict profile every
-step's dispatch witness must equal the declared dispatch (no silent fallback).
+grids, initial state, every random draw, the solver state of step 0 and, where recorded, the
+condition inputs of every sample. The numerical profile must name the same WS1
+tolerance-contract fingerprint. In a strict profile every step's dispatch witness must equal
+the declared dispatch (no silent fallback).
 
 The report is plain JSON (``rlkernel.trajectory_conformance.v1``).
 
@@ -30,6 +31,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+from rl_engine.contracts.trajectory import condition_inputs as cond
 from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import schema, tiers
 
@@ -75,7 +77,15 @@ def input_mismatches(reference: Mapping[str, Any], candidate: Mapping[str, Any])
     first_ref, first_cand = reference["step_records"][0], candidate["step_records"][0]
     if first_ref["solver_state"] != first_cand["solver_state"]:
         problems.append("initial solver state differs")
+    conditions = _conditions(reference, candidate)
+    problems.extend(f"condition inputs: {cond.describe(m)}" for m in conditions["mismatches"])
     return problems
+
+
+def _conditions(reference: Mapping[str, Any], candidate: Mapping[str, Any]) -> dict[str, Any]:
+    return cond.compare_conditions(
+        reference.get(cond.ARTIFACT_KEY), candidate.get(cond.ARTIFACT_KEY)
+    )
 
 
 def _tensor_metrics(ref: Any, cand: Any, atol: float, rtol: float) -> dict[str, Any]:
@@ -144,6 +154,14 @@ def compare(
 
     report["profile"] = dict(candidate["profile"])
     report["model"] = dict(candidate["model"])
+    conditions = _conditions(reference, candidate)
+    if conditions["status"] == "not_recorded":
+        report["not_run"].append("condition inputs: not recorded by either side")
+    else:
+        report["condition_inputs"] = conditions
+        fields = sorted({n["field"] for n in conditions["not_compared"]})
+        if fields:
+            report["not_run"].append(f"condition input content (recorded only): {fields}")
     problems = input_mismatches(reference, candidate)
     if problems:
         report["reasons"].extend(f"input mismatch: {p}" for p in problems)
