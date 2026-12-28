@@ -25,23 +25,33 @@ stop_run() { log "STOP: $ARM: $1"; echo "stopped: $1" > "$R/STOP.txt"; t19s_stop
 log "$ARM start: tree=$TREE_ID cpus/task=$CPN max=${MAXMIN}min"
 RAY_NODE_RESOURCES='{"rlk_actor_node": 1}' setsid nohup "${S[@]}" -w "$NA" -J t19s_head \
   bash -c "T19S_ROLE=node-a; { $T19S_REC; } > '$R/step-head.txt' 2>&1; exec bash '$D/t19s_start_ray.sh' head" > "$R/logs/ray_head.log" 2>&1 &
+HEAD_PID=$!; WORKER_PID=
 HIP=""; for _ in $(seq 1 40); do
   grep -q 'already running' "$R/logs/ray_head.log" 2>/dev/null && { stop_run "a Ray cluster is already running"; exit 1; }
   HIP=$(grep -oE 'RAY_ADDRESS=[0-9.]+:' "$R/logs/ray_head.log" 2>/dev/null | head -1 | sed 's/RAY_ADDRESS=//;s/:$//')
-  [ -n "$HIP" ] && break; sleep "${T19S_POLL:-5}"
+  [ -n "$HIP" ] && break; kill -0 "$HEAD_PID" 2>/dev/null || break; sleep "${T19S_POLL:-5}"
 done
-[ -n "$HIP" ] || { stop_run "no head address"; exit 1; }
+[ -n "$HIP" ] || { stop_run "no head address: logs/ray_head.log"; exit 1; }
 RAY_NODE_RESOURCES='' setsid nohup "${S[@]}" -w "$NB" -J t19s_worker \
   bash -c "T19S_ROLE=node-b; { $T19S_REC; } > '$R/step-worker.txt' 2>&1; exec bash '$D/t19s_start_ray.sh' worker '$HIP'" > "$R/logs/ray_worker.log" 2>&1 &
+WORKER_PID=$!
 
-ok=0
+ok=0; dead=""
+# A Ray step that has exited (a port in use, for example) does not come back: stop at once.
+ray_dead() { kill -0 "$HEAD_PID" 2>/dev/null || { dead=head; return 0; }
+  kill -0 "$WORKER_PID" 2>/dev/null || { dead=worker; return 0; }; return 1; }
 for i in $(seq 1 8); do
-  if "${S[@]}" -w "$NA" -J t19s_probe bash -c "source '$D/t19s_env.sh'; t19s_bundle_env
+  "${S[@]}" -w "$NA" -J t19s_probe bash -c "source '$D/t19s_env.sh'; t19s_bundle_env
     RAY_ADDRESS='$HIP:$T19S_RAY_PORT' timeout 360 python '$D/t19s_probe.py' '$TREE_ID' '$HIP'" \
-    > "$R/logs/probe-$i.out" 2>"$R/logs/probe-$i.err"; then ok=1; fi
+    > "$R/logs/probe-$i.out" 2>"$R/logs/probe-$i.err" < /dev/null &
+  PROBE=$!
+  while kill -0 "$PROBE" 2>/dev/null; do ray_dead && break; sleep 2; done
+  [ -n "$dead" ] && break
+  wait "$PROBE" && ok=1
   tail -n 1 "$R/logs/probe-$i.out" > "$R/probe.json"
   [ $ok = 1 ] && break; sleep "${T19S_POLL:-20}"
 done
+[ -z "$dead" ] || { stop_run "Ray $dead exited: logs/ray_$dead.log"; exit 1; }
 [ $ok = 1 ] || { stop_run "probe failed (8 GPUs, and the pinned imports on both nodes): probe.json"; exit 1; }
 
 log "$ARM driver start"

@@ -88,6 +88,8 @@ and the B2 comparison assumes this one. `False` does not stop the smoke; please 
   one still runs.
 - A failure is a result. Keep the run directory: move it to `$T19S_OUT/not-green/<arm>-<n>/` with a
   one-line `REASON.txt`, and report before you rerun. One arm again: `bash t19s_queue.sh <JOB> B2`.
+- `Ray head exited` or `Ray worker exited`: the run stops at once; the named log says why. A usual cause is
+  another Ray on the node that holds a default port (10001, 52365), which `--exclusive` does not prevent.
 - Change no code, setting or expected file to get a pass.
 - Scripts cancel only their own steps (`t19s_*`). No `ray stop`, no `pkill`.
 
