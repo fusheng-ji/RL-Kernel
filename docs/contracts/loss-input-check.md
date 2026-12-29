@@ -52,6 +52,10 @@ else.
 
 ## Use it
 
+`published_hashes[role][version]` is the hash a role had when that version was published. Collect
+it where the weights are published, not where they are used. `schedule(update)` returns the version
+every role has in that update.
+
 ```python
 from rl_engine.contracts.trajectory.loss_inputs import LossInputRecorder
 from rl_engine.validation.trajectory.loss_replay import check_inputs, replay_losses
@@ -72,9 +76,6 @@ report = check_inputs([artifact], ledger=published_hashes, expected=schedule)
 report = replay_losses(artifact, tensors, evaluate)  # offline, on a sample of the updates
 ```
 
-`published_hashes[role][version]` is the hash a role had when that version was published.
-`schedule(update)` returns the version every role has in that update.
-
 ```bash
 python -m pytest -q tests/contracts/test_trajectory_loss_inputs.py
 ```
@@ -89,39 +90,12 @@ Rules for an integration:
   call at the same place and hand it to the loss.
 - The sample id has to travel from the rollout to the trainer.
 
-## Measured
-
-verl-omni's DiffusionNFT recipe for Qwen-Image 2.1 (LoRA, one B200, 64 samples and 640 terms per
-update, 12 updates). Not run on H100. DMD2 is covered by the CPU tests only.
-
-- `check_inputs`: 7,680 terms of 768 samples, no problem reported. Hashing and checking take 1.4 %
-  of an update.
-- `replay_losses` in a fresh process: 2,560 fault-free terms, 0 with different bits.
-- Each fault was planted in every term of two updates, one right after `old` was refreshed and one
-  not. "Metrics" asks whether any metric the recipe logs leaves its range over the fault-free
-  updates, widened by half. That rule is loose: it also flags 10 of 11 fault-free updates when each
-  is left out of the range.
-
-| Fault | `check_inputs` | `replay_losses` | Metrics |
-|---|---|---|---|
-| `x0` of another sample of the same prompt | yes | yes | no |
-| one noise draw for all terms | yes | yes | no |
-| a missed weight sync | yes | yes | no |
-| `x0` before the last step | yes | yes | one of two |
-| `x0` of another prompt | yes | yes | yes |
-| a stale student | yes | yes | yes |
-| the model is told a neighbouring timestep | no | yes | yes |
-| the reference forward keeps the LoRA on | no | yes | one of two; `ref_kl_loss` is exactly 0 in both |
-| the `old` forward uses the student | no | yes, unless the two are equal | yes, unless the two are equal |
-| the student forward uses `old` | no | only if the two differ | yes: `grad_norm` is 0 |
-
 ## What it does not show
 
 - The trainer chooses noise and timesteps itself. The record makes the choice reproducible; it
   cannot say that the choice followed the intended distribution, apart from a reused draw.
 - Whether a fault hurts training. Another independent noise draw is rejected although it is
   statistically harmless.
-- The recompute compares the forward and the loss, not the gradient. In the run above the same
-  inputs gave the same loss bits, but two backward passes gave gradients with cosine 0.9998. A
-  fault that keeps every value and only cuts the gradient passes both checks.
+- The recompute compares the forward and the loss, not the gradient. A fault that keeps every value
+  and only cuts the gradient passes both checks.
 - A recompute needs a trainer whose forward is bitwise reproducible on one configuration.

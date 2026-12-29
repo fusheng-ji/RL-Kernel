@@ -9,7 +9,8 @@ The check records a digest of every condition tensor on both sides and compares 
 **before the first replayed step**. On a mismatch it stops and names the sample and the field.
 
 It adds one optional field, `condition_inputs`, to the
-`rlkernel.denoising_trajectory.v1` artifact. Artifacts without it keep their bytes and hash,
+`rlkernel.denoising_trajectory.v1` artifact ([trajectory contract](diffusion-trajectory.md)).
+Artifacts without it keep their bytes and hash,
 and still read, verify and replay.
 
 ## What is recorded
