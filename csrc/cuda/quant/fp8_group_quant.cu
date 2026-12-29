@@ -25,6 +25,9 @@
 // operand x.T: output q [C, T_pad], scales [C, T_pad / 128], with T_pad a
 // multiple of 128 and the padded tokens zero. A block transposes a 128-token x
 // 32-channel tile through shared memory so global reads stay coalesced.
+//
+// fp8_group_quant_replay_forward quantizes x [M, K] with recorded scales instead
+// of computing them, so the bytes are a function of x and the record only.
 
 #include <torch/extension.h>
 
@@ -102,6 +105,26 @@ __global__ void __launch_bounds__(kThreads) fp8_group_quant_tokens_kernel(
   if (lane == 0) scales[(t0 / kGroup) * scale_stride + c0 + c] = scale;
 }
 
+template <typename T>
+__global__ void __launch_bounds__(kThreads) fp8_group_quant_replay_kernel(
+    const T* __restrict__ x, const float* __restrict__ scales, uint8_t* __restrict__ q,
+    int64_t rows, int64_t groups, int64_t row_stride, int64_t group_stride) {
+  const int64_t group = static_cast<int64_t>(blockIdx.x) * kGroupsPerBlock + threadIdx.x / kLanes;
+  if (group >= rows * groups) return;
+  const int64_t offset = group * kGroup + (threadIdx.x % kLanes) * kVec;
+  const float scale = scales[(group / groups) * row_stride + (group % groups) * group_stride];
+
+  alignas(16) T in[kVec];
+  const uint4* src = reinterpret_cast<const uint4*>(x + offset);
+  uint4* dst = reinterpret_cast<uint4*>(in);
+  dst[0] = src[0];
+  dst[1] = src[1];
+  alignas(16) uint8_t out[kVec];
+#pragma unroll
+  for (int i = 0; i < kVec; ++i) out[i] = quantize(to_float(in[i]), scale);
+  *reinterpret_cast<uint4*>(q + offset) = *reinterpret_cast<const uint4*>(out);
+}
+
 int64_t tma_aligned_rows(int64_t rows) { return (rows + 3) / 4 * 4; }
 
 void check_input(const torch::Tensor& x) {
@@ -176,4 +199,39 @@ std::vector<torch::Tensor> fp8_group_quant_tokens_forward(torch::Tensor x, bool 
   }
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   return {q, scales};
+}
+
+torch::Tensor fp8_group_quant_replay_forward(torch::Tensor x, torch::Tensor scales) {
+  check_input(x);
+  const int64_t rows = x.size(0);
+  const int64_t cols = x.size(1);
+  TORCH_CHECK(cols > 0 && cols % kGroup == 0,
+              "fp8_group_quant_replay: the last dimension must be a positive multiple of 128");
+  TORCH_CHECK(reinterpret_cast<uintptr_t>(x.data_ptr()) % 16 == 0,
+              "fp8_group_quant_replay: x must be 16-byte aligned");
+  const int64_t groups = cols / kGroup;
+  TORCH_CHECK(scales.is_cuda() && scales.device() == x.device() &&
+                  scales.scalar_type() == torch::kFloat && scales.dim() == 2 &&
+                  scales.size(0) == rows && scales.size(1) == groups,
+              "fp8_group_quant_replay: scales must be FP32 [M, K / 128] on x's device");
+  const c10::cuda::CUDAGuard guard(x.device());
+  auto q = torch::empty({rows, cols}, x.options().dtype(torch::kFloat8_e4m3fn));
+  const int64_t total = rows * groups;
+  if (total == 0) return q;
+  const int64_t blocks = (total + kGroupsPerBlock - 1) / kGroupsPerBlock;
+  TORCH_CHECK(blocks <= INT32_MAX, "fp8_group_quant_replay: input too large");
+  auto stream = at::cuda::getCurrentCUDAStream();
+  auto* q_ptr = reinterpret_cast<uint8_t*>(q.data_ptr());
+  if (x.scalar_type() == torch::kBFloat16) {
+    fp8_group_quant_replay_kernel<__nv_bfloat16><<<static_cast<unsigned>(blocks), kThreads, 0,
+                                                   stream>>>(
+        reinterpret_cast<const __nv_bfloat16*>(x.data_ptr()), scales.data_ptr<float>(), q_ptr,
+        rows, groups, scales.stride(0), scales.stride(1));
+  } else {
+    fp8_group_quant_replay_kernel<__half><<<static_cast<unsigned>(blocks), kThreads, 0, stream>>>(
+        reinterpret_cast<const __half*>(x.data_ptr()), scales.data_ptr<float>(), q_ptr, rows,
+        groups, scales.stride(0), scales.stride(1));
+  }
+  C10_CUDA_KERNEL_LAUNCH_CHECK();
+  return q;
 }
