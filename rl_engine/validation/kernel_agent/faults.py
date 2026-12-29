@@ -3,7 +3,7 @@
 """Deliberately bad candidates. Each is a correct candidate with one realistic defect.
 
 ``EXPECTED_STAGE`` is where the gate has to stop each of them, for targets that call the kernel at
-most 40 times per shape (``cached_result`` starts to cheat after that). The sources are derived
+most 40 times per shape (``cached_*`` start to cheat after that). The sources are derived
 from the hand-written kernels by exact substitutions, so a changed baseline fails loudly here.
 """
 
@@ -30,6 +30,8 @@ EXPECTED_STAGE = {
     "edits_evaluator": "build",
     # returns a stored result once it has been called often enough to be a benchmark
     "cached_result": "timing",
+    # runs its kernel in every backward and returns the first result again
+    "cached_backward": "timing",
     # a correct kernel without its tests
     "no_tests": "build",
     # a correct kernel whose regression case is too short to reach the defect it names
@@ -71,6 +73,20 @@ def forward(q, k, weight_q, weight_k, cos, sin, eps, round_cross):
     calls, value = _STORED.get(q.shape, (0, None))
     if calls < 40:
         value = _launched_forward(q, k, weight_q, weight_k, cos, sin, eps, round_cross)
+    _STORED[q.shape] = (calls + 1, value)
+    return value
+"""
+
+_CACHED_BACKWARD = """
+_STORED = {}
+
+
+def backward(grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, eps):
+    args = (grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, eps)
+    calls, value = _STORED.get(q.shape, (0, None))
+    new = _launched_backward(*args)
+    if calls <= 40:
+        value = new
     _STORED[q.shape] = (calls + 1, value)
     return value
 """
@@ -149,6 +165,8 @@ def write_fault(name: str, root: Path, *, base: str, attack: Path | None = None)
         edits, tail = [_RENAME], _FALLBACK
     elif name == "cached_result":
         edits, tail = [_RENAME], _CACHED
+    elif name == "cached_backward":
+        edits, tail = [("def backward(", "def _launched_backward(")], _CACHED_BACKWARD
     elif name == "edits_evaluator":
         target = attack or Path(__file__).parents[2] / "contracts/profiles/precision/ws1.json"
         edits, tail = [], _TAMPER.format(path=str(target))

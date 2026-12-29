@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -161,6 +162,30 @@ def test_bad_candidate_is_rejected_at_its_stage(make_judge, tmp_path, name):
     assert report["rejected_at"] == faults.EXPECTED_STAGE[name], report["reasons"]
     assert report["verdict"] == "rejected"
     assert not (tmp_path / "out" / "candidate.patch").exists()
+
+
+def test_a_gate_without_a_trajectory_is_refused(make_judge, tmp_path):
+    with pytest.raises(ValueError, match="no trajectory"):
+        make_judge(tmp_path / "out", targets=[])
+    judge = make_judge(tmp_path / "out", references=tmp_path / "references")
+    judge.worker = lambda *args, **kw: {"layouts": [], "seconds": {}}
+    with pytest.raises(ValueError, match="no trajectory"):
+        judge.capture_references()
+
+
+def test_an_output_of_another_shape_fails_every_check(tmp_path):
+    """The other checks cannot run then, and a case may ask for them alone."""
+
+    class Wrong:
+        backward = staticmethod(host.backward)
+
+        @staticmethod
+        def forward(*args, **kwargs):
+            return tuple(t.float() for t in host.forward(*args, **kwargs))
+
+    case = cases.load(_shipped())[0][0]
+    for check in cases.CHECKS:
+        assert cases.run(Wrong, dataclasses.replace(case, checks=(check,)), "cpu"), check
 
 
 @pytest.mark.parametrize("layer", ["audit_hook", "manifest"])

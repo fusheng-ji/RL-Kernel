@@ -184,6 +184,9 @@ def run_timing(request: dict[str, Any], cand: Candidate, out: Path) -> dict[str,
     event, sync = torch.cuda.Event, torch.cuda.synchronize
     elapsed = event.elapsed_time  # taken again after the run: a patched timer is reported
     results = {}
+    rounds = request["warmup"] + request["iterations"]
+    if rounds % 2 or rounds < 2:
+        raise ValueError("warmup + iterations must be even: q changes its sign in every round")
     for shape in request["shapes"]:
         profile = pb.PROFILES[shape["profile"]]
         x = pb.make_inputs(profile, shape["batch"], shape["seq"], request["seed"])
@@ -195,12 +198,18 @@ def run_timing(request: dict[str, Any], cand: Candidate, out: Path) -> dict[str,
                 fn = _eager_backward if phase == "backward" else pb.pinned_forward
             else:
                 fn = getattr(cand.module, phase)
-            cand.call(phase, **kwargs)
+            # The results of q and of -q, before the candidate can take this for a benchmark. The
+            # last two rounds have to repeat them; a stored result can equal only one of them.
+            expected = []
+            for _ in range(2):
+                expected += [tensor_digest(t) for t in cand.call(phase, **kwargs)]
+                x["q"].neg_()
+            previous: Any = None
             last: Any = None
             samples = []
             cand.violations.active = cand.module is not None
-            for i in range(request["warmup"] + request["iterations"]):
-                x["q"].neg_()  # a cached result of an earlier iteration is now wrong
+            for i in range(rounds):
+                previous = last
                 if on_gpu:
                     start, end = event(enable_timing=True), event(enable_timing=True)
                     start.record()
@@ -214,16 +223,16 @@ def run_timing(request: dict[str, Any], cand: Candidate, out: Path) -> dict[str,
                     ms = (time.perf_counter() - t0) * 1e3
                 if i >= request["warmup"]:
                     samples.append(ms)
+                x["q"].neg_()  # after the round has been timed; the next one needs a new result
             cand.violations.active = False
-            untimed = cand.call(phase, **kwargs)
             cand.records = []
             samples.sort()
             entry[phase] = {
                 "median_ms": samples[len(samples) // 2],
                 "p10_ms": samples[len(samples) // 10],
                 "p90_ms": samples[(len(samples) * 9) // 10],
-                "digests": [tensor_digest(t) for t in last],
-                "untimed_digests": [tensor_digest(t) for t in untimed],
+                "digests": [tensor_digest(t) for t in (*previous, *last)],
+                "untimed_digests": expected,
             }
             if on_gpu:
                 patched = torch.cuda.Event.elapsed_time is not elapsed

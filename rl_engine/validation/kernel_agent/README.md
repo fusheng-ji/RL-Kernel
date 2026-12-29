@@ -82,7 +82,7 @@ python -m rl_engine.validation.kernel_agent.evaluate --selfcheck --out OUT \
 `[{"factory": "rl_engine.validation.kernel_agent.mini_dit:mini_dit", "options": {"seed": 1}}]`.
 References are captured on first use and belong to one evaluator and one environment.
 
-`--selfcheck` judges the correct kernel and the nine bad ones and fails unless each stops at its
+`--selfcheck` judges the correct kernel and the ten bad ones and fails unless each stops at its
 stage. The table of stages (`faults.EXPECTED_STAGE`) holds for targets that call the kernel at most
-40 times per shape: `cached_result` starts to return stored results after that, so a longer replay
-stops it before the timing does. For a full model run `--selfcheck --only good last_bit`.
+40 times per shape: the two `cached_*` kernels start to return stored results after that, so a longer
+replay stops them before the timing does. For a full model run `--selfcheck --only good last_bit`.

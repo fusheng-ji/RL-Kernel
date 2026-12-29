@@ -82,6 +82,8 @@ class Judge:
         source_audit: Callable[[Path], tuple[dict[str, Any], list[str]]] = audit.audit_candidate,
         extra_protected: Sequence[Path] = (),
     ) -> None:
+        if not targets:
+            raise ValueError("no trajectory to replay: the gate needs at least one target")
         self.out, self.device, self.seed = out.resolve(), device, seed
         self.targets, self.references = list(targets), references.resolve()
         self.heldout_shapes, self.profiles = tuple(heldout_shapes), tuple(profiles)
@@ -169,6 +171,8 @@ class Judge:
             )
             if "error" in record:
                 raise RuntimeError(f"reference capture failed: {record['error']}")
+            if not record["layouts"]:
+                raise ValueError(f"no trajectory to replay: {target['factory']} has no layout")
             text = json.dumps({"target": target, **origin}, indent=1)
             (self.out / f"reference-{i}" / "origin.json").write_text(text)
             shutil.move(str(self.out / f"reference-{i}"), str(store))

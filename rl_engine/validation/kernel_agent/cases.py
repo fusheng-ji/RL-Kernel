@@ -113,8 +113,8 @@ def judge(group: Group, outputs: Outputs, device: str) -> tuple[dict[str, Any], 
     for name, reference in group.golden.items():
         value, tol = outputs["base", name], limits["fwd" if "_out" in name else "bwd"]
         if value.shape != reference.shape or value.dtype != torch.bfloat16:
-            problems["golden"].append(f"{where} {name}: {value.dtype} {tuple(value.shape)}")
-            return entry, problems
+            wrong = f"{where} {name}: {value.dtype} {tuple(value.shape)}"
+            return entry, {check: [wrong] for check in CHECKS}  # none of them can run
         error = (value.double() - reference.double()).abs()
         outside = int((~(error <= tol.atol + tol.rtol * reference.double().abs())).sum())
         entry[name] = {"max_abs": float(error.max()), "outside_tolerance": outside}
