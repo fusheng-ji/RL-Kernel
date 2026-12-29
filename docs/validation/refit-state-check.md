@@ -53,10 +53,11 @@ reproducible on this setup and the check cannot say anything about updates.
 | `tensor_changed` | a parameter, buffer or cache entry differs | `stale` names that kept the old value: the loader skipped them, or a cache was not cleared |
 | `tensor_missing` | the started engine has a tensor that the updated one lacks | the update removed or renamed it |
 | `tensor_leftover` | the updated engine has a tensor that the started one lacks | LoRA slots of an adapter that is no longer in use |
+| `tensor_without_data` | the tensor is on the meta device in both engines, so nothing was compared | the snapshot was taken before the weights were loaded |
 | `flag_changed` | a switch or number next to the tensors differs, for example "this adapter is on" | the message gives both values; state of the last request, or an adapter that was not switched off |
 | `source_missing` | one engine has no snapshot from a process | that rank did not answer |
 
-`tensor_leftover` and `flag_changed` are **notes**, not failures, while every output is equal: an engine
+`tensor_leftover`, `tensor_without_data` and `flag_changed` are **notes**, not failures, while every output is equal: an engine
 may keep the buffers of an unloaded adapter, or count its requests. With a changed output, or without any
 output to compare, they fail and help to find the cause.
 
@@ -64,8 +65,8 @@ output to compare, they fail and help to find the cause.
 
 - For a module: parameters, buffers (non-persistent ones too, such as RoPE tables) and tensors in plain
   attributes, also inside lists, tuples and mappings.
-- Names lose the path segments `base_layer` and `_orig_mod`, which LoRA layers and `torch.compile` add.
-  Pass `rename` for other wrappers.
+- Below the root, names lose what FSDP, DDP, `torch.compile`, activation checkpointing and PEFT add to
+  them. Pass `rename` for other wrappers.
 - Two tensors are equal when dtype, shape and every byte are (SHA-256).
 - Flags: `None`, booleans, numbers, and lists, tuples or mappings of them, in the same places. Text is
   left out because it holds paths that differ between engines. Flags keep their full name.

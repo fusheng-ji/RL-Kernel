@@ -19,10 +19,15 @@ _WHAT = {
     RefitFindingKind.TENSOR_CHANGED: "tensor(s) differ from the engine started with these weights",
     RefitFindingKind.TENSOR_MISSING: "tensor(s) of the started engine do not exist here",
     RefitFindingKind.TENSOR_LEFTOVER: "tensor(s) do not exist in the started engine",
+    RefitFindingKind.TENSOR_WITHOUT_DATA: "tensor(s) hold no data in either engine",
     RefitFindingKind.FLAG_CHANGED: "flag(s) differ from the engine started with these weights",
 }
 # These explain a changed output. While every output is equal they are notes.
-_EXPLAINS = (RefitFindingKind.TENSOR_LEFTOVER, RefitFindingKind.FLAG_CHANGED)
+_EXPLAINS = (
+    RefitFindingKind.TENSOR_LEFTOVER,
+    RefitFindingKind.TENSOR_WITHOUT_DATA,
+    RefitFindingKind.FLAG_CHANGED,
+)
 _GROUP = {RefitFindingKind.OUTPUT_CHANGED: "outputs", RefitFindingKind.FLAG_CHANGED: "flags"}
 _SHOWN = 3
 
@@ -68,9 +73,9 @@ def compare_states(
     ``before`` is the updated engine before its update; with it the report tells which tensors kept
     their old value.
 
-    A tensor that only the updated engine has, such as an unloaded LoRA slot, and a flag that
-    differs are notes as long as every output is equal. Otherwise, or if no output was compared,
-    they are findings.
+    A tensor that only the updated engine has, such as an unloaded LoRA slot, a tensor on the meta
+    device in both engines and a flag that differs are notes as long as every output is equal.
+    Otherwise, or if no output was compared, they are findings.
     """
 
     new, ref = _by_source(updated, "updated"), _by_source(reference, "reference")
@@ -90,6 +95,9 @@ def compare_states(
     for source in common:
         mine, theirs = new[source], ref[source]
         past = old.get(source)
+        shared = [n for n in theirs.tensors if n in mine.tensors]
+        # On the meta device: equal records, but no byte was compared.
+        empty = [n for n in shared if theirs.tensors[n].on_meta and mine.tensors[n].on_meta]
         names = {
             RefitFindingKind.OUTPUT_CHANGED: [
                 n
@@ -101,6 +109,7 @@ def compare_states(
             ],
             RefitFindingKind.TENSOR_MISSING: [n for n in theirs.tensors if n not in mine.tensors],
             RefitFindingKind.TENSOR_LEFTOVER: [n for n in mine.tensors if n not in theirs.tensors],
+            RefitFindingKind.TENSOR_WITHOUT_DATA: empty,
             RefitFindingKind.FLAG_CHANGED: [
                 n
                 for n in sorted(mine.flags.keys() | theirs.flags.keys())
@@ -117,8 +126,7 @@ def compare_states(
                 kind, source, found, getattr(mine, group), getattr(theirs, group), before_update
             )
             (explains if kind in _EXPLAINS else findings).append(finding)
-        shared = mine.tensors.keys() & theirs.tensors.keys()
-        tensors += len(shared)
+        tensors += len(shared) - len(empty)
         nbytes += sum(theirs.tensors[n].nbytes for n in shared)
         outputs += len(mine.outputs.keys() & theirs.outputs.keys())
         flags += len(mine.flags.keys() & theirs.flags.keys())

@@ -348,7 +348,8 @@ class UpdateCheck:
 
     def _stats(self, g: int, s: dict[str, float]) -> GroupUpdateStats:
         def ratio(top: float, bottom: float) -> Optional[float]:
-            return top / bottom if bottom > 0 else None
+            share = top / bottom if bottom > 0 else math.nan
+            return share if math.isfinite(share) else None
 
         members = self._members[g]
         options = [self._optimizer.param_groups[i] for i in {i for _, i in members}]
@@ -384,6 +385,20 @@ def _decoupled(optimizer: torch.optim.Optimizer, options: dict[str, Any]) -> boo
 def _alerts(stats: GroupUpdateStats, config: UpdateCheckConfig) -> list[UpdateAlert]:
     out = []
     limited = stats.eps_limited_share
+    norms = (stats.intended_update_norm, stats.stored_update_norm)
+    if not all(math.isfinite(norm) for norm in norms):
+        out.append(
+            UpdateAlert(
+                UpdateAlertKind.UPDATE_LOST,
+                stats.group,
+                0.0,
+                config.min_kept_share,
+                "the intended or the stored update is not finite (norms {:.3g} and {:.3g}).".format(
+                    *norms
+                ),
+                ("look for the first loss or gradient that is not finite",),
+            )
+        )
     if stats.kept_share is not None and stats.kept_share < config.min_kept_share:
         if "bfloat16" in stats.param_dtype:
             advice: tuple[str, ...] = (

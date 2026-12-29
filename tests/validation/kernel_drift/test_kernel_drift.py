@@ -240,3 +240,9 @@ def test_real_cudnn_plan_replaced_by_one_starved_call():
 
 def test_probe_is_public():
     assert {f.name for f in dataclasses.fields(Probe)} >= {"name", "kind", "op", "args"}
+
+
+def test_a_guard_without_a_reproducible_probe_is_refused(job):
+    noisy = dataclasses.replace(next(iter(record_probes(job))), op=lambda *a, **k: torch.rand(4))
+    with pytest.raises(ValueError, match="no probe repeats"):
+        KernelDriftGuard([noisy])

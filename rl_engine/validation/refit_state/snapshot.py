@@ -33,7 +33,8 @@ def tensor_record(tensor: torch.Tensor) -> TensorRecord:
     elif local.numel():
         flat = local.resolve_conj().resolve_neg().cpu().contiguous().reshape(-1)
         digest.update(flat.view(torch.uint8).numpy())
-    return TensorRecord(dtype, shape, local.numel() * local.element_size(), digest.hexdigest())
+    nbytes = 0 if local.is_meta else local.numel() * local.element_size()
+    return TensorRecord(dtype, shape, nbytes, digest.hexdigest())
 
 
 def _is_flag(value: Any, depth: int = 0) -> bool:
@@ -118,7 +119,8 @@ def snapshot_state(
 
     ``source`` names the process; use the same names on both engines. ``outputs`` are the probe's
     results if this process has them. ``rename`` makes the tensor names of both engines
-    comparable; flags keep their full name, because a wrapper has flags of its own.
+    comparable and gets the name below the root; flags keep their full name, because a wrapper has
+    flags of its own.
     """
 
     found: dict[str, torch.Tensor] = {}
@@ -129,7 +131,8 @@ def snapshot_state(
             if not isinstance(value, torch.Tensor):
                 flags[name] = _flag_record(value)
                 continue
-            name = rename(name)
+            path = name[len(root_name) + 1 :]
+            name = f"{root_name}.{rename(path)}" if path else root_name
             if found.setdefault(name, value) is not value:
                 raise ValueError(f"two tensors are named {name!r}; pass another `rename`")
     uncovered = _count_uncovered(list(found.values())) if count_uncovered else (None, None)

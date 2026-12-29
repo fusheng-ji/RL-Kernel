@@ -402,3 +402,22 @@ def test_separate_master_weights_need_their_own_names():
 def test_bad_config_is_refused(options):
     with pytest.raises(ValueError):
         UpdateCheckConfig(**options)
+
+
+@pytest.mark.parametrize("where", ["gradient", "weight"])
+def test_training_that_became_nan_is_an_alert(where):
+    model = Blocks()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-5)
+    check = UpdateCheck(model.named_parameters(), optimizer)
+    for step in range(1, 11):
+        set_grads(model.parameters(), step, 1e-3)
+        optimizer.step()
+        if step == 6:
+            for p in model.parameters():
+                if where == "gradient":
+                    optimizer.state[p]["exp_avg"].fill_(float("nan"))
+                else:
+                    p.data.fill_(float("nan"))
+    report = check.last_report
+    assert {a.group for a in report.alerts} == {g.group for g in report.groups}
+    assert all(a.value == 0 and "not finite" in a.message for a in report.alerts)

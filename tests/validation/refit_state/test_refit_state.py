@@ -208,7 +208,7 @@ def test_empty_and_ambiguous_input_raises():
     with pytest.raises(ValueError, match="two snapshots"):
         compare_states([snapshot, snapshot], [snapshot])
     with pytest.raises(ValueError, match="two tensors are named"):
-        snapshot_state({"a": torch.ones(1), "b": torch.ones(1)}, rename=lambda name: "x")
+        snapshot_state({"a": [torch.ones(1), torch.ones(1)]}, rename=lambda name: "x")
 
 
 # --- records --------------------------------------------------------------------------------------
@@ -290,3 +290,30 @@ def test_snapshots_and_reports_survive_json():
     assert report.metrics()["refit_state/tensor_changed"] == 1.0
     with pytest.raises(ValueError, match="refit-state-check/v1"):
         StateSnapshot.from_dict({**snapshot.to_dict(), "schema_version": "other"})
+
+
+def test_tensors_without_data_are_not_compared():
+    def snap(device, outputs=None):
+        return snapshot_state({"model": nn.Linear(4, 4, device=device)}, outputs=outputs)
+
+    report = compare_states([snap("meta")], [snap("meta")])
+    assert not report.ok and (report.tensors_compared, report.bytes_compared) == (0, 0)
+    assert list(kinds(report)) == [RefitFindingKind.TENSOR_WITHOUT_DATA]
+    # Equal outputs show that the engines do not need them.
+    out = {"image": torch.ones(2)}
+    report = compare_states([snap("meta", out)], [snap("meta", out)])
+    assert report.ok and [n.kind for n in report.notes] == [RefitFindingKind.TENSOR_WITHOUT_DATA]
+
+
+def test_wrappers_are_removed_below_the_root_and_the_root_keeps_its_name():
+    class Wrapper(nn.Module):  # what DDP does to the names
+        def __init__(self, module):
+            super().__init__()
+            self.module = module
+
+    torch.manual_seed(0)
+    model = nn.Linear(2, 2)
+    plain, wrapped = (snapshot_state({"model": m}).tensors for m in (model, Wrapper(model)))
+    assert plain == wrapped and set(plain) == {"model.weight", "model.bias"}
+    names = snapshot_state({"module": model, "weight": torch.ones(1)}).tensors
+    assert set(names) == {"module.weight", "module.bias", "weight"}

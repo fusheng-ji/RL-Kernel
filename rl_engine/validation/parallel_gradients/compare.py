@@ -175,7 +175,7 @@ def _judge(
 
     if not math.isfinite(r_norm + c_norm):
         verdict = GradientAlertKind.WRONG_DIRECTION.value
-    elif spread > tolerance and max(r_norm, c_norm) > floor:
+    elif not math.isfinite(spread) or (spread > tolerance and max(r_norm, c_norm) > floor):
         verdict = GradientAlertKind.RANKS_DIFFER.value
     elif max(r_norm, c_norm) <= floor:
         verdict = "negligible"

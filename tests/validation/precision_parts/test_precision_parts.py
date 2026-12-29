@@ -338,3 +338,35 @@ def test_other_layout_and_other_names(setup):
         assert (table.part, table.found) == ("use.input", found)
     half = a.adapt(r"rope\.output", lambda t: t[:, ::2])
     assert half.parts["rope.output[0]"].shape == (40, 4)
+
+
+class Masked(nn.Module):
+    def __init__(self, mask):
+        super().__init__()
+        self.register_buffer("mask", mask, persistent=False)
+
+    def forward(self, x):
+        return (x[:, None] + self.mask).softmax(-1)
+
+
+@pytest.mark.parametrize("fault", ["dropped", "other place", "nan", "none", "last bits"])
+def test_infinite_values_do_not_hide_a_difference(fault):
+    mask = torch.full((4, 4), float("-inf")).triu(1) + torch.eye(4) / 3
+    other = mask.clone()
+    if fault == "dropped":
+        other = torch.zeros(4, 4)
+    elif fault == "other place":
+        other = mask.flip(0, 1)
+    elif fault == "nan":
+        other[0, 0] = float("nan")
+    elif fault == "last bits":
+        other[0, 0] += 1e-7
+    x = {"x": torch.ones(2, 4)}
+    a = record(Masked(mask), x, content=("x",))
+    report = compare_parts(a, record(Masked(other), x, like=a))
+    assert report.compared == 1 and report.same is (fault in ("none", "last bits"))
+    assert {d.problem for d in report.differences} <= {"values"}
+
+
+def test_nothing_recorded_is_not_the_same():
+    assert not compare_parts(PartRecord({}), PartRecord({})).same

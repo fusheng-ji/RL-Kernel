@@ -180,3 +180,17 @@ def test_the_probe_agrees_with_autograd_and_not_with_a_wrong_factor():
     assert all(torch.equal(p, before[n]) for n, p in params.items())
     with pytest.raises(TypeError, match="FP64"):
         probe_gradients(lambda: torch.zeros(()), {"w": torch.ones(2)}, {})
+
+
+@pytest.mark.parametrize("value", [None, 0.0])
+def test_a_comparison_without_a_gradient_does_not_pass(value):
+    grads = {} if value is None else {"first": torch.full((2, 2), value)}
+    assert not compare_gradients(GradientSnapshot(grads), GradientSnapshot(grads), axes={}).passed
+
+
+@pytest.mark.parametrize("spread", [math.inf, math.nan])
+def test_an_undefined_distance_between_the_ranks_is_judged(spread):
+    found = snapshot(second=torch.zeros(6, 7))
+    found.rank_spread["second"] = spread
+    report = compare_gradients(snapshot(second=None), found, axes={"dp": 2})
+    assert alerts(report) == [("ranks_differ", None, ("second",))]

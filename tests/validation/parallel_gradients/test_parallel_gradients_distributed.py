@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import math
 import socket
 from datetime import timedelta
 from functools import partial
@@ -36,6 +37,10 @@ HEALTHY = [
 WRAPS = ["ddp", "fsdp1-flat", "fsdp1-orig"] + ["fsdp2"] * hasattr(
     torch.distributed.fsdp, "fully_shard"
 )
+
+
+# gradient of the bias on the last rank; the other ranks have zeros, or none for None
+LAST_RANK = {"nan": math.nan, "inf": math.inf, "extra": None, "both_zero": None}
 
 
 def reference(dtype: torch.dtype, scale: float = 1.0):
@@ -128,6 +133,21 @@ def run_cases(rank: int, size: int, write) -> None:
             with pytest.raises(ValueError, match="leave reduce out"):
                 capture_gradients(model, reduce="sum")
 
+    # One gradient is wrong on the last rank only, and the snapshot is taken on the first.
+    for case, value in LAST_RANK.items():
+        model = nn.Linear(4, 4)
+        model.weight.grad = torch.ones(4, 4)
+        if case != "both_zero":
+            model.bias.grad = None if value is None else torch.zeros(4)
+        if rank == size - 1:
+            model.bias.grad = torch.full((4,), 0.0 if value is None else value)
+            if case == "extra":
+                model.bias.grad += 1
+        snap = capture_gradients(model)
+        if snap is not None:
+            base = type(snap)({"weight": torch.ones(4, 4)})
+            write(f"last-{case}", compare_gradients(base, snap, axes={"dp": size}).to_dict())
+
     class Holder(nn.Module):  # a child that has the name DDP gives to what it wraps
         def __init__(self) -> None:
             super().__init__()
@@ -188,6 +208,13 @@ def report(tmp_path_factory):
         return json.loads((folder / f"{name}-{size}.json").read_text())
 
     return read
+
+
+@pytest.mark.parametrize("size", WORLDS)
+@pytest.mark.parametrize("case", LAST_RANK)
+def test_a_gradient_that_is_wrong_on_the_last_rank_only(case, size, report):
+    found = [] if case == "both_zero" else [("ranks_differ", None, 1)]
+    assert summary(report(f"last-{case}", size)) == found
 
 
 def summary(report: dict) -> list[tuple]:

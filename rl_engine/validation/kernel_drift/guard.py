@@ -54,6 +54,8 @@ class KernelDriftGuard:
                 self._baseline[name] = _Baseline(first.digest, second.ms, first.needed_bytes)
             else:
                 unstable.append(name)
+        if not self._baseline:
+            raise ValueError(f"no probe repeats its own output, nothing to follow: {unstable}")
         self._unstable = tuple(unstable)
         if unstable:
             logger.warning("kernel drift guard: not reproducible, left out: %s", unstable)

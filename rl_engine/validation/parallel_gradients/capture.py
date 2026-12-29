@@ -69,10 +69,8 @@ def capture_gradients(
         if size > 1 and not whole:
             present = torch.tensor(float(grad is not None), device=_device(model))
             dist.all_reduce(present, group=process_group)
-            if 0 < present.item() < size and reduce is None:
-                spread = float("inf")  # some ranks have no gradient at all
-            elif present.item() > 0:
-                if grad is None:
+            if present.item() > 0:
+                if grad is None:  # other ranks have one
                     grad = torch.zeros_like(param)
                 if reduce is not None:
                     grad = grad.detach().clone(memory_format=torch.contiguous_format)
@@ -94,14 +92,18 @@ def _device(model: torch.nn.Module) -> torch.device:
 
 
 def _spread(grad: torch.Tensor, group: Optional[dist.ProcessGroup]) -> float:
-    """Largest distance of a rank's copy to the first rank's, relative to the latter."""
+    """Largest distance of a rank's copy to the first rank's, relative to the latter; infinite if
+    a copy is not finite or the first one is zero."""
 
     first = grad.detach().clone(memory_format=torch.contiguous_format)
     dist.broadcast(first, dist.get_global_rank(group, 0) if group else 0, group=group)
     norms = torch.stack([(grad - first).double().norm(), first.double().norm()])
+    norms = torch.where(norms.isfinite(), norms, torch.inf)  # MAX may drop a NaN
     dist.all_reduce(norms, dist.ReduceOp.MAX, group=group)
     distance, scale = norms.tolist()
-    return distance / scale if scale > 0 else (float("inf") if distance > 0 else 0.0)
+    if distance == 0:
+        return 0.0
+    return distance / scale if 0 < scale < float("inf") else float("inf")
 
 
 _Entry = tuple[str, torch.Tensor, Optional[torch.Tensor], bool]

@@ -20,6 +20,12 @@ class TensorRecord:
     nbytes: int
     digest: str  # SHA-256 over dtype, shape and bytes
 
+    @property
+    def on_meta(self) -> bool:
+        """A tensor of the meta device: it has elements but holds no data."""
+
+        return self.nbytes == 0 and 0 not in self.shape
+
 
 @dataclass(frozen=True)
 class StateSnapshot:
@@ -65,6 +71,7 @@ class RefitFindingKind(str, Enum):
     TENSOR_CHANGED = "tensor_changed"
     TENSOR_MISSING = "tensor_missing"
     TENSOR_LEFTOVER = "tensor_leftover"
+    TENSOR_WITHOUT_DATA = "tensor_without_data"
     FLAG_CHANGED = "flag_changed"
     SOURCE_MISSING = "source_missing"
 

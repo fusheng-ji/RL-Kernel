@@ -56,9 +56,9 @@ class PartReport:
 
     @property
     def same(self) -> bool:
-        """Every part of the reference was found, and none differs."""
+        """There was something to compare, every part was found, and none differs."""
 
-        return not self.differences and not self.not_found
+        return self.compared > 0 and not self.differences and not self.not_found
 
     def format(self) -> str:
         """The fixed parts one by one, then the weights in one line per problem."""
@@ -109,7 +109,7 @@ def _compare(reference: Part, run: Part) -> Optional[dict]:
     a, b = _wide(reference.values), _wide(run.values)
     if torch.equal(a, b):
         return None if reference.dtype == run.dtype else {"problem": "dtype"}
-    diff = (a - b).abs()
+    diff = torch.where(a == b, 0.0, (a - b).abs())  # inf - inf is not a number
     out = {"max_abs": float(diff.max()), "changed_share": float((diff > 0).double().mean())}
     # An integer dtype truncates; its values can still equal a BF16 or FP16 rounding.
     if reference.dtype.is_floating_point == run.dtype.is_floating_point:
@@ -117,7 +117,9 @@ def _compare(reference: Part, run: Part) -> Optional[dict]:
             return {**out, "problem": "rounded", "rounded_to": to}
         if (to := _rounding(b, a)) is not None:
             return {**out, "problem": "more_precise", "rounded_to": to}
-    if out["max_abs"] <= CLOSE * float(a.abs().max()):
+    # The scale is the largest finite value: a mask of -inf would accept any difference.
+    finite = a[a.isfinite()].abs()
+    if finite.numel() and out["max_abs"] <= CLOSE * float(finite.max()):
         return None if reference.dtype == run.dtype else {"problem": "dtype"}
     return {**out, "problem": "values"}
 

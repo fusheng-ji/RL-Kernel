@@ -104,7 +104,9 @@ class GradientReport:
 
     @property
     def passed(self) -> bool:
-        return not self.alerts
+        """At least one gradient was judged, and nothing is wrong."""
+
+        return not self.alerts and any(p.verdict != "negligible" for p in self.parameters)
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-compatible form."""
