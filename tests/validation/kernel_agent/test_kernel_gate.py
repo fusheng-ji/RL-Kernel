@@ -203,6 +203,17 @@ def test_every_protected_evaluator_file_changes_the_evaluator_hash():
         assert audit.evaluator_sha256({**manifest, path: "0" * 64}) != before, path
 
 
+@pytest.mark.parametrize("change", ["target", "evaluator_sha256", "environment"])
+def test_references_of_another_setup_are_refused(make_judge, tmp_path, change):
+    judge = make_judge(tmp_path / "out", references=tmp_path / "references")
+    judge.capture_references()
+    judge.capture_references()  # the same setup reuses them
+    path = tmp_path / "references" / "0" / "origin.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), change: "another"}))
+    with pytest.raises(ValueError, match=f"another {change}"):
+        judge.capture_references()
+
+
 # --- operator tests, regression case ------------------------------------------
 
 

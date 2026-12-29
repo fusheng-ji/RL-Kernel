@@ -34,6 +34,7 @@ from rl_engine.contracts.trajectory import comparison as cmp
 from rl_engine.validation.kernel_agent import audit, cases, faults
 from rl_engine.validation.kernel_agent import problem as pb
 from rl_engine.validation.kernel_agent import witness as wt
+from rl_engine.validation.kernel_agent.worker import environment
 
 BASELINES = Path(__file__).parent / "baselines"
 PATCH_DIR = "rl_engine/backends/shared/triton/rope"
@@ -143,13 +144,23 @@ class Judge:
     # --- stages -------------------------------------------------------------------------------
 
     def capture_references(self) -> None:
-        """Sealed reference trajectories with the pinned arithmetic, once per directory."""
+        """Sealed reference trajectories with the pinned arithmetic, once per directory.
 
+        Stored ones are reused only for the same target, evaluator and environment. With another
+        PyTorch or GPU a correct kernel would otherwise fail against bits of the old one.
+        """
+
+        origin = {
+            "evaluator_sha256": audit.evaluator_sha256(audit.build_manifest(self.roots)),
+            "environment": environment(self.device),
+        }
         for i, target in enumerate(self.targets):
             store = self.references / str(i)
             if (store / "record.json").exists():
-                if json.loads((store / "target.json").read_text()) != target:
-                    raise ValueError(f"{store} holds references of another target")
+                stored = json.loads((store / "origin.json").read_text())
+                for key, value in {"target": target, **origin}.items():
+                    if stored[key] != value:
+                        raise ValueError(f"{store} holds references of another {key}; capture anew")
                 continue
             record = self.worker(
                 f"reference-{i}",
@@ -158,7 +169,8 @@ class Judge:
             )
             if "error" in record:
                 raise RuntimeError(f"reference capture failed: {record['error']}")
-            (self.out / f"reference-{i}" / "target.json").write_text(json.dumps(target))
+            text = json.dumps({"target": target, **origin}, indent=1)
+            (self.out / f"reference-{i}" / "origin.json").write_text(text)
             shutil.move(str(self.out / f"reference-{i}"), str(store))
 
     def build(self, source: Path, sandbox: Path) -> dict[str, Any]:
