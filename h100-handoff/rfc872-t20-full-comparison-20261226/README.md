@@ -17,15 +17,16 @@ slots the strict attention (B1, B2) read one page before the KV cache. On B200 t
 H100 runs did not stop, and vLLM ignores the output of these slots. They now read page 0. If B1 or B2 still
 stops with an illegal memory access or a cuBLAS execution error, report it as a new problem.
 
-The scripts refuse to start (exit 3) until the arm list and the RL-Kernel commit are set.
+The arms are B1 and B2, next to B0 and B0+ (the owner's decision, 2026-12-29); `t20_env.sh` sets them.
+The scripts refuse to start (exit 3) until the RL-Kernel commit is set.
 Nothing here has run on H100. The build, prepare, queue, run,
 evaluation and collect steps were rehearsed on a workstation with stand-ins for Slurm, Ray, training
 and generation; the smoke stage is their first test with the real ones.
 
 The comparison of the training protocol (`protocol_v0.yaml`, phases `full_async` and
-`full_sync_control`): B0 (native), B0+ (native with the correction) and the selected RL-Kernel arms,
-seeds 1–3, async, 300 updates, every run paired with the B0 run of its seed. Then a sync control: B0 and the
-selected arms, seed 1, 150 updates. Every checkpoint is evaluated on MATH500, AIME 2024 and GSM8K.
+`full_sync_control`): B0 (native), B0+ (native with the correction), B1 (strict) and B2 (relaxed),
+seeds 1–3, async, 300 updates, every run paired with the B0 run of its seed. Then a sync control: B0, B1
+and B2, seed 1, 150 updates. Every checkpoint is evaluated on MATH500, AIME 2024 and GSM8K.
 
 Every arm runs through the AReaL adapter launcher with the `rl-kernel-pilot-b` checkout of AReaL. The
 build, Ray start and import checks are those of the task 19 smoke package next to this one, unchanged.
@@ -36,27 +37,27 @@ build, Ray start and import checks are those of the task 19 smoke package next t
 |---|---|---|---|
 | 1 | `rfc872-t19-smoke-20261225` | B0, B1 and B2 start and train on this tree | 2 h |
 | 2 | `rfc872-t19-retime-20261226` | B0's speed against pilot a's (do the time limits below hold?), and B1 with the cached GEMM | 3 h |
-| 3 | this one | the comparison | 4 or 6 × 24 h |
+| 3 | this one | the comparison | 6 × 24 h |
 
 There is no separate pilot b: B2's first 300 updates are seed 1 of this comparison, next to a B0 and a B1
 of the same tree. When seed 1 is trained and evaluated, run stage `R` and report `comparison.json`;
 go on with the queue unless the owner says otherwise.
 
-The arms need the owner's decision, because pilot a's result is `no_gain` on all three seeds and does not
-select one. If step 2 says `RERUN`, B0 is not as fast as in pilot a: report it before step 3 starts.
+Pilot a's result is `no_gain` on all three seeds and selects no arm, so the owner chose them on 2026-12-29:
+B1 and B2. If step 2 says `RERUN`, B0 is not as fast as in pilot a: report it before step 3 starts.
 
 ## The gate
 
-Set and `export` these. `t20.sh` checks them at every step, and the plan is written once: other values
-need a new `T20_OUT`.
+Set and `export` the first one; leave the others empty. `t20.sh` checks them at every step, and the plan is
+written once: other values need a new `T20_OUT`.
 
 | variable | value |
 |---|---|
 | `T20_TREE_COMMIT` | commit of the RL-Kernel tree all runs use. `T20_TREE` must be at it, without local changes |
-| `T20_PILOT_SUMMARY` | task 19's `pilot_summary.json`, if its decision selects the arms |
-| `T20_ARMS` and `T20_ARMS_REASON` | otherwise: `B1`, `B2` or `B1,B2`, and who decided it, where |
-| `T20_PRESET_SELECTION` | leave it empty: `prepare` pins B2's preset from this tree and refuses any other than `relaxed-dense-v0`, sha256 `5d8f9dc8…` |
-| `T20_ACCEPT_PROVISIONAL` | only for a provisional pilot decision: who accepted it, where |
+| `T20_ARMS` and `T20_ARMS_REASON` | empty: `B1,B2`, the decision above. Other arms only on a new decision of the owner, with who decided it and where |
+| `T20_PILOT_SUMMARY` | empty: pilot a's summary selects no arm |
+| `T20_PRESET_SELECTION` | empty: `prepare` pins B2's preset from this tree and refuses any other than `relaxed-dense-v0`, sha256 `5d8f9dc8…` |
+| `T20_ACCEPT_PROVISIONAL` | empty: only a pilot summary needs it |
 
 The targets are frozen from pilot a's B0 seed 1 (MATH500 0.6635, AIME 0.1919).
 
@@ -70,17 +71,18 @@ complete seed 1 (1.39 times B0's update time). B0+ (1.05) and B2 (1.40) are assu
 | async B0, each seed | 397 | 305 | 91 |
 | async B0+, each seed | 416 | 320 | 91 |
 | async B1, each seed | 545 | 417 | 91 |
+| async B2, each seed | 548 | 419 | 91 |
 | sync B0 | 299 | 230 | 50 |
 | sync B1 | 411 | 315 | 50 |
+| sync B2 | 413 | 316 | 50 |
 
-- One selected arm: 11 runs, 4 allocations, about 625 GPU-hours.
-- B1 and B2: 15 runs, 6 allocations, about 880 GPU-hours.
+15 runs, 6 allocations, about 880 GPU-hours.
 
 `plan-budget.txt` has the numbers of the actual plan. The queue starts a run only if its limit plus
 15 minutes fits, else it stops with exit 3; the same command in the next allocation continues.
 
 **Disk:** up to about 0.5 TB per run before its evaluation. A seed's runs are evaluated after all of them have
-trained: keep 1.5 TB free with one selected arm, 2 TB with two.
+trained: keep 2 TB free.
 
 ## Step 0: checkouts and variables (login node)
 

@@ -17,6 +17,10 @@ T20_TREE_COMMIT=${T20_TREE_COMMIT:-}            # commit of T20_TREE
 T20_PILOT_SUMMARY=${T20_PILOT_SUMMARY:-}        # task 19's pilot_summary.json, or instead of it:
 T20_ARMS=${T20_ARMS:-}                          #   an explicit arm list (B1, B2 or B1,B2)
 T20_ARMS_REASON=${T20_ARMS_REASON:-}            #   and who decided it, where
+if [ -z "$T20_PILOT_SUMMARY$T20_ARMS" ]; then   # nothing given: the owner's decision
+  T20_ARMS=B1,B2
+  T20_ARMS_REASON="B1 and B2: decided by the owner of RFC 872 task 20 on 2026-12-29"
+fi
 T20_PRESET_SELECTION=${T20_PRESET_SELECTION:-}  # B2's preset from a run; empty: this tree's own preset
 T20_PRESET_SHA256=5d8f9dc8f5a5b5b8625fa9b76431edea75d2f0a6cc4cdab58ce133cf6cd4ccf4  # relaxed-dense-v0
 T20_ACCEPT_PROVISIONAL=${T20_ACCEPT_PROVISIONAL:-}  # accept a provisional decision: who, where
