@@ -50,6 +50,20 @@ def data_problems(manifest: Path, expected: dict) -> list[str]:
     ]
 
 
+def weight_problems(model: Path) -> list[str]:
+    """Weight files that the checkpoint's index names and the directory lacks. The pins hash only
+    the index, so without this a missing file shows after ten minutes, when the actor loads."""
+
+    index = model / "model.safetensors.index.json"
+    if not index.is_file():
+        return ["model: no model.safetensors.index.json"]
+    names = sorted(set(_load(index)["weight_map"].values()))
+    missing = [n for n in names if not (model / n).is_file() or not (model / n).stat().st_size]
+    return [f"model: {len(missing)} of {len(names)} weight files missing: {missing}"] * bool(
+        missing
+    )
+
+
 def git_blob(path: Path) -> str:
     data = path.read_bytes()
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
@@ -92,6 +106,7 @@ def main() -> int:
     problems += data_problems(
         Path(os.environ["T17_DATA"]) / "manifest.json", _load(HERE / "expected_data.json")
     )
+    problems += weight_problems(Path(os.environ["T17_MODEL"]))
     areal = pins.get("areal") or {}
     for key, value in pilot_summary.B2_AREAL.items():
         if areal.get(key) != value:
