@@ -39,7 +39,9 @@ y  = BF16(FP32(sum_g (sum_{k in g} qx[m, k] * qw[n, k]) * s_x[m, g] * s_w[i, g])
 
 - The activation bytes are those of [`fp8_group_quant`](fp8-group-quant.md).
 - `quantize(x, scales)` uses recorded scales instead. The bytes are then a function of `x` and the
-  record. Values above `448 * scale` saturate.
+  record. Values above `448 * scale` saturate. `QuantScaleStore` in
+  `rl_engine/validation/trajectory/quant_record.py` records them per step and layer for a
+  [denoising trajectory](../contracts/diffusion-trajectory.md) and checks the weights of a replay.
 - A NaN in `x` becomes the finite value `-448 * scale`, a rule of `fp8_group_quant`. The
   [INT8 linear](int8-group-linear.md) keeps such a row non-finite.
 
