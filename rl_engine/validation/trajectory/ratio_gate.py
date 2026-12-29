@@ -113,6 +113,10 @@ def record_problems(record: Record) -> list[str]:
         for name in ("mean", "log_prob"):
             if meta[f"{name}_sha256"] != rec["digests"][name]:
                 problems.append(f"step {rec['index']}: {name} digest differs from the policy's")
+        for stream, text in meta.get("log_prob", {}).items():
+            held = kept.get(schema.tensor_key(rec["index"], "log_prob", stream))
+            if held is None or float(held).hex() != text:
+                problems.append(f"step {rec['index']}: {stream} log_prob differs from the policy's")
     return problems
 
 
@@ -220,6 +224,8 @@ def ratio_gate(
     for record in records:
         for problem in record_problems(record):
             found.add("artifact", problem, sample_id_of(record.artifact))
+    if not records:
+        found.add("vacuous", "there is no record to judge", None)
     if found.to_list():  # a record that is not what it says cannot be judged
         return {**report, "conditions": found.to_list(), "first_divergence": None}
 

@@ -46,6 +46,7 @@ output bit for bit. It finds a right input that the forward did not use.
 | one noise draw used twice | `check_inputs` | `reused_draw` |
 | another noise draw or timestep inside the forward | `replay_losses` | `output_mismatch` |
 | an adapter that was not switched or not disabled | `replay_losses` | `output_mismatch` |
+| a loss that was NaN or infinite in training too | `replay_losses` | `output_not_finite` |
 
 There is no tolerance. The first differing output of a term names the model that ran something
 else.

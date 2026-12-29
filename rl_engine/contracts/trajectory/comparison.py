@@ -6,7 +6,8 @@
 Every boundary of every step must be byte-equal (canonical digest). This is the WS1 invariance
 contract (``forward_invariance``: bitwise, atol = rtol = 0); a run that is allowed to differ
 claims a tier (:mod:`~rl_engine.contracts.trajectory.tier_check`). Kept tensors, when both sides
-have them, only add the size of a difference to the report.
+have them, add the size of a difference to the report and show that the values are finite: two
+equal NaNs do not pass.
 
 Inputs must match before outputs are compared: model / adapter identity, solver and sigma
 grids, initial state, every random draw, the solver state of step 0 and, where recorded, the
@@ -101,11 +102,14 @@ def tensor_metrics(ref: Any, cand: Any) -> dict[str, Any]:
     }
 
 
-def undeclared_dispatch(artifact: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The step records that ran something else than their strict profile declares."""
+def undeclared_dispatch(
+    artifact: Mapping[str, Any], *, strict: bool = True
+) -> list[Mapping[str, Any]]:
+    """The step records that ran something else than their profile declares, if its ``strict`` is
+    the given one."""
 
     declared = artifact["profile"].get("dispatch")
-    if declared is None or not artifact["profile"].get("strict", True):
+    if declared is None or bool(artifact["profile"].get("strict", True)) != strict:
         return []
     return [r for r in artifact["step_records"] if r["dispatch"] != declared]
 
@@ -121,8 +125,8 @@ def compare(
     """Conformance report of ``candidate`` against ``reference``.
 
     ``mode`` labels how the candidate was produced (``capture``, ``forced``, ``free_running``).
-    The verdict is ``pass`` only when the inputs match, both sides ran what they declared and
-    every boundary is byte-equal.
+    The verdict is ``pass`` only when the inputs match, both sides ran what they declared, every
+    boundary is byte-equal and no kept value is NaN or infinite.
     """
 
     report: dict[str, Any] = {
@@ -168,12 +172,18 @@ def compare(
         not_run.append("tensor metrics: no tensors kept (digest comparison only)")
     if reference["rng"]["kind"] == "not_recorded":
         not_run.append("per-step random draws: not recorded by the source recorder")
-    if candidate["profile"].get("dispatch") is None:
-        not_run.append("dispatch witness: profile declares no dispatch")
 
     # (step, position in the step, entry): the smallest one is the first divergence
     divergences: list[tuple[int, int, dict[str, Any]]] = []
     for side, artifact in (("reference", reference), ("candidate", candidate)):
+        if artifact["profile"].get("dispatch") is None:
+            not_run.append(f"dispatch witness: the {side} profile declares no dispatch")
+        if ran := undeclared_dispatch(artifact, strict=False):
+            steps = [r["index"] for r in ran]
+            not_run.append(
+                f"dispatch witness: the {side} did not run its declared dispatch at steps {steps}, "
+                "and its profile is not strict"
+            )
         for record in undeclared_dispatch(artifact):
             index, declared = record["index"], artifact["profile"]["dispatch"]
             what = "dispatch" if side == "candidate" else "reference dispatch"
@@ -188,7 +198,8 @@ def compare(
     streams, boundaries = reference["streams"], reference["boundaries"]
     largest, total = {s: 0.0 for s in streams}, {s: 0.0 for s in streams}
     order = [(b, s) for b in boundaries for s in streams]
-    differing = 0
+    differing = unmeasured = 0
+    not_finite: list[str] = []
     for ref_rec, cand_rec in zip(reference["step_records"], candidate["step_records"]):
         index = ref_rec["index"]
         step: dict[str, dict[str, Any]] = {b: {} for b in boundaries}
@@ -201,7 +212,11 @@ def compare(
                 if boundary == reference["state_boundary"] and "rel_l2" in entry:
                     largest[stream] = max(largest[stream], entry["rel_l2"])
                     total[stream] += entry["rel_l2"]
-            step[boundary][stream] = {**entry, "pass": equal}
+            finite = not (entry.get("nonfinite_reference") or entry.get("nonfinite_candidate"))
+            unmeasured += "nonfinite_reference" not in entry
+            if equal and not finite:
+                not_finite.append(f"step {index} {boundary}.{stream}")
+            step[boundary][stream] = {**entry, "pass": equal and finite}
             if not equal:
                 differing += 1
                 where = {"step": index, "boundary": boundary, "stream": stream}
@@ -216,6 +231,12 @@ def compare(
             reference["final_state_sha256"] == candidate["final_state_sha256"]
         ),
     }
+    if unmeasured:
+        total_entries = report["summary"]["compared"]
+        not_run.append(f"finite values: not checked for {unmeasured} of {total_entries} digests")
+    if not_finite:
+        more = f" and {len(not_finite) - 1} more" if len(not_finite) > 1 else ""
+        reasons.append(f"values that are not finite, equal on both sides: {not_finite[0]}{more}")
     if have_tensors:
         report["summary"]["state_rel_l2_max"] = largest
         report["summary"]["state_rel_l2_integrated"] = total

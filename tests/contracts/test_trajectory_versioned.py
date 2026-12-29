@@ -395,3 +395,30 @@ def test_a_record_without_a_policy_block_is_refused(engine):
     report = recompute(engine, [broken, records[1]])
     assert [(r["sample_id"], r["reason"]) for r in report["refused"]] == [(None, "invalid_record")]
     assert report["recomputed"] == 1 and report["verdict"] == "fail"
+
+
+@pytest.mark.parametrize("side", ["rollout", "own", "latest"])
+def test_a_fallback_with_equal_bits_fails_the_staleness_report(engine, side):
+    """The witness names another kernel; the numbers cannot show it."""
+
+    class Falls(type(engine.policy)):
+        active = False
+
+        def velocity(self, index, states, ids):
+            out = super().velocity(index, states, ids)
+            if self.active and (side != "own" or self.version == 1):
+                if side != "latest" or self.version != 1:
+                    self._ran["matmul"] = "reference_fallback"
+            return out
+
+    policy = engine.policy
+    policy.__class__ = Falls
+    policy.active = side == "rollout"
+    records = generate(engine)
+    policy.active = side != "rollout"
+    advance(engine, 2)
+    report = staleness(engine, records)
+    entry = report["lags"]["1"]
+    assert entry["numerical_bitwise_differing"] == 0 and report["verdict"] == "fail"
+    assert any("reference_fallback" in p for p in entry["problems"])
+    assert entry["numerical_exact"] is (side == "latest")

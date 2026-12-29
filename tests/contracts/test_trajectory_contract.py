@@ -238,6 +238,54 @@ def test_a_reference_that_ran_a_fallback_fails(reference):
     assert report["first_divergence"] == {"step": 3, "boundary": "dispatch", "side": "reference"}
 
 
+def test_a_fallback_that_is_not_judged_is_mentioned(reference):
+    """A profile without a dispatch, or one that is not strict, does not fail: it is a note."""
+
+    ref, _ = reference
+    fallback = SyntheticAVFlow(num_steps=STEPS, fault="hidden_fallback")
+    undeclared = {**_profile(), "dispatch": None}
+    for profile in (undeclared, _profile(strict=False)):
+        other, _ = rp.capture(fallback, profile, num_steps=STEPS)
+        for sides in ((ref, other), (other, ref)):
+            name = "reference" if sides[0] is other else "candidate"
+            report = cmp.compare(*sides)
+            if report["verdict"] == "pass":
+                assert any("dispatch" in n and name in n for n in report["not_run"]), report
+
+
+def _nan_from(step):
+    class Nan(SyntheticAVFlow):
+        def step(self, index, state, draws, solver_state):
+            outputs, history = super().step(index, state, draws, solver_state)
+            if index == step:
+                outputs["velocity"]["video"] = outputs["velocity"]["video"] * float("nan")
+            return outputs, history
+
+    return rp.capture(Nan(num_steps=STEPS), _profile(), num_steps=STEPS)
+
+
+def test_equal_nans_do_not_pass():
+    ref, ref_t = _nan_from(1)
+    cand, cand_t = _nan_from(1)
+    report = cmp.compare(ref, cand, reference_tensors=ref_t, candidate_tensors=cand_t)
+    assert report["verdict"] == "fail" and "not finite" in report["reasons"][0]
+    assert report["summary"]["bitwise_equal"] and report["first_divergence"] is None
+    # Without the tensors nobody can tell, and the report says so.
+    report = cmp.compare(ref, cand)
+    assert report["verdict"] == "pass" and any("finite" in n for n in report["not_run"])
+
+
+@pytest.mark.parametrize("change", ["streams", "boundaries", "num_steps"])
+def test_an_artifact_that_records_nothing_is_refused(reference, change):
+    edited = {**copy.deepcopy(reference[0]), change: 0 if change == "num_steps" else []}
+    edited["step_records"] = [] if change == "num_steps" else edited["step_records"]
+    body = {k: v for k, v in edited.items() if k != "artifact_sha256"}
+    edited["artifact_sha256"] = dg.json_sha256(body)
+    with pytest.raises(ValueError, match="records nothing"):
+        schema.verify(edited)
+    assert cmp.compare(edited, edited)["verdict"] == "fail"
+
+
 @pytest.mark.parametrize("value", [math.nan, math.inf])
 def test_a_value_that_is_not_finite_is_no_small_error(value):
     ref = torch.ones(4)

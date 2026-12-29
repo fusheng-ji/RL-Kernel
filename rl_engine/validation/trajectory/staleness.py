@@ -39,6 +39,7 @@ from typing import Any
 import torch
 
 from rl_engine.contracts.trajectory import schema
+from rl_engine.contracts.trajectory.comparison import undeclared_dispatch
 from rl_engine.validation.trajectory.policy import BOUNDARIES, Record, Score, Transition, score
 from rl_engine.validation.trajectory.versioned import (
     LoraSnapshotStore,
@@ -102,6 +103,22 @@ def _differing(item: Score) -> int:
     )
 
 
+def _own_problems(item: Score) -> list[str]:
+    """Why a same-version recompute did not repeat the record: other inputs, kernels or bits."""
+
+    sample = item.record.sample_id
+    return [f"sample {sample}, own version: {why}" for why in item.report["reasons"]]
+
+
+def _latest_problems(item: Score) -> list[str]:
+    """Undeclared kernels in a recompute with other weights, whose bits differ rightly."""
+
+    return [
+        f"sample {item.record.sample_id}, latest version, step {r['index']}: ran {r['dispatch']}"
+        for r in undeclared_dispatch(item.candidate)
+    ]
+
+
 def _rows(
     transition: Transition, record: Record, lag: int, own: Score, latest: Score
 ) -> list[dict[str, Any]]:
@@ -146,13 +163,16 @@ def version_staleness(
     """Score every record at its own and at the newest version (module docstring).
 
     The verdict passes only if no record was refused, every same-version recompute has the
-    recorded bits, and lag 0 shows no change at all. ``transitions`` holds the single values.
+    recorded inputs, kernels and bits, no recompute ran an undeclared kernel, and lag 0 shows no
+    change at all. ``problems`` of a lag says what did. ``transitions`` holds the single values.
     """
 
     accepted, refused = admit(records, store)
     latest = store.get(store.latest)
     transitions: list[dict[str, Any]] = []
     differing: dict[int, int] = {}
+    own_problems: dict[int, list[str]] = {}
+    latest_problems: dict[int, list[str]] = {}
     with restoring(policy):
         for version, (snapshot, group) in accepted.items():
             batches, lag = micro_batches(group, micro_batch), latest.version - version
@@ -162,6 +182,8 @@ def version_staleness(
             policy.install(latest)
             new = score(policy, group, batches, profile_id=profile_id, grad=grad)
             differing[lag] = sum(_differing(item) for item in own)
+            own_problems[lag] = [p for item in own for p in _own_problems(item)]
+            latest_problems[lag] = [p for item in new for p in _latest_problems(item)]
             for a, b in zip(own, new):
                 transitions += _rows(policy.transition, a.record, lag, a, b)
 
@@ -173,7 +195,9 @@ def version_staleness(
             "samples": len(accepted[latest.version - lag][1]),
             "transitions_with_noise": len(rows),
             "numerical_bitwise_differing": differing[lag],
+            "problems": own_problems[lag] + latest_problems[lag],
             "numerical_exact": not differing[lag]
+            and not own_problems[lag]
             and bool(rows)
             and all(is_zero(r["numerical"]) for r in rows),
         }
@@ -183,9 +207,10 @@ def version_staleness(
     still = [r for r in transitions if r["lag"] == 0]
     same_version_zero = all(is_zero(r[p]) for r in still for p in PARTS) if still else None
     exact = bool(lags) and all(e["numerical_exact"] for e in lags.values())
+    passed = exact and not refused and same_version_zero is not False
     return {
         "schema_version": STALENESS_SCHEMA,
-        "verdict": ("pass" if exact and not refused and same_version_zero is not False else "fail"),
+        "verdict": "pass" if passed and not any(latest_problems.values()) else "fail",
         "latest_version": latest.version,
         "numerical_exact": exact,
         "same_version_zero": same_version_zero,

@@ -279,3 +279,16 @@ def test_condition_inputs_that_only_the_rollout_has_are_a_mismatch(records):
     given = [pol.Record(artifact, records[0].tensors), *records[1:]]
     report = gate(make(), given)
     assert report["verdict"] == "fail" and kinds(report) == {"inputs"}
+
+
+def test_no_record_is_no_pass():
+    report = gate(make(), [], [])
+    assert report["verdict"] == "fail" and kinds(report) == {"vacuous"}
+
+
+def test_the_log_prob_in_the_policy_block_is_the_sealed_one(records):
+    artifact = copy.deepcopy(records[0].artifact)
+    artifact["metadata"]["policy"]["steps"][1]["log_prob"]["video"] = (0.5).hex()
+    report = gate(make(), [pol.Record(schema.seal_dict(artifact), records[0].tensors)], [[0]])
+    assert kinds(report) == {"artifact"}
+    assert "log_prob" in report["conditions"][0]["detail"]

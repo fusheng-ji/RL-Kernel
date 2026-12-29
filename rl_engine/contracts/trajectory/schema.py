@@ -221,6 +221,8 @@ def verify(artifact: Mapping[str, Any]) -> None:
     if artifact["digest_convention"] != dg.CANONICAL:
         raise ValueError(f"unknown digest convention {artifact['digest_convention']!r}")
     streams = list(artifact["streams"])
+    if not streams or not artifact["boundaries"] or artifact["num_steps"] < 1:
+        raise ValueError("the artifact records nothing: it needs a stream, a boundary and a step")
     if tiers.PROFILE_KEY in artifact["profile"]:
         tiers.validate_claim(
             artifact["profile"][tiers.PROFILE_KEY],

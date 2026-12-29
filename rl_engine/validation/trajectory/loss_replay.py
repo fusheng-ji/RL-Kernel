@@ -43,6 +43,7 @@ REASONS = (
     "wrong_version",  # a published version, but not the one this update uses
     "reused_draw",  # two terms used the same noise
     "output_mismatch",  # the loss recomputed from the record has other bits
+    "output_not_finite",  # the same bits, but NaN or infinite
 )
 
 Ledger = Mapping[str, Mapping[int, str]]
@@ -142,6 +143,9 @@ def check_inputs(
     ``expected(update)`` is the recipe's schedule: the version every role has in that update.
     Without it a stale but published version of a role other than the behaviour policy passes.
 
+    A term that names only some of the streams passes: a loss may use one of them, and the record
+    does not say which it should have used.
+
     ``unique_draws`` fails two terms with the same noise; turn it off for a recipe that shares
     noise on purpose.
     """
@@ -218,6 +222,10 @@ def replay_losses(
         if wrong:
             why = f"differs: {', '.join(wrong)}"
             problems.append(_problem(sample, index, "output_mismatch", wrong[0], why))
+        for name in term["outputs"]:
+            if name not in wrong and not bool(got[name].isfinite().all()):
+                why = "the record and the recompute hold the same value, which is not finite"
+                problems.append(_problem(sample, index, "output_not_finite", name, why))
     return {
         "passed": bool(compared) and not problems,
         "compared": compared,

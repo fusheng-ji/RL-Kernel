@@ -312,6 +312,8 @@ class _BadExport(SyntheticAVFlow):
                 outputs[STD]["audio"] = std * 2
             elif self.what == "nan_mean":
                 outputs[MEAN]["audio"] = mean * float("nan")
+            elif self.what == "nan_std":
+                outputs[STD]["audio"] = std * float("nan")
             elif self.what == "negative_std":
                 outputs[STD]["audio"] = -std
             elif self.what == "std_shape":
@@ -418,3 +420,37 @@ def test_unclaimed_artifact_reports_what_it_reaches():
     report = _verify(_pair(None, "perturbed_op"))
     assert (report["verdict"], report["claimed"]) == ("unclaimed", None)
     assert report["reached"] == "corrected"
+
+
+def test_a_correction_that_cannot_be_checked_against_the_draw_is_not_certified():
+    ref, ref_t, cand, cand_t = _pair(_claim(CORRECTED), "swap_av_positions")
+    ref_t = {k: v for k, v in ref_t.items() if k != schema.draw_key(3, "audio")}
+    report = _verify((ref, ref_t, cand, cand_t))
+    assert report["verdict"] == "fail"
+    assert _at(report["first_violation"])[::2] == (3, "audio")
+
+
+@pytest.mark.parametrize("what", ["negative_std", "nan_std"])
+def test_a_std_that_is_none_does_not_lift_the_bound(what):
+    class Moved(_BadExport):
+        def step(self, index, *args):
+            outputs, history = super().step(index, *args)
+            if index == 2:
+                outputs[MEAN]["audio"] = outputs[MEAN]["audio"] + 100
+            return outputs, history
+
+    profile = _profile(_claim(_bounded()))
+    ref, ref_t = rp.capture(_BadExport(what), profile, num_steps=STEPS)
+    _, cand, cand_t = rp.replay(Moved(what), ref, ref_t, mode="forced", profile=profile)
+    report = _verify((ref, ref_t, cand, cand_t))
+    assert report["verdict"] == "fail" and report["reached"] is None
+
+
+@pytest.mark.parametrize("entry", [{"tier": "bitwise"}, _bounded()])
+def test_equal_nans_reach_no_tier(entry):
+    profile = _profile(_claim(entry))
+    ref, ref_t = rp.capture(_BadExport("nan_mean"), profile, num_steps=STEPS)
+    _, cand, cand_t = rp.replay(_BadExport("nan_mean"), ref, ref_t, mode="forced", profile=profile)
+    report = _verify((ref, ref_t, cand, cand_t))
+    assert report["verdict"] == "fail" and report["streams"]["audio"]["reached"] is None
+    assert _at(report["first_violation"]) == (2, MEAN, "audio")

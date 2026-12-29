@@ -72,6 +72,8 @@ def _correction_problem(
     if bool((scale < 0).any()):
         return tiers.NOISE_STD_DEV, "negative"
     draw = ref_t.get(schema.draw_key(index, stream))
+    if draw is None and reference["rng"]["kind"] != "not_recorded" and bool((scale > 0).any()):
+        return reference["state_boundary"], "the rollout exports no draw to check the state with"
     if draw is not None:
         # The fields must explain the sampled state: prev_sample = mean + std * noise, up to
         # the rounding of one product, one sum and one cast in the coarsest dtype involved.
@@ -152,7 +154,7 @@ def _judge_stream(
     for step in steps:
         index = step["step"]
         std = ref_t.get(schema.tensor_key(index, tiers.NOISE_STD_DEV, stream))
-        no_noise = std is not None and not bool((std > 0).any())
+        no_noise = std is not None and bool((std == 0).all())
         if has_correction and no_noise:
             zero_std.append(index)
         for boundary in boundaries:
@@ -168,6 +170,11 @@ def _judge_stream(
                 best = measured.setdefault(boundary, {}).get(metric)
                 if best is None or value > best["max"] or math.isnan(value):
                     measured[boundary][metric] = {"max": value, "step": index}
+            if got.get("nonfinite_reference") or got.get("nonfinite_candidate"):
+                for tier in tiers.TIERS:
+                    fail(tier, index, boundary, why="not finite")
+            if boundary == tiers.NOISE_STD_DEV and std is not None and bool((std < 0).any()):
+                fail("bounded", index, boundary, why="negative")
             if got["bitwise_equal"]:
                 continue
             fail("bitwise", index, boundary, **values)
@@ -205,7 +212,7 @@ def verify_tier(
     artifact claims one. ``reached`` is the highest tier the pair meets, whatever was
     claimed (``bounded`` can only be reached where a bound was declared). A claim above it
     fails, with ``first_violation`` naming the first boundary that breaks the claim and
-    ``first_divergence`` the first one that is not byte-equal.
+    ``first_divergence`` the first one that is not byte-equal, or not finite: that reaches no tier.
 
     The claim is read from the rollout artifact, sealed before any replay exists. A replay
     that also claims must claim the same; a claim only the replay makes is accepted only with

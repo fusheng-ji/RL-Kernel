@@ -449,3 +449,13 @@ def test_malformed_fields_are_refused():
         with pytest.raises(ValueError):
             li.validate(broken)
             pytest.fail(name)
+
+
+def test_a_recorded_loss_that_is_not_finite_does_not_pass(recipe, monkeypatch):
+    clean = Recipe.loss
+    monkeypatch.setattr(
+        Recipe, "loss", lambda *a, **kw: {**clean(*a, **kw), "loss": torch.tensor(float("nan"))}
+    )
+    for replayed in recipe.replay(recipe.train()):
+        assert not replayed["passed"] and reasons(replayed) == {"output_not_finite"}
+        assert {p["what"] for p in replayed["problems"]} == {"loss"}
