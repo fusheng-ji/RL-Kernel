@@ -88,7 +88,7 @@ def tensor_metrics(ref: Any, cand: Any) -> dict[str, Any]:
     r, c = ref.double(), cand.double()
     r_fin, c_fin = torch.isfinite(r), torch.isfinite(c)
     same = (r == c) | (r.isnan() & c.isnan())
-    diff = torch.where(same, 0.0, torch.where(r_fin & c_fin, (c - r).abs(), 0.0))
+    diff = torch.where(same, 0.0, torch.where(r_fin & c_fin, (c - r).abs(), torch.inf))
     norm = float(torch.where(r_fin, r, 0.0).norm())
     return {
         "max_abs": float(diff.max()) if diff.numel() else 0.0,

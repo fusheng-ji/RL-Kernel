@@ -230,6 +230,18 @@ def test_hidden_fallback_fails_strict_profile(reference):
     assert report["summary"]["bitwise_equal"]
 
 
+@pytest.mark.parametrize("value", [math.nan, math.inf])
+def test_a_value_that_is_not_finite_is_no_small_error(value):
+    ref = torch.ones(4)
+    bad = ref.clone()
+    bad[1] = value
+    for pair in ((ref, bad), (bad, ref)):
+        metrics = cmp.tensor_metrics(*pair)
+        assert metrics["max_abs"] == metrics["rel_l2"] == math.inf
+        assert metrics["mismatch_count"] == 1
+    assert cmp.tensor_metrics(bad, bad.clone())["max_abs"] == 0.0
+
+
 def test_an_artifact_that_lacks_a_digest_is_refused(reference):
     artifact = copy.deepcopy(reference[0])
     del artifact["step_records"][2]["digests"]["latent"]["audio"]
