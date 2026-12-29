@@ -67,9 +67,6 @@ def test_records_each_distinct_call_once(job):
     assert kinds.count("conv") == 2  # the repeated 3x3x3 convolution is one probe
     assert kinds.count("group_norm") == 1
     assert kinds.count("attention") == 1
-    assert [p.kind for p in record_probes(job, kinds=["group_norm"])] == ["group_norm"]
-    with pytest.raises(ValueError, match="unknown probe kinds"):
-        record_probes(job, kinds=["linear"])
 
 
 def test_records_what_selects_the_kernel():

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Mapping, Optional
@@ -42,11 +43,7 @@ class StateSnapshot:
     def to_dict(self) -> dict[str, Any]:
         """JSON-compatible form, so that ranks and separate runs can be compared later."""
 
-        out = asdict(self)
-        for group in ("tensors", "outputs"):
-            for record in out[group].values():
-                record["shape"] = list(record["shape"])
-        return out
+        return json.loads(json.dumps(asdict(self)))
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> StateSnapshot:
@@ -106,20 +103,7 @@ class RefitStateReport:
     def to_dict(self) -> dict[str, Any]:
         """JSON-compatible form."""
 
-        out = asdict(self)
-        for group in ("findings", "notes"):
-            out[group] = [
-                {
-                    **f,
-                    "kind": f["kind"].value,
-                    "names": list(f["names"]),
-                    "stale": list(f["stale"]),
-                }
-                for f in out[group]
-            ]
-        out["sources"] = list(out["sources"])
-        out["ok"] = self.ok
-        return out
+        return {**json.loads(json.dumps(asdict(self))), "ok": self.ok}
 
     def metrics(self, prefix: str = "refit_state/") -> dict[str, float]:
         """Flat numbers for a training logger."""

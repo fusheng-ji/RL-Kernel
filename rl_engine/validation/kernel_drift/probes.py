@@ -112,9 +112,8 @@ def _freeze(value: Any) -> Any:
 class _Recorder(TorchDispatchMode):
     """Below autocast, so dtypes are the ones the kernel sees."""
 
-    def __init__(self, kinds: frozenset[str]) -> None:
+    def __init__(self) -> None:
         super().__init__()
-        self.kinds = kinds
         self.probes: dict[Any, Probe] = {}
 
     def __torch_dispatch__(
@@ -122,7 +121,7 @@ class _Recorder(TorchDispatchMode):
     ) -> Any:
         kwargs = kwargs or {}
         kind = _kind(func._schema.name)
-        if kind in self.kinds:
+        if kind is not None:
             self._add(kind, func, args, kwargs)
         return func(*args, **kwargs)
 
@@ -144,16 +143,10 @@ class _Recorder(TorchDispatchMode):
             self.probes[key] = Probe(name, kind, func, frozen, named, key[-1])
 
 
-def record_probes(
-    fn: Callable[[], Any], kinds: Sequence[str] = ("conv", "attention", "group_norm")
-) -> tuple[Probe, ...]:
+def record_probes(fn: Callable[[], Any]) -> tuple[Probe, ...]:
     """Run ``fn`` once and return its distinct convolution, attention and GroupNorm calls."""
 
-    unknown = set(kinds) - {"conv", "attention", "group_norm"}
-    if unknown:
-        raise ValueError(f"unknown probe kinds {sorted(unknown)}")
-    recorder = _Recorder(frozenset(kinds))
-    with recorder:
+    with _Recorder() as recorder:
         fn()
     return tuple(recorder.probes.values())
 

@@ -171,6 +171,16 @@ jobs:
             tests/backends/rocm/test_rocm_lm_head_weight_cache.py \
             -v
 
+      - name: Run Training Checks Tests (CPU-safe)
+        run: |
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q \
+            tests/validation/common/test_wrapped_models.py \
+            tests/validation/training_numerics/ \
+            tests/validation/precision_parts/ \
+            tests/validation/refit_state/ \
+            tests/validation/kernel_drift/ \
+            tests/validation/parallel_gradients/
+
       - name: Run DSV4 LoRA Math and Autograd Tests (CPU-safe)
         run: python -m pytest tests/models/deepseek_v4/test_lora.py -q
 

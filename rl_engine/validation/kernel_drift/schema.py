@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -58,12 +59,7 @@ class KernelDriftReport:
     def to_dict(self) -> dict[str, Any]:
         """JSON-compatible form."""
 
-        out = asdict(self)
-        out["drifted"] = list(out["drifted"])
-        out["skipped"] = list(self.skipped)
-        out["unstable"] = list(self.unstable)
-        out["complete"] = self.complete
-        return out
+        return {**json.loads(json.dumps(asdict(self))), "complete": self.complete}
 
     def metrics(self, prefix: str = "kernel_drift/") -> dict[str, float]:
         """Flat numbers for a training logger."""
