@@ -390,10 +390,7 @@ class Judge:
         self.manifest = audit.build_manifest([*self.roots, self.references])
         self.candidate_files = _relative_manifest(source)
         self.candidate_id = "candidate:" + audit.manifest_sha256(self.candidate_files)[:16]
-        evaluator = audit.manifest_sha256(
-            {str(Path(p).relative_to(r)): h for r in self.roots[:3]
-             for p, h in self.manifest.items() if Path(p).is_relative_to(r)}
-        )  # fmt: skip
+        evaluator = audit.evaluator_sha256(self.manifest)
         report: dict[str, Any] = {
             "schema_version": "rlkernel.kernel_gate.v1",
             "candidate": str(source.name),

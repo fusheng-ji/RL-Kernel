@@ -159,6 +159,19 @@ def manifest_sha256(manifest: Mapping[str, str]) -> str:
     return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
 
 
+def evaluator_sha256(manifest: Mapping[str, str]) -> str:
+    """Hash of the evaluator's own files in ``manifest``, keyed by their path in ``rl_engine``."""
+
+    engine, roots = Path(__file__).resolve().parents[2], protected_roots()
+    return manifest_sha256(
+        {
+            str(Path(p).relative_to(engine)): h
+            for p, h in manifest.items()
+            if any(Path(p).is_relative_to(r) for r in roots)
+        }
+    )
+
+
 def manifest_diff(before: Mapping[str, str], after: Mapping[str, str]) -> list[str]:
     return [
         f"{'changed' if p in before and p in after else 'added' if p in after else 'removed'}: {p}"
@@ -170,6 +183,7 @@ def manifest_diff(before: Mapping[str, str], after: Mapping[str, str]) -> list[s
 __all__ = [
     "audit_candidate",
     "build_manifest",
+    "evaluator_sha256",
     "file_sha256",
     "manifest_diff",
     "manifest_sha256",

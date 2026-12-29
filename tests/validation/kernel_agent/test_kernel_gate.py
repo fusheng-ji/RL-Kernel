@@ -194,6 +194,15 @@ def test_an_edited_evaluator_is_refused_before_anything_runs(make_judge, tmp_pat
     assert report["rejected_at"] == "integrity" and report["stages"] == {}
 
 
+def test_every_protected_evaluator_file_changes_the_evaluator_hash():
+    """Files of equal relative names in different roots (``__init__.py``) must not share a key."""
+
+    manifest = audit.build_manifest(audit.protected_roots())
+    before = audit.evaluator_sha256(manifest)
+    for path in manifest:
+        assert audit.evaluator_sha256({**manifest, path: "0" * 64}) != before, path
+
+
 # --- operator tests, regression case ------------------------------------------
 
 
