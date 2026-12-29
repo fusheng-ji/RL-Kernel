@@ -3,7 +3,9 @@
 Gradient checkpointing runs every Wan block twice: once in the forward and again in the
 backward. The second run recomputes an attention output that the first run already had.
 This module keeps that output and its log-sum-exp (LSE), so the backward skips the second
-attention forward. Every gradient stays bitwise identical.
+attention forward. Every gradient stays bitwise identical. The module
+`rl_engine/backends/cuda/attention/attention_reuse.py` has nothing specific to Wan, but Wan is the
+only model it was run on.
 
 ## Usage
 
@@ -11,7 +13,7 @@ Build self-attention on `checkpointable_core()` and pass `AttentionOutputReuse.c
 Diffusers:
 
 ```python
-from rl_engine.backends.cuda.model_specific.wan.attention_reuse import (
+from rl_engine.backends.cuda.attention.attention_reuse import (
     AttentionOutputReuse,
     checkpointable_core,
 )
@@ -101,7 +103,7 @@ PYTHONPATH=. python benchmarks/models/benchmark_wan_attention_reuse.py \
 ## Tests
 
 ```bash
-python -m pytest tests/ops/attention/test_wan_attention_reuse.py -q
+python -m pytest tests/ops/attention/test_attention_reuse.py -q
 ```
 
 Twenty tests run on CPU with a fake attention kernel. They change every kept value once and check

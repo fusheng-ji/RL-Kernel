@@ -13,8 +13,8 @@ from rl_engine.backends.cuda.attention.flash_attn import (
     StrictFlashAttention4Core,
     StrictFlashAttentionUnavailable,
 )
-from rl_engine.backends.cuda.model_specific.wan import attention_reuse
-from rl_engine.backends.cuda.model_specific.wan.attention_reuse import (
+from rl_engine.backends.cuda.attention import attention_reuse
+from rl_engine.backends.cuda.attention.attention_reuse import (
     AttentionOutputReuse,
     checkpointable_core,
 )

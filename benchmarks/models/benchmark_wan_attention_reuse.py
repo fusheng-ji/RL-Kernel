@@ -21,11 +21,11 @@ from time import perf_counter
 
 import torch
 
-from rl_engine.backends.cuda.attention.flash_attn import StrictFlashAttention4Core
-from rl_engine.backends.cuda.model_specific.wan.attention_reuse import (
+from rl_engine.backends.cuda.attention.attention_reuse import (
     AttentionOutputReuse,
     checkpointable_core,
 )
+from rl_engine.backends.cuda.attention.flash_attn import StrictFlashAttention4Core
 from rl_engine.backends.cuda.model_specific.wan.fa4_attention import LEGAL_HEADS, WanAttentionFA4
 from rl_engine.models.wan import require_fixture
 from rl_engine.validation.models.native_reference import environment
