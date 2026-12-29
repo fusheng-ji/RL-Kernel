@@ -20,7 +20,13 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 from torch.overrides import TorchFunctionMode
 
-__all__ = ["BatchInvarianceReport", "OperatorResult", "SampleResult", "check_batch_invariance"]
+__all__ = [
+    "BatchInvarianceReport",
+    "OperatorResult",
+    "SampleResult",
+    "check_batch_invariance",
+    "stack_samples",
+]
 
 
 @dataclass
@@ -170,6 +176,23 @@ def _environment(device: torch.device) -> dict[str, Any]:
     return info
 
 
+def stack_samples(samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The keyword arguments of one call with all ``samples`` as rows of the batch."""
+
+    batch: dict[str, Any] = {}
+    for key, first in samples[0].items():
+        values = [sample[key] for sample in samples]
+        if isinstance(first, Tensor):
+            if any(v.dim() == 0 or v.shape[0] != 1 for v in values):
+                raise ValueError(f"{key!r} must have a leading dimension of one in every sample")
+            batch[key] = torch.cat(values)
+        elif any(v != first for v in values):
+            raise ValueError(f"{key!r} is not a tensor and differs between samples")
+        else:
+            batch[key] = first
+    return batch
+
+
 @torch.no_grad()
 def check_batch_invariance(
     model: nn.Module, samples: Sequence[Mapping[str, Any]]
@@ -187,17 +210,7 @@ def check_batch_invariance(
 
     if len(samples) < 2:
         raise ValueError("batch invariance needs at least two samples")
-    batch: dict[str, Any] = {}
-    for key, first in samples[0].items():
-        values = [sample[key] for sample in samples]
-        if isinstance(first, Tensor):
-            if any(v.dim() == 0 or v.shape[0] != 1 for v in values):
-                raise ValueError(f"{key!r} must have a leading dimension of one in every sample")
-            batch[key] = torch.cat(values)
-        elif any(v != first for v in values):
-            raise ValueError(f"{key!r} is not a tensor and differs between samples")
-        else:
-            batch[key] = first
+    batch = stack_samples(samples)
     if any(isinstance(m, nn.Dropout) and m.training and m.p > 0 for m in model.modules()):
         raise ValueError("active dropout makes the comparison meaningless; call model.eval()")
 

@@ -73,4 +73,4 @@ of a forward and 8 % of a training step.
   values in a contiguous tensor, with and without the switch.
 - NOT RUN: H100, Wan2.2-TI2V-5B on a GPU, 14B, tensor or sequence parallelism, ROCm.
 
-Reproduce with `python -m benchmarks.models.wan.benchmark_wan_batch_invariance --help`.
+Reproduce with `python -m benchmarks.models.benchmark_wan_batch_invariance --help`.

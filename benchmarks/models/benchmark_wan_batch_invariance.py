@@ -5,7 +5,7 @@
 
 Needs a local diffusers checkpoint, for example Wan2.1-T2V-1.3B-Diffusers, and one GPU:
 
-    python -m benchmarks.models.wan.benchmark_wan_batch_invariance \
+    python -m benchmarks.models.benchmark_wan_batch_invariance \
         --model /path/to/Wan2.1-T2V-1.3B-Diffusers --size 6x60x104 --output result.json
 
 ``--size`` is the latent size, frames x height x width. ``--lora`` adds a rank-32 adapter with
@@ -23,7 +23,11 @@ from pathlib import Path
 
 import torch
 
-from rl_engine.integrations.diffusers import check_batch_invariance, make_wan_batch_invariant
+from rl_engine.integrations.diffusers import (
+    check_batch_invariance,
+    make_wan_batch_invariant,
+    stack_samples,
+)
 
 PROMPTS = (
     "A cat walks on the grass, realistic style.",
@@ -96,13 +100,6 @@ def switch(transformer, backend: str, on: bool, per_sample: tuple[str, ...] = ()
             transformer.reset_attention_backend()
 
     return pinned()
-
-
-def stack(samples: list[dict]) -> dict:
-    return {
-        key: torch.cat([s[key] for s in samples]) if torch.is_tensor(value) else value
-        for key, value in samples[0].items()
-    }
 
 
 def seconds(call, repeats: int) -> dict[str, float]:
@@ -192,7 +189,7 @@ def main() -> None:
             loss = transformer(**batch)[0].float().square().mean()
             return list(torch.autograd.grad(loss, trainable))
 
-    single, batch4 = samples(818.0)[0], stack(samples(818.0))
+    single, batch4 = samples(818.0)[0], stack_samples(samples(818.0))
     if "gradient" in parts:
         for backend in BACKENDS:
             with switch(transformer, backend, True, per_sample):

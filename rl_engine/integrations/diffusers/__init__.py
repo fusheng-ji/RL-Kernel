@@ -6,6 +6,7 @@
 from rl_engine.integrations.diffusers.batch_check import (
     BatchInvarianceReport,
     check_batch_invariance,
+    stack_samples,
 )
 from rl_engine.integrations.diffusers.wan import WanBatchInvariance, make_wan_batch_invariant
 
@@ -14,4 +15,5 @@ __all__ = [
     "WanBatchInvariance",
     "check_batch_invariance",
     "make_wan_batch_invariant",
+    "stack_samples",
 ]
