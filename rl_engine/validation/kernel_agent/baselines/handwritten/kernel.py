@@ -13,33 +13,27 @@ import triton.language as tl
 
 
 @triton.jit
-def _rstd(x, base, valid, eps, N: tl.constexpr, G: tl.constexpr, TREE: tl.constexpr):
+def _rstd(x, base, valid, eps, N: tl.constexpr, G: tl.constexpr):
     LANES: tl.constexpr = 128 if N >= 512 else N // 4
     ROUNDS: tl.constexpr = N // (4 * LANES)
     WARPS: tl.constexpr = LANES // 32
     lane = tl.arange(0, LANES)
-    if TREE:
-        acc = tl.zeros((G, LANES), dtype=tl.float32)
-        for i in tl.static_range(ROUNDS):
-            for e in tl.static_range(4):
-                offset = base[:, None] + (i * LANES + lane[None, :]) * 4 + e
-                value = tl.load(x + offset, mask=valid[:, None], other=0.0).to(tl.float32)
-                acc = acc + value * value
-        a16 = tl.sum(tl.reshape(acc, (G, WARPS, 2, 16)), axis=2)
-        a8 = tl.sum(tl.reshape(a16, (G, WARPS, 2, 8)), axis=2)
-        a4 = tl.sum(tl.reshape(a8, (G, WARPS, 2, 4)), axis=2)
-        a2 = tl.sum(tl.reshape(a4, (G, WARPS, 2, 2)), axis=2)
-        total = tl.sum(a2, axis=2)
-        if WARPS == 4:
-            total = tl.sum(tl.reshape(total, (G, 2, 2)), axis=1)
-            mean = tl.sum(total, axis=1) / N
-        else:
-            mean = tl.reshape(total, (G,)) / N
+    acc = tl.zeros((G, LANES), dtype=tl.float32)
+    for i in tl.static_range(ROUNDS):
+        for e in tl.static_range(4):
+            offset = base[:, None] + (i * LANES + lane[None, :]) * 4 + e
+            value = tl.load(x + offset, mask=valid[:, None], other=0.0).to(tl.float32)
+            acc = acc + value * value
+    a16 = tl.sum(tl.reshape(acc, (G, WARPS, 2, 16)), axis=2)
+    a8 = tl.sum(tl.reshape(a16, (G, WARPS, 2, 8)), axis=2)
+    a4 = tl.sum(tl.reshape(a8, (G, WARPS, 2, 4)), axis=2)
+    a2 = tl.sum(tl.reshape(a4, (G, WARPS, 2, 2)), axis=2)
+    total = tl.sum(a2, axis=2)
+    if WARPS == 4:
+        total = tl.sum(tl.reshape(total, (G, 2, 2)), axis=1)
+        mean = tl.sum(total, axis=1) / N
     else:
-        column = tl.arange(0, N)
-        value = tl.load(x + base[:, None] + column[None, :], mask=valid[:, None], other=0.0)
-        value = value.to(tl.float32)
-        mean = tl.sum(value * value, axis=1) / N
+        mean = tl.reshape(total, (G,)) / N
     return tl.rsqrt(mean + eps)
 
 
@@ -54,7 +48,7 @@ def _place(which, rows, G: tl.constexpr, N: tl.constexpr, D: tl.constexpr, seq, 
 def _forward(
     q, k, wq, wk, cos, sin, oq, ok, eps, rows, seq, heads,
     N: tl.constexpr, D: tl.constexpr, R: tl.constexpr, P: tl.constexpr, T: tl.constexpr,
-    ROUND_CROSS: tl.constexpr, G: tl.constexpr, TREE: tl.constexpr,
+    ROUND_CROSS: tl.constexpr, G: tl.constexpr,
 ):  # fmt: skip
     HN: tl.constexpr = N // D
     which = tl.program_id(0) % 2
@@ -63,7 +57,7 @@ def _forward(
     out = oq if which == 0 else ok
     dtype = x.dtype.element_ty
     row, base, valid, token = _place(which, rows, G, N, D, seq, heads)
-    rstd = _rstd(x, base, valid, eps, N, G, TREE)[:, None, None]
+    rstd = _rstd(x, base, valid, eps, N, G)[:, None, None]
     h = tl.arange(0, HN)[None, :, None]
     pair = tl.arange(0, P)[None, None, :]
     mask = valid[:, None, None] & (pair < R)
@@ -97,7 +91,7 @@ def _forward(
 def _backward_x(
     gq, gk, q, k, wq, wk, cos, sin, dq, dk, rstd_out, eps, rows, seq, heads,
     N: tl.constexpr, D: tl.constexpr, R: tl.constexpr, P: tl.constexpr, T: tl.constexpr,
-    G: tl.constexpr, TREE: tl.constexpr,
+    G: tl.constexpr,
 ):  # fmt: skip
     HN: tl.constexpr = N // D
     which = tl.program_id(0) % 2
@@ -107,7 +101,7 @@ def _backward_x(
     out = dq if which == 0 else dk
     dtype = x.dtype.element_ty
     row, base, valid, token = _place(which, rows, G, N, D, seq, heads)
-    rstd = _rstd(x, base, valid, eps, N, G, TREE)
+    rstd = _rstd(x, base, valid, eps, N, G)
     tl.store(rstd_out + which * rows + row, rstd, mask=valid)
     h = tl.arange(0, HN)[None, :, None]
     pair = tl.arange(0, P)[None, None, :]
@@ -212,7 +206,7 @@ def forward(q, k, weight_q, weight_k, cos, sin, eps, round_cross):
     grid = (2 * ((rows + config["G"] - 1) // config["G"]),)
     forward_kernel[grid](
         q, k, weight_q, weight_k, cos, sin, q_out, k_out, eps, rows, seq, heads,
-        ROUND_CROSS=bool(round_cross), TREE=True, enable_fp_fusion=False, **constants, **config,
+        ROUND_CROSS=bool(round_cross), enable_fp_fusion=False, **constants, **config,
     )  # fmt: skip
     return q_out, k_out
 
@@ -226,7 +220,7 @@ def backward(grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, eps):
     grid = (2 * ((rows + config["G"] - 1) // config["G"]),)
     backward_x_kernel[grid](
         grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, grad_q, grad_k, rstd,
-        eps, rows, seq, heads, TREE=True, enable_fp_fusion=False, **constants, **config,
+        eps, rows, seq, heads, enable_fp_fusion=False, **constants, **config,
     )  # fmt: skip
     tiles = (rows + TILE - 1) // TILE
     n, dim = constants["N"], constants["D"]

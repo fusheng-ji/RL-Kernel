@@ -4,7 +4,7 @@
 
 Two references, never mixed:
 
-* the **golden** (``tasks/qk_norm_split_rope/reference.py``): FP64 statistics, FP32 result.
+* the **golden** (``golden.py``): FP64 statistics, FP32 result.
   Accuracy is measured against it, under the WS1 tolerances;
 * the **pinned arithmetic** (:func:`pinned_forward`): the eager PyTorch expression the model
   runs today. It defines the bits a trajectory replay has to reproduce. It is not a measure of
@@ -13,14 +13,13 @@ Two references, never mixed:
 
 from __future__ import annotations
 
-import importlib.util
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import torch
 
-TASK_DIR = Path(__file__).parent / "tasks" / "qk_norm_split_rope"
+from rl_engine.validation.kernel_agent.hostkernel import lane_sum
+
 TENSOR_INPUTS = ("q", "k", "weight_q", "weight_k", "cos", "sin", "grad_q_out", "grad_k_out")
 FORWARD_OUTPUTS = ("q_out", "k_out")
 BACKWARD_OUTPUTS = ("grad_q", "grad_k", "grad_weight_q", "grad_weight_k")
@@ -54,55 +53,18 @@ PROFILES = {
         ),
         Profile(
             "ltx_video_h32_d128_r64", 32, 128, 4096, 64, 32, False, 1e-6,
-            "LTX-2.5 video attention as in the public LTX-2 code; widths are code defaults, the "
-            "gated 2.5 header was not read; operator evidence only, no LTX trajectory",
+            "LTX-2.5 video attention, widths of the released checkpoint; operator evidence "
+            "only, no LTX trajectory",
         ),
         Profile(
             "ltx_audio_h32_d64_r32", 32, 64, 2048, 32, 32, False, 1e-6,
-            "LTX-2.5 audio attention, same source and same limits as the video profile",
+            "LTX-2.5 audio attention, same limits as the video profile",
         ),
     )
 }  # fmt: skip
 
 
-def _load_reference() -> Any:
-    spec = importlib.util.spec_from_file_location("_qk_rope_golden", TASK_DIR / "reference.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-golden = _load_reference()
-
-
 # --- pinned arithmetic ------------------------------------------------------------------------
-
-
-def _halves(acc: torch.Tensor) -> torch.Tensor:
-    while acc.shape[-1] > 1:
-        acc = acc.unflatten(-1, (2, -1))
-        acc = acc[..., 0, :] + acc[..., 1, :]
-    return acc[..., 0]
-
-
-def tree_mean_square(rows: torch.Tensor) -> torch.Tensor:
-    """``sum(x^2) / N`` in FP32 in the order of PyTorch's CUDA RMSNorm kernel.
-
-    128 lanes take 4-element vectors round-robin and add in order; then lanes fold by halves
-    within each group of 32 (16, 8, 4, 2, 1), then the groups fold by halves.
-    """
-
-    n = rows.shape[-1]
-    lanes = min(128, n // 4)
-    if lanes % 32 or n % (4 * lanes):
-        raise ValueError(f"unsupported norm width {n}")
-    x = rows.float().unflatten(-1, (n // (4 * lanes), lanes, 4))
-    acc = torch.zeros_like(x[..., 0, :, 0])
-    for i in range(x.shape[-3]):
-        for e in range(4):
-            acc = acc + x[..., i, :, e] * x[..., i, :, e]
-    return _halves(_halves(acc.unflatten(-1, (lanes // 32, 32)))) / n
 
 
 def pinned_norm(x: torch.Tensor, weight: torch.Tensor, eps: float) -> torch.Tensor:
@@ -112,8 +74,10 @@ def pinned_norm(x: torch.Tensor, weight: torch.Tensor, eps: float) -> torch.Tens
     if x.is_cuda:
         y = torch.nn.functional.rms_norm(rows, (weight.shape[0],), weight, eps)
     else:
-        rstd = torch.rsqrt(tree_mean_square(rows) + eps)[..., None]
-        y = (weight.float() * (rstd * rows.float())).to(x.dtype)
+        rows = rows.float()
+        mean_square = lane_sum(rows * rows) / weight.shape[0]
+        rstd = torch.rsqrt(mean_square + eps)[..., None]
+        y = (weight.float() * (rstd * rows)).to(x.dtype)
     return y.reshape(x.shape)
 
 
@@ -178,13 +142,10 @@ __all__ = [
     "BACKWARD_OUTPUTS",
     "FORWARD_OUTPUTS",
     "PROFILES",
-    "TASK_DIR",
     "TENSOR_INPUTS",
     "Profile",
-    "golden",
     "make_inputs",
     "pinned_forward",
     "pinned_norm",
     "select",
-    "tree_mean_square",
 ]

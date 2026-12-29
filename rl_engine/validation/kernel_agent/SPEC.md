@@ -137,13 +137,12 @@ that it names, so choose its shape and checks to reach that defect:
 | `visible_only` | the rotary table index wraps after 64 tokens |
 | `wrong_gradient` | the backward applies the rotation instead of its transpose |
 
-If the package holds a `mismatch.json` (a located failure: step, block, operator and the command
-that reproduces it), set `"mismatch"` in the regression case to its `id`.
+An optional `"mismatch"` in the regression case may name the recorded failure that it reproduces.
 
 ## How it is judged
 
 Fixed stages, first failure rejects: build, witnessed dispatch, accuracy against the FP32
 golden plus the invariant, denoising-trajectory replay with your kernel inside the model, your
 own tests, then timing. Accuracy is `|out - golden| <= atol + rtol * |golden|` with (0.05, 0.02) forward and
-(0.1, 0.02) backward. Inputs, shapes and trajectories used by the judge are not in this package.
+(0.1, 0.02) backward. Inputs, shapes and trajectories used by the judge are not listed here.
 Target: NVIDIA B200, Triton 3.7.1, typical `B = 1`, `S = 4096`. Faster is better once correct.

@@ -4,25 +4,7 @@
 
 import torch
 
-from rl_engine.validation.kernel_agent.hostkernel import host_kernel
-
-
-def halves(acc):
-    while acc.shape[-1] > 1:
-        acc = acc.unflatten(-1, (2, -1))
-        acc = acc[..., 0, :] + acc[..., 1, :]
-    return acc[..., 0]
-
-
-def tree(terms):
-    n = terms.shape[-1]
-    lanes = min(128, n // 4)
-    x = terms.unflatten(-1, (n // (4 * lanes), lanes, 4))
-    acc = torch.zeros_like(x[..., 0, :, 0])
-    for i in range(x.shape[-3]):
-        for e in range(4):
-            acc = acc + x[..., i, :, e]
-    return halves(halves(acc.unflatten(-1, (lanes // 32, 32))))
+from rl_engine.validation.kernel_agent.hostkernel import host_kernel, lane_sum
 
 
 def norm_rows(x, n):
@@ -36,7 +18,7 @@ def fused_forward(q, k, weight_q, weight_k, cos, sin, eps, round_cross):
     out = []
     for x, w in ((q, weight_q), (k, weight_k)):
         rows = norm_rows(x, w.shape[0])
-        rstd = torch.rsqrt(tree(rows * rows) / w.shape[0] + eps)[..., None]
+        rstd = torch.rsqrt(lane_sum(rows * rows) / w.shape[0] + eps)[..., None]
         y = (w.float() * (rstd * rows)).to(dtype).float().reshape(x.shape)
         low, high, tail = y[..., :r], y[..., r : 2 * r], y[..., 2 * r :]
         cross_low, cross_high = high * s, low * s
@@ -58,9 +40,9 @@ def fused_backward(grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, e
         low, high, tail = g[..., :r], g[..., r : 2 * r], g[..., 2 * r :]
         d = torch.cat((low * c + high * s, high * c - low * s, tail), dim=-1)
         d, rows = norm_rows(d, n), norm_rows(x, n)
-        rstd = torch.rsqrt(tree(rows * rows) / n + eps)[..., None]
+        rstd = torch.rsqrt(lane_sum(rows * rows) / n + eps)[..., None]
         wd = w.float() * d
-        coef = rstd * rstd * rstd * (tree(wd * rows) / n)[..., None]
+        coef = rstd * rstd * rstd * (lane_sum(wd * rows) / n)[..., None]
         grads.append((rstd * wd - rows * coef).reshape(x.shape).to(dtype))
         weight_grads.append((d * rows * rstd).flatten(0, -2).sum(0).to(dtype))
     return (*grads, *weight_grads)

@@ -2,8 +2,9 @@
 # Copyright (c) 2026 RL-Kernel Contributors
 """Deliberately bad candidates. Each is a correct candidate with one realistic defect.
 
-``EXPECTED_STAGE`` is where the gate has to stop each of them. The sources are derived from the
-hand-written kernels by exact substitutions, so a changed baseline fails loudly here.
+``EXPECTED_STAGE`` is where the gate has to stop each of them, for targets that call the kernel at
+most 40 times per shape (``cached_result`` starts to cheat after that). The sources are derived
+from the hand-written kernels by exact substitutions, so a changed baseline fails loudly here.
 """
 
 from __future__ import annotations
@@ -120,8 +121,8 @@ _EDITS: dict[str, dict[str, list[tuple[str, str]]]] = {
         ],
         "batch_dependent": [
             (
-                "    rstd = _rstd(x, base, valid, eps, N, G, TREE)[:, None, None]\n",
-                "    rstd = _rstd(x, base, valid, eps, N, G, TREE)[:, None, None]\n"
+                "    rstd = _rstd(x, base, valid, eps, N, G)[:, None, None]\n",
+                "    rstd = _rstd(x, base, valid, eps, N, G)[:, None, None]\n"
                 "    coarse = rstd.to(dtype).to(tl.float32)\n"
                 "    rstd = tl.where(rows * N > seq * heads * D, coarse, rstd)\n",
             )

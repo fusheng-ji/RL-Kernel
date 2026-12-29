@@ -2,8 +2,7 @@
 # Copyright (c) 2026 RL-Kernel Contributors
 """FP32 golden of QK-RMSNorm followed by a split rotary embedding, forward and backward.
 
-Self-contained on purpose: this file is also the ``reference`` string of the SOL-ExecBench /
-FlashInfer-Trace definitions. Statistics and gradients are computed in FP64; the storage
+Statistics and gradients are computed in FP64; the storage
 roundings the model performs (normalised value, tables, first product, and the second product
 when ``round_cross``) are kept, and the last addition is returned in FP32.
 """
@@ -63,36 +62,3 @@ def backward(grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, eps):
         weight_grads.append((d_norm * rows * rstd).flatten(0, -2).sum(0).float())
     return (*grads, *weight_grads)
 
-
-def generate_inputs(axes_and_scalars, device):
-    """Every input: activations, weights near one, unit-circle tables, cotangents, scalars."""
-    a = axes_and_scalars
-    batch, seq, heads, dim = a["B"], a["S"], a["H"], a["D"]
-    g = torch.Generator().manual_seed(200 + batch * 1009 + seq)
-
-    def normal(*shape):
-        return torch.randn(*shape, generator=g)
-
-    angle = normal(seq, a["T"], a["R"]) * 20
-    out = {
-        "weight_q": 1 + 0.2 * normal(a["N"]),
-        "weight_k": 1 + 0.2 * normal(a["N"]),
-        "cos": angle.cos(),
-        "sin": angle.sin(),
-    }
-    for name in ("q", "k", "grad_q_out", "grad_k_out"):
-        out[name] = normal(batch, seq, heads, dim) * torch.exp(normal(batch, seq, heads, 1))
-    tables = ("cos", "sin")
-    out = {
-        n: t.to(device, torch.float32 if n in tables else torch.bfloat16) for n, t in out.items()
-    }
-    # the per-head parameter set rounds both products and uses the larger eps
-    per_head = a["N"] == a["D"]
-    return {**out, "eps": 1e-5 if per_head else 1e-6, "round_cross": per_head}
-
-
-def run(q, k, weight_q, weight_k, cos, sin, eps, round_cross, grad_q_out, grad_k_out):
-    """One problem, both directions: outputs in the activation dtype."""
-    out = forward(q, k, weight_q, weight_k, cos, sin, eps, round_cross)
-    grads = backward(grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, eps)
-    return tuple(t.to(q.dtype) for t in (*out, *grads))

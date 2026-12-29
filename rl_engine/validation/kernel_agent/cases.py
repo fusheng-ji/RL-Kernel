@@ -22,7 +22,8 @@ from typing import Any
 import torch
 
 from rl_engine.contracts import numerical
-from rl_engine.validation.kernel_agent import faults
+from rl_engine.contracts.trajectory.digest import tensor_digest
+from rl_engine.validation.kernel_agent import faults, golden
 from rl_engine.validation.kernel_agent import problem as pb
 
 SCHEMA = "rlkernel.kernel_tests.v1"
@@ -80,8 +81,8 @@ class Group:
     def golden(self) -> dict[str, torch.Tensor]:
         fwd = {n: self.base[n] for n in pb.TENSOR_INPUTS[:6]}
         values = (
-            *pb.golden.forward(**fwd, **self.profile.scalars()),
-            *pb.golden.backward(**self.base, eps=self.profile.eps),
+            *golden.forward(**fwd, **self.profile.scalars()),
+            *golden.backward(**self.base, eps=self.profile.eps),
         )
         return dict(zip(OUTPUTS, values))
 
@@ -119,12 +120,12 @@ def judge(group: Group, outputs: Outputs, device: str) -> tuple[dict[str, Any], 
         entry[name] = {"max_abs": float(error.max()), "outside_tolerance": outside}
         if outside:
             problems["golden"].append(f"{where} {name}: {outside} values outside the golden bound")
-        if not same_bits(value, outputs["repeat", name]):
+        if tensor_digest(value) != tensor_digest(outputs["repeat", name]):
             problems["repeat"].append(f"{where} {name}: repeated call differs")
     for name, reference in group.pinned(device).items():
         value = outputs["base", name]
         entry[name]["bits_differ_from_pinned"] = int((value != reference).sum())
-        if not same_bits(value, reference):
+        if tensor_digest(value) != tensor_digest(reference):
             problems["pinned_bits"].append(f"{where} {name}: bits differ from the specification")
     for name in ROW_LOCAL:
         base = outputs["base", name]
@@ -139,17 +140,9 @@ def judge(group: Group, outputs: Outputs, device: str) -> tuple[dict[str, Any], 
             views["batch"] = {"alone": base[1:2], "batch_order": base[group.order]}
         for check, expected in views.items():
             for label, view in expected.items():
-                if not same_bits(outputs[label, name], view):
+                if tensor_digest(outputs[label, name]) != tensor_digest(view):
                     problems[check].append(f"{where} {name}: bits depend on {label}")
     return entry, problems
-
-
-def same_bits(a: torch.Tensor, b: torch.Tensor) -> bool:
-    """Bitwise, so that signed zeros and NaN payloads count."""
-
-    if a.shape != b.shape or a.dtype != b.dtype:
-        return False
-    return torch.equal(a.contiguous().view(torch.int16), b.contiguous().view(torch.int16))
 
 
 # --- tests.json -------------------------------------------------------------------------------
@@ -165,7 +158,7 @@ class Case:
     checks: tuple[str, ...]
     broken_kernel: str | None = None  # regression case only
     guards: str = ""
-    mismatch: str | None = None  # ``id`` of the located mismatch the case reproduces
+    mismatch: str | None = None  # name of the failure the case reproduces
 
     def group(self) -> Group:
         cut = max(1, self.seq // 2)
@@ -294,6 +287,5 @@ __all__ = [
     "problems_in",
     "read",
     "run",
-    "same_bits",
     "tolerances",
 ]
