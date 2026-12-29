@@ -23,7 +23,8 @@ import t19s_collect as C  # noqa: E402
 C.ROOTS = {**C.ROOTS, "T17_OUT": "<T17_OUT>"}
 TOP = ("t20.log", "t19s.log", "queue.out", "queue-errors.log", "queue-commands.log",
        "pins.json", "pins-snapshot.json", "pilot-a-areal.json", "plan-budget.txt", "check.txt",
-       "comparison.json", "queue/plan.json", "queue/state.json", "build/build-check.txt",
+       "comparison.json", "queue/plan.json", "queue/state.json",
+       "build/build-check.txt", "build/fastpaths.txt",
        "build/build.log", "prepare/prepare.log", "smoke/SMOKE_OK", "smoke/status.txt",
        "smoke/check.txt", "smoke/comparison.json", "smoke/queue/plan.json",
        "smoke/queue/state.json")  # fmt: skip

@@ -31,4 +31,10 @@ PYTHONPATH="" python setup.py egg_info || fail "egg_info failed"
 grep -q "areal.megatron_numerics_backends" "$T19S_TREE"/*.egg-info/entry_points.txt || fail "no AReaL entry point in the egg-info"
 echo "t19s $head" > "$T19S_TREE/RLK_TREE_ID"
 cd "$B" && python "$D/t19s_imports.py" "t19s $head" >> "$C" 2>> "$B/build.log" || fail "import check failed"
+# Single-launch attention and RoPE must give the bits of the paths they replace on this GPU.
+# Off SM90 the tests skip themselves, and the line below says so.
+(cd "$T19S_TREE" && PYTHONDONTWRITEBYTECODE=1 timeout 600 python -m pytest -q -p no:cacheprovider \
+  tests/backends/cuda/test_strict_fastpaths_sm90.py) > "$B/fastpaths.txt" 2>&1 \
+  || fail "fast path bit check failed, see $B/fastpaths.txt"
+echo "fast path bits: $(tail -1 "$B/fastpaths.txt")" >> "$C"
 echo "BUILD OK" >> "$C"

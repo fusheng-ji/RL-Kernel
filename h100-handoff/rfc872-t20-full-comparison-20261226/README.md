@@ -5,6 +5,13 @@
 integration and the shared runtime, so pilot a's B0 and B1 are not reused as results: every arm and seed
 below is a new run from this tree. Pilot a's records only give the frozen targets and the time limits.
 
+**The tree also has `perf/areal-strict-fastpaths`.** Pilot a's tree launched the training attention once per
+pack and shared the RoPE tables between layers. `areal-dev` never got that work, so its strict arms would be
+slower than the records behind the time limits. The branch brings it back and adds one RoPE launch for
+Q and K. On B200 the new paths give the old paths' bits. On H100 they have not run: the build step
+compares the bits first and stops on any difference (`build/fastpaths.txt`; the check line must say
+`passed`, not `skipped`).
+
 The scripts refuse to start (exit 3) until the arm list and the RL-Kernel commit are set.
 Nothing here has run on H100. The build, prepare, queue, run,
 evaluation and collect steps were rehearsed on a workstation with stand-ins for Slurm, Ray, training

@@ -23,7 +23,8 @@ ROOTS = {
 }  # fmt: skip
 TOP = ("t19s.log", "retime.json", "retime.md", "pins.json",
        "pins-snapshot.json", "pilot-a-areal.json",
-       "build/build-check.txt", "build/build.log", "prepare/prepare.log")  # fmt: skip
+       "build/build-check.txt", "build/fastpaths.txt",
+       "build/build.log", "prepare/prepare.log")  # fmt: skip
 RUN = ("*.json", "*.txt", "driver.log", "snap/*.txt", "logs/check.log", "logs/probe-*",
        "launch/config.yaml", "launch/run.json", "launch/stats.jsonl", "launch/trainer.log",
        "launch/readback/*.json", "launch/fileroot/**/*.log")  # fmt: skip
