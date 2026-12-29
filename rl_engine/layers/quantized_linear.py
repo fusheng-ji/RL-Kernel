@@ -59,14 +59,14 @@ class QuantizedLinear(nn.Module):
     """Runs ``linear`` through ``make_op(weight, bias)``.
 
     ``share_weight=True`` keeps the parameters of ``linear``. A frozen weight is quantized once,
-    and again when an in-place update bumps the version counter of a parameter. Writes through
-    ``.data`` do not bump it: call :meth:`refresh` after those. A trainable weight is quantized in
-    every forward and needs an op with ``backward_dw``.
+    and again when the parameter is replaced or an in-place update bumps its version counter.
+    Writes through ``.data`` do not bump it: call :meth:`refresh` after those. A trainable weight is
+    quantized in every forward and needs an op with ``backward_dw``.
 
     ``share_weight=False`` keeps the quantized bytes only, which is what saves memory. The weight
-    is then frozen for good.
+    and the bias are then frozen for good.
 
-    An FP32 input is rounded to BF16 first; the output has the dtype of the input.
+    The input is BF16, or FP32, which is rounded to BF16 first. The output has the same dtype.
     """
 
     def __init__(
@@ -84,8 +84,11 @@ class QuantizedLinear(nn.Module):
         self._make_op = make_op
         self.weight = linear.weight if share_weight else None
         self.bias = linear.bias if share_weight else None
-        self._key = self._state()
-        self.op = self._quantized(linear.weight, linear.bias)
+        self._source_state: list[tuple[Tensor, tuple]] | None = self._state()
+        bias = linear.bias
+        if bias is not None and not share_weight:
+            bias = bias.clone()  # the op may keep it, and ``linear`` stays with the caller
+        self.op = self._quantized(linear.weight, bias)
 
     def extra_repr(self) -> str:
         return f"{self.in_features} -> {self.out_features}, name={self.name!r}"
@@ -93,11 +96,25 @@ class QuantizedLinear(nn.Module):
     def refresh(self) -> None:
         """Quantize the shared weight again before the next forward."""
 
-        self._key = None
+        self._source_state = None
 
-    def _state(self) -> tuple | None:
+    def _state(self) -> list[tuple[Tensor, tuple]]:
+        """The shared parameters and what changes with their values.
+
+        The parameters themselves are kept: a new one starts at version 0 and may get the address
+        of a freed one, and an object that is still referenced cannot be confused with another.
+        """
+
         shared = [p for p in (self.weight, self.bias) if p is not None]
-        return tuple((p.data_ptr(), p._version, p.device) for p in shared)
+        return [(p, (p.data_ptr(), p._version, p.device, p.dtype)) for p in shared]
+
+    def _unchanged(self, state: list[tuple[Tensor, tuple]]) -> bool:
+        old = self._source_state
+        return (
+            old is not None
+            and len(old) == len(state)
+            and all(p is q and a == b for (p, a), (q, b) in zip(old, state))
+        )
 
     def _quantized(self, weight: Tensor, bias: Tensor | None) -> Any:
         return self._make_op(weight.detach(), None if bias is None else bias.detach())
@@ -107,11 +124,13 @@ class QuantizedLinear(nn.Module):
             return self.op
         trained = self.weight.requires_grad or (self.bias is not None and self.bias.requires_grad)
         state = self._state()
-        if trained or state != self._key:
-            self.op, self._key = self._quantized(self.weight, self.bias), state
+        if trained or not self._unchanged(state):
+            self.op, self._source_state = self._quantized(self.weight, self.bias), state
         return self.op
 
     def forward(self, x: Tensor) -> Tensor:
+        if x.dtype not in (torch.bfloat16, torch.float32):
+            raise TypeError(f"the input must be BF16 or FP32, got {x.dtype}")
         op = self._current()
         if torch.is_grad_enabled():
             if x.requires_grad:
@@ -137,12 +156,20 @@ def swap_linears(
 
     ``make(name, linear)`` returns the new module, or the reason to keep the old one. Returns the
     names replaced, and the reason for each one kept: a report has to name what is not quantized.
+    A linear registered under several names is made once and replaced under all of them.
     """
+
+    if isinstance(model, nn.Linear):
+        raise TypeError("swap_linears replaces linears inside a module; the model is one itself")
 
     replaced: list[str] = []
     kept: dict[str, str] = {}
-    for name, linear in [(n, m) for n, m in model.named_modules() if isinstance(m, nn.Linear)]:
-        made = make(name, linear)
+    done: dict[int, nn.Module | str] = {}
+    modules = list(model.named_modules(remove_duplicate=False))
+    for name, linear in [(n, m) for n, m in modules if isinstance(m, nn.Linear)]:
+        if id(linear) not in done:
+            done[id(linear)] = make(name, linear)
+        made = done[id(linear)]
         if isinstance(made, str):
             kept[name] = made
             continue

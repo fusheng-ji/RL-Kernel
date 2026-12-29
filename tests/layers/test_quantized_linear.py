@@ -85,6 +85,21 @@ def test_a_frozen_weight_is_quantized_once_and_again_after_an_update():
     assert bits_equal(layer(x), QuantizedLinear(linear, Int8Op)(x))
 
 
+def test_another_parameter_at_the_same_address_is_quantized_again():
+    """A loaded parameter starts at version 0 and can sit where the freed one was."""
+
+    linear, x = _linear(), _x(4, 256)
+    layer = QuantizedLinear(linear, Int8Op)
+    before, storage = layer(x), linear.weight.data
+    layer.weight = nn.Parameter(torch.empty(0), requires_grad=False)
+    with torch.no_grad():
+        storage.mul_(2.0)
+    layer.weight = nn.Parameter(storage, requires_grad=False)
+    linear.weight = layer.weight
+    assert bits_equal(layer(x), QuantizedLinear(linear, Int8Op)(x))
+    assert not bits_equal(layer(x), before)
+
+
 def test_a_trainable_weight_learns():
     linear, x = _linear().requires_grad_(True), _x(4, 256)
     layer = QuantizedLinear(linear, Int8Op)
@@ -117,6 +132,24 @@ def test_dropping_the_dense_weight_leaves_no_parameter():
     assert list(layer.parameters()) == []
 
 
+@pytest.mark.parametrize("fmt", OPS)
+def test_a_layer_without_the_dense_weight_is_frozen_with_its_bias(fmt):
+    linear, x = _linear(), _x(4, 256)
+    linear.bias = nn.Parameter(linear.bias.float(), requires_grad=False)
+    layer = QuantizedLinear(linear, OPS[fmt], share_weight=False)
+    before = layer(x)
+    linear.weight.add_(1.0)
+    linear.bias.add_(1.0)
+    assert bits_equal(layer(x), before)
+
+
+@pytest.mark.parametrize("dtype", [torch.int64, torch.float16, torch.float64])
+def test_another_input_dtype_is_refused(dtype):
+    layer = QuantizedLinear(_linear(), OPS["fp8"])
+    with pytest.raises(TypeError, match="BF16 or FP32"):
+        layer(_x(4, 256).to(dtype))
+
+
 def test_a_source_quantizes_instead_of_the_op():
     calls = []
 
@@ -142,3 +175,19 @@ def test_swap_linears_names_what_it_kept():
     replaced, kept = swap_linears(model, make)
     assert (replaced, kept) == (["0", "1.inner"], {"2": "100 outputs"})
     assert model[1]["inner"].name == "1.inner" and type(model[2]) is nn.Linear
+
+
+def test_a_linear_under_two_names_is_replaced_under_both():
+    model = nn.Module()
+    model.a, model.c = _linear(), _linear()
+    model.b = model.a
+    replaced, kept = swap_linears(
+        model, lambda name, m: "kept" if name == "c" else QuantizedLinear(m, OPS["fp8"], name=name)
+    )
+    assert (replaced, kept) == (["a", "b"], {"c": "kept"})
+    assert model.a is model.b and isinstance(model.b, QuantizedLinear)
+
+
+def test_a_model_that_is_itself_a_linear_is_refused():
+    with pytest.raises(TypeError, match="inside a module"):
+        swap_linears(_linear(), lambda name, m: QuantizedLinear(m, OPS["fp8"]))

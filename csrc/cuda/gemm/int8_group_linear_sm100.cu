@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 RL-Kernel Contributors
 //
-// Grouped INT8 linear for B200 (sm_100a). Byte-equal to the PyTorch golden
-// rl_engine.kernels.ops.pytorch.quant.int8_group_linear, which states the rule.
+// Grouped INT8 linear for B200 (sm_100a). Byte-equal to the reference
+// rl_engine.reference.gemm.int8_group_linear, which states the rule.
 //
 // int8_group_quantize       BF16 [M, K] -> q INT8, base INT32 [M], shift UINT8 [M, K / 256]
 // int8_group_quantize_grad  the same on FP32(dy * scale)
