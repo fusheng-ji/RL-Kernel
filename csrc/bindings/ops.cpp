@@ -556,6 +556,15 @@ at::Tensor prefix_shared_attention(
 std::vector<torch::Tensor> fp8_group_quant_forward(torch::Tensor x, bool scale_ue8m0);
 std::vector<torch::Tensor> fp8_group_quant_tokens_forward(torch::Tensor x, bool scale_ue8m0);
 torch::Tensor fp8_group_quant_replay_forward(torch::Tensor x, torch::Tensor scales);
+// Grouped INT8 linear for B200 (csrc/cuda/gemm/int8_group_linear_sm100.cu), compiled
+// and bound only with KERNEL_ALIGN_SM100=1.
+#if defined(RL_KERNEL_ENABLE_SM100)
+std::vector<torch::Tensor> int8_group_quantize(torch::Tensor x, int64_t cap);
+std::vector<torch::Tensor> int8_group_quantize_grad(torch::Tensor dy, torch::Tensor scale,
+                                                    int64_t cap);
+torch::Tensor int8_group_gemm(torch::Tensor q, torch::Tensor base, torch::Tensor shift,
+                              torch::Tensor qw, torch::Tensor scale, torch::Tensor bias);
+#endif
 // DSv4 indexer query RoPE + FP8 quant (csrc/cuda/indexer/indexer_q_rope_fp8.cu)
 std::vector<torch::Tensor> indexer_q_rope_fp8_forward(torch::Tensor q, torch::Tensor positions,
                                                       torch::Tensor cos_sin_cache,
@@ -714,6 +723,17 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
           "Token-direction 128-group FP8 quantization of x.T for wgrad");
     m.def("fp8_group_quant_replay_forward", &fp8_group_quant_replay_forward,
           "Per-token 1x128 FP8 E4M3 quantization with recorded scales");
+#if defined(RL_KERNEL_ENABLE_SM100)
+    m.def("int8_group_quantize", &int8_group_quantize,
+          "BF16 [M, K] -> (q INT8, base INT32 [M], shift UINT8 [M, K / 256])", py::arg("x"),
+          py::arg("cap"));
+    m.def("int8_group_quantize_grad", &int8_group_quantize_grad,
+          "int8_group_quantize of FP32(dy * scale)", py::arg("dy"), py::arg("scale"),
+          py::arg("cap"));
+    m.def("int8_group_gemm", &int8_group_gemm,
+          "Exact INT32 (q << shift) @ qw^T, then scales, bias and BF16 rounding", py::arg("q"),
+          py::arg("base"), py::arg("shift"), py::arg("qw"), py::arg("scale"), py::arg("bias"));
+#endif
     m.def("indexer_q_rope_fp8_forward", &indexer_q_rope_fp8_forward,
           "DSv4 indexer Q: RoPE + per-(token, head) FP8 quant, vLLM CuTe-DSL numerics");
     m.def("compress_indexer_fp8", &compress_indexer_fp8_cuda,

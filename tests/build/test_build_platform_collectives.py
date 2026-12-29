@@ -42,6 +42,7 @@ def _load_extension_config(
     monkeypatch.delenv("KERNEL_ALIGN_FORCE_SM90", raising=False)
     monkeypatch.delenv("KERNEL_ALIGN_DET_GEMM_SM90", raising=False)
     monkeypatch.delenv("KERNEL_ALIGN_MOE_SM90", raising=False)
+    monkeypatch.delenv("KERNEL_ALIGN_SM100", raising=False)
     monkeypatch.delenv("KERNEL_ALIGN_USE_FAST_MATH", raising=False)
     for name, value in (env or {}).items():
         monkeypatch.setenv(name, value)
@@ -125,6 +126,48 @@ def test_rocm_build_excludes_sm90_moe(monkeypatch) -> None:
 
     assert SM90_MOE_SOURCE not in extension["sources"]
     assert "-DRL_KERNEL_ENABLE_MOE_SM90" not in extension["extra_compile_args"]["cxx"]
+
+
+SM100_SOURCES = {"csrc/cuda/gemm/int8_group_linear_sm100.cu"}
+
+
+def test_sm100_build_is_opt_in_and_compiles_only_sm100a(monkeypatch) -> None:
+    (default,) = _load_extension_config(monkeypatch, hip=None, capability=(10, 0))
+    assert not SM100_SOURCES & set(default["sources"])
+    assert "-DRL_KERNEL_ENABLE_SM100" not in default["extra_compile_args"]["cxx"]
+    assert "-gencode=arch=compute_100,code=sm_100" in default["extra_compile_args"]["nvcc"]
+
+    (extension,) = _load_extension_config(
+        monkeypatch, hip=None, env={"KERNEL_ALIGN_SM100": "1"}, capability=(10, 0)
+    )
+    nvcc = extension["extra_compile_args"]["nvcc"]
+    assert set(extension["sources"]) >= SM100_SOURCES
+    assert [f for f in nvcc if "gencode" in f] == ["-gencode=arch=compute_100a,code=sm_100a"]
+    for flags in (nvcc, extension["extra_compile_args"]["cxx"]):
+        assert "-DRL_KERNEL_ENABLE_SM100" in flags
+        assert "-DRL_KERNEL_ENABLE_SM90" not in flags
+
+
+@pytest.mark.parametrize(
+    "env, capability, match",
+    [
+        ({}, (9, 0), "requires an SM100"),
+        ({"KERNEL_ALIGN_FORCE_SM90": "1"}, (10, 0), "cannot be combined"),
+        ({"KERNEL_ALIGN_MOE_SM90": "1"}, (9, 0), "cannot be combined"),
+    ],
+)
+def test_sm100_build_rejects_other_targets_and_switches(
+    monkeypatch, env, capability, match
+) -> None:
+    with pytest.raises(RuntimeError, match=match):
+        _load_extension_config(
+            monkeypatch, hip=None, env={"KERNEL_ALIGN_SM100": "1", **env}, capability=capability
+        )
+
+
+def test_rocm_build_excludes_sm100(monkeypatch) -> None:
+    (extension,) = _load_extension_config(monkeypatch, hip="test", env={"KERNEL_ALIGN_SM100": "1"})
+    assert not SM100_SOURCES & set(extension["sources"])
 
 
 @pytest.mark.parametrize("hip", [None, "test"])
