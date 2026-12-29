@@ -9,14 +9,14 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from rl_engine.backends.cuda.attention.flash_attn import (
-    StrictFlashAttention4Core,
-    StrictFlashAttentionUnavailable,
-)
 from rl_engine.backends.cuda.attention import attention_reuse
 from rl_engine.backends.cuda.attention.attention_reuse import (
     AttentionOutputReuse,
     checkpointable_core,
+)
+from rl_engine.backends.cuda.attention.flash_attn import (
+    StrictFlashAttention4Core,
+    StrictFlashAttentionUnavailable,
 )
 from rl_engine.backends.cuda.model_specific.wan.fa4_attention import WanAttentionFA4
 
@@ -112,7 +112,9 @@ def recompute(block, x):
 
 
 def same(left, right) -> bool:
-    return all(torch.equal(a, b) for a, b in zip(left, right, strict=True))
+    """Raw bits, so -0.0 differs from 0.0."""
+    pairs = [(a.contiguous(), b.contiguous()) for a, b in zip(left, right, strict=True)]
+    return all(torch.equal(a.view(torch.uint8), b.view(torch.uint8)) for a, b in pairs)
 
 
 @pytest.fixture

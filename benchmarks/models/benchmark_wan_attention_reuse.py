@@ -167,6 +167,13 @@ class Trainer:
         self.optimizer.zero_grad(set_to_none=True)
 
 
+def same_bits(a: torch.Tensor, b: torch.Tensor) -> bool:
+    """Raw bits, so -0.0 differs from 0.0."""
+    if a.shape != b.shape or a.dtype != b.dtype:
+        return False
+    return torch.equal(a.contiguous().view(torch.uint8), b.contiguous().view(torch.uint8))
+
+
 def check_bits(trainer: Trainer, arms: dict[str, Arm], steps: int) -> dict:
     """Run the same updates per arm from the same weights and compare every bit."""
     initial = [p.detach().clone() for p in trainer.parameters]
@@ -184,7 +191,7 @@ def check_bits(trainer: Trainer, arms: dict[str, Arm], steps: int) -> dict:
 
     def equal(name):
         pairs = zip(history["fa4"], history[name], strict=True)
-        return [[torch.equal(a, b) for a, b in zip(*pair, strict=True)] for pair in pairs]
+        return [[same_bits(a, b) for a, b in zip(*pair, strict=True)] for pair in pairs]
 
     result = {
         "updates": steps,
@@ -194,7 +201,7 @@ def check_bits(trainer: Trainer, arms: dict[str, Arm], steps: int) -> dict:
             sum(int(g.count_nonzero()) for g in grads) for grads in history["fa4"][:-1]
         ],
         "weights_changed": not all(
-            torch.equal(a.cpu(), b) for a, b in zip(initial, history["fa4"][-1], strict=True)
+            same_bits(a.cpu(), b) for a, b in zip(initial, history["fa4"][-1], strict=True)
         ),
     }
     for name in ("fa4_reuse", "fa4_repeat"):
