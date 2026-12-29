@@ -166,7 +166,7 @@ class VersionedEngine:
     def __init__(self, policy: VersionedPolicy, store: LoraSnapshotStore):
         self.policy, self.store = policy, store
         self._in_flight = False
-        self._pending: int | None = None
+        self._pending: PolicySnapshot | None = None
 
     def sync(self, version: int) -> str:
         """Take ``version`` from the store; returns ``"installed"`` or ``"deferred"``.
@@ -176,7 +176,7 @@ class VersionedEngine:
 
         snapshot = self.store.get(version)
         if self._in_flight:
-            self._pending = version
+            self._pending = snapshot
             return "deferred"
         self.policy.install(snapshot)
         return "installed"
@@ -204,8 +204,8 @@ class VersionedEngine:
         finally:
             self._in_flight = False
             if self._pending is not None:
-                version, self._pending = self._pending, None
-                self.sync(version)
+                snapshot, self._pending = self._pending, None
+                self.policy.install(snapshot)
 
 
 def check_record(record: Record, store: LoraSnapshotStore) -> PolicySnapshot:

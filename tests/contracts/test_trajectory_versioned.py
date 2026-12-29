@@ -166,6 +166,22 @@ def test_a_sync_in_flight_is_deferred_to_the_next_trajectory(engine):
     assert generate(engine, 5)[0].policy["version"] == 3
 
 
+def test_a_deferred_version_survives_its_eviction(engine):
+    """Many versions can be published during one batch: the batch must not be lost."""
+
+    def publish_many(step):
+        if step == 1:
+            publish(engine.store, 2)
+            assert engine.sync(2) == "deferred"
+        elif step == 3:
+            for v in (3, 4, 5):
+                publish(engine.store, v)
+
+    records = generate(engine, before_step=publish_many)
+    assert 2 not in engine.store.versions()
+    assert len(records) == 2 and engine.policy.version == 2
+
+
 def test_a_mixed_version_trajectory_is_refused(engine):
     def swap(step):
         if step == 3:
