@@ -1,0 +1,73 @@
+{
+  "schema_version": "rlkernel.trajectory_context.v1",
+  "track": "BI",
+  "definitions": [
+    "qk_norm_split_rope_fwd_bwd_h3_h56_d128_r48",
+    "qk_norm_split_rope_fwd_bwd_ltx_video_h32_d128_r64",
+    "qk_norm_split_rope_fwd_bwd_ltx_audio_h32_d64_r32"
+  ],
+  "invariants": {
+    "bitwise_across": [
+      "batch_composition",
+      "batch_order",
+      "sequence_split",
+      "token_order"
+    ],
+    "applies_to": [
+      "q_out",
+      "k_out",
+      "grad_q",
+      "grad_k"
+    ],
+    "bitwise_repeat": "all outputs",
+    "not_compared_across_splits": [
+      "grad_weight_q",
+      "grad_weight_k"
+    ]
+  },
+  "trajectory": {
+    "contract": "rlkernel.denoising_trajectory.v1",
+    "modes": [
+      "forced",
+      "free_running"
+    ],
+    "class": "strict",
+    "modality": "joint video and audio",
+    "tolerance_contract_fingerprint": "6cce21f3d01c40fe38f858a1d696dd96eb717ffd11844535b88b5c2385eccdef",
+    "heldout": "seeds, requests and references are not part of this package"
+  },
+  "verification": {
+    "operator_correctness": "required",
+    "batch_invariance": "required",
+    "backward": "required",
+    "train_rollout_alignment": "required",
+    "full_trajectory_replay": "required",
+    "implicit_fallback": "forbidden",
+    "operator_tests": "required",
+    "regression_case": "required, and it fails on the broken kernel it names"
+  },
+  "located_mismatch": {
+    "file": "mismatch.json, optional: the failure that this task was opened for",
+    "schema_version": "rlkernel.located_mismatch.v1",
+    "required": {
+      "schema_version": "rlkernel.located_mismatch.v1",
+      "id": "name of this mismatch; a regression case refers to it",
+      "step": "first denoising step that differs, from 0",
+      "block": "transformer block, from 0; null outside the blocks",
+      "operator": "operator signature, such as qk_norm_split_rope",
+      "command": "argument list that reproduces the mismatch"
+    },
+    "optional": {
+      "direction": "forward or backward",
+      "tensor": "first differing output, such as q_out",
+      "mode": "replay mode: forced or free_running",
+      "layout": "batch layout of the replay",
+      "note": "anything else a reader needs"
+    }
+  },
+  "evidence": {
+    "h3_h56_d128_r48": "MiniMax-H3 attention (per-head norm, 96 of 128 channels rotated); operator and full-model trajectory evidence",
+    "ltx_video_h32_d128_r64": "LTX-2.5 video attention as in the public LTX-2 code; widths are code defaults, the gated 2.5 header was not read; operator evidence only, no LTX trajectory",
+    "ltx_audio_h32_d64_r32": "LTX-2.5 audio attention, same source and same limits as the video profile"
+  }
+}
