@@ -11,3 +11,4 @@ Start with:
 - [Qwen3-8B VIME Train–Rollout Consistency](qwen3-vime-consistency.md)
 - [Operators](../operators/README.md)
 - [Weight Sync Bridge](weight-sync-bridge.md)
+- [Training Checks](../validation/training-checks.md)

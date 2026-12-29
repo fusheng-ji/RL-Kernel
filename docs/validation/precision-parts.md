@@ -28,7 +28,7 @@ print(compare_parts(ref, run).format())
   ...
 ```
 
-Differences come in the order of the forward, so start with the first. In this example the rotary module's
+`report.same` is true only if every part of the reference was found and none differs. Differences come in the order of the forward, so start with the first. In this example the rotary module's
 own output is not listed: the table is still right there and is rounded on its way into the blocks.
 
 `content` names the arguments that carry the sample. The reference run is traced: whatever depends neither
