@@ -12,6 +12,11 @@ Q and K. On B200 the new paths give the old paths' bits. On H100 they have not r
 compares the bits first and stops on any difference (`build/fastpaths.txt`; the check line must say
 `passed`, not `skipped`).
 
+**And the fix of RL-Align/RL-Kernel#1689.** vLLM pads a decode batch to the size of its CUDA graph. For the unused
+slots the strict attention (B1, B2) read one page before the KV cache. On B200 that stops the engine; earlier
+H100 runs did not stop, and vLLM ignores the output of these slots. They now read page 0. If B1 or B2 still
+stops with an illegal memory access or a cuBLAS execution error, report it as a new problem.
+
 The scripts refuse to start (exit 3) until the arm list and the RL-Kernel commit are set.
 Nothing here has run on H100. The build, prepare, queue, run,
 evaluation and collect steps were rehearsed on a workstation with stand-ins for Slurm, Ray, training
