@@ -230,6 +230,14 @@ def test_hidden_fallback_fails_strict_profile(reference):
     assert report["summary"]["bitwise_equal"]
 
 
+def test_a_reference_that_ran_a_fallback_fails(reference):
+    fallback = SyntheticAVFlow(num_steps=STEPS, fault="hidden_fallback")
+    ref, _ = rp.capture(fallback, _profile(), num_steps=STEPS)
+    report = cmp.compare(ref, reference[0])
+    assert report["verdict"] == "fail" and report["summary"]["bitwise_equal"]
+    assert report["first_divergence"] == {"step": 3, "boundary": "dispatch", "side": "reference"}
+
+
 @pytest.mark.parametrize("value", [math.nan, math.inf])
 def test_a_value_that_is_not_finite_is_no_small_error(value):
     ref = torch.ones(4)

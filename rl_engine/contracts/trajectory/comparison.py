@@ -173,7 +173,7 @@ def compare(
 
     # (step, position in the step, entry): the smallest one is the first divergence
     divergences: list[tuple[int, int, dict[str, Any]]] = []
-    for side, artifact in (("candidate", candidate),):
+    for side, artifact in (("reference", reference), ("candidate", candidate)):
         for record in undeclared_dispatch(artifact):
             index, declared = record["index"], artifact["profile"]["dispatch"]
             what = "dispatch" if side == "candidate" else "reference dispatch"
