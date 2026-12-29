@@ -258,7 +258,7 @@ def ratio_gate(
     if differences and recorded != {tuple(b) for b in micro_batches}:
         if all(set(ids) <= held for ids in recorded):
             batches = [list(b) for b in recorded]
-            same = score(policy, records, batches, profile_id=profile_id)
+            same = score(policy, records, batches, profile_id=profile_id, grad=grad)
             left = {(d["sample_id"], d["step"], d["stream"]) for s in same for d in _differences(s)}
             gone = [d for d in differences if (d["sample_id"], d["step"], d["stream"]) not in left]
             for d in gone:

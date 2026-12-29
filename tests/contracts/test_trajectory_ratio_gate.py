@@ -221,6 +221,23 @@ def test_a_recorded_latent_that_is_not_finite_is_judged(value):
     assert report["verdict"] == "fail" and "ratio" in kinds(report)
 
 
+def test_the_batch_shape_is_attributed_under_the_same_autograd(records):
+    """A kernel that differs with autograd on is no batch-shape effect."""
+
+    class Autograd(SyntheticLoraPolicy):
+        def velocity(self, index, states, ids):
+            out = super().velocity(index, states, ids)
+            shift = 1e-3 if torch.is_grad_enabled() else 0.0
+            return {s: v + shift for s, v in out.items()}
+
+    policy = Autograd(num_steps=STEPS)
+    policy.lora, policy.version = synthetic_lora(5), 1
+    assert gate(policy, records)["verdict"] == "pass"  # the rollout runs without autograd
+    report = gate(policy, records, grad=True)
+    assert "ratio" in kinds(report) and "batch_shape" not in kinds(report)
+    assert report["batch_shape_attribution"]["explained_by_batch_shape"] == 0
+
+
 def test_a_rollout_runs_without_autograd():
     seen = []
 
