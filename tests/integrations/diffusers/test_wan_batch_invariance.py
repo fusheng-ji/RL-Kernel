@@ -185,6 +185,19 @@ def test_check_compares_bits_and_not_values():
     assert not report.batch_invariant
 
 
+def test_benchmark_row_keeps_an_unexplained_difference_of_any_timestep():
+    from benchmarks.models.benchmark_wan_batch_invariance import check_row
+
+    leaking = TinyWan(leak=True)
+    with make_wan_batch_invariant(leaking, attention_backend="_native_math"):
+        bad = check_batch_invariance(leaking, _samples())
+    clean = TinyWan()
+    with make_wan_batch_invariant(clean, attention_backend="_native_math"):
+        good = check_batch_invariance(clean, _samples())
+    row = check_row([bad, good])
+    assert row["unexplained"] and row["equal"] == 3 and row["total"] == 6
+
+
 def test_check_rejects_inputs_it_cannot_judge():
     model, samples = TinyWan(), _samples()
     with pytest.raises(ValueError, match="at least two"):

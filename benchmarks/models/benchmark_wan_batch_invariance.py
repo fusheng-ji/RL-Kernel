@@ -24,6 +24,7 @@ from pathlib import Path
 import torch
 
 from rl_engine.integrations.diffusers import (
+    BatchInvarianceReport,
     check_batch_invariance,
     make_wan_batch_invariant,
     stack_samples,
@@ -103,6 +104,22 @@ def switch(transformer, backend: str, on: bool, per_sample: tuple[str, ...] = ()
     return pinned()
 
 
+def check_row(reports: list[BatchInvarianceReport]) -> dict:
+    """One row of the ``check`` part: the reports of all timesteps together."""
+
+    operators: dict[str, float] = {}
+    for op in (op for report in reports for op in report.differing_operators):
+        operators[op.name] = max(op.max_relative_rms, operators.get(op.name, 0.0))
+    outputs = [sample for report in reports for sample in report.samples]
+    return {
+        "equal": sum(sample.equal for sample in outputs),
+        "total": len(outputs),
+        "differing_operators": operators,
+        "unexplained": any(report.unexplained for report in reports),
+        "checked": min(len(report.operators) for report in reports),
+    }
+
+
 def seconds(call, repeats: int) -> dict[str, float]:
     times = []
     for _ in range(repeats + 1):
@@ -159,21 +176,15 @@ def main() -> None:
         for backend in BACKENDS:
             for on in (False, True):
                 for cfg in (False, True):
-                    equal, total, operators = 0, 0, {}
-                    for timestep in map(float, args.timesteps.split(",")):
-                        with switch(transformer, backend, on, per_sample):
-                            report = check_batch_invariance(transformer, samples(timestep, cfg))
-                        equal += sum(s.equal for s in report.samples)
-                        total += len(report.samples)
-                        for op in report.differing_operators:
-                            operators[op.name] = max(
-                                op.max_relative_rms, operators.get(op.name, 0.0)
-                            )
+                    with switch(transformer, backend, on, per_sample):
+                        reports = [
+                            check_batch_invariance(transformer, samples(float(timestep), cfg))
+                            for timestep in args.timesteps.split(",")
+                        ]
                     row = {"backend": backend, "switch": on, "layout": "cfg" if cfg else "batch4"}
-                    row |= {"equal": equal, "total": total, "differing_operators": operators}
-                    row |= {"unexplained": report.unexplained, "checked": len(report.operators)}
+                    row |= check_row(reports)
                     result["check"].append(row)
-                    result["environment"] = report.environment
+                    result["environment"] = reports[-1].environment
                     print(json.dumps(row), flush=True)
 
     trainable = [p for n, p in transformer.named_parameters() if "lora_" in n]
