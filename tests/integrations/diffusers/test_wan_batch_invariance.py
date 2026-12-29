@@ -176,6 +176,15 @@ def test_check_reports_a_leak_outside_the_checked_operators():
     assert report.unexplained and report.to_dict()["unexplained"]
 
 
+def test_check_compares_bits_and_not_values():
+    class SignedZero(nn.Module):
+        def forward(self, x):
+            return x * 0.0 if x.shape[0] == 1 else x * -0.0
+
+    report = check_batch_invariance(SignedZero(), [{"x": torch.ones(1, 4)} for _ in range(2)])
+    assert not report.batch_invariant
+
+
 def test_check_rejects_inputs_it_cannot_judge():
     model, samples = TinyWan(), _samples()
     with pytest.raises(ValueError, match="at least two"):

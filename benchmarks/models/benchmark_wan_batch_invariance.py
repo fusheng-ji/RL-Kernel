@@ -28,6 +28,7 @@ from rl_engine.integrations.diffusers import (
     make_wan_batch_invariant,
     stack_samples,
 )
+from rl_engine.validation.common.batch_invariance import bits_equal
 
 PROMPTS = (
     "A cat walks on the grass, realistic style.",
@@ -195,7 +196,7 @@ def main() -> None:
             with switch(transformer, backend, True, per_sample):
                 first = step(single)
                 again = [step(single) for _ in range(3)]
-            same = sum(torch.equal(a, b) for run in again for a, b in zip(run, first))
+            same = sum(bits_equal(a, b) for run in again for a, b in zip(run, first))
             worst = max(
                 float((a.float() - b.float()).norm() / b.float().norm().clamp_min(1e-30))
                 for run in again

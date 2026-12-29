@@ -20,6 +20,8 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 from torch.overrides import TorchFunctionMode
 
+from rl_engine.validation.common.batch_invariance import bits_equal
+
 __all__ = [
     "BatchInvarianceReport",
     "OperatorResult",
@@ -96,10 +98,6 @@ def _relative_rms(value: Tensor, reference: Tensor) -> float:
     return float(error / reference.square().mean().sqrt().clamp_min(1e-300))
 
 
-def _same_bits(a: Tensor, b: Tensor) -> bool:
-    return a.shape == b.shape and a.dtype == b.dtype and bool(torch.equal(a, b))
-
-
 def _first_tensor(output: Any) -> Tensor:
     if isinstance(output, Tensor):
         return output
@@ -128,7 +126,7 @@ class _Recorder(TorchFunctionMode):
     def _compare(self, name: str, kind: str, batched: Tensor, alone: Tensor) -> None:
         result = self.operators.setdefault(name, OperatorResult(name, kind))
         result.calls += 1
-        if not _same_bits(batched, alone):
+        if not bits_equal(batched, alone):
             result.differing_calls += 1
             result.max_relative_rms = max(result.max_relative_rms, _relative_rms(batched, alone))
 
@@ -216,7 +214,7 @@ def check_batch_invariance(
 
     alone = [_first_tensor(model(**sample)) for sample in samples]
     for sample, output in zip(samples, alone):
-        if not _same_bits(output, _first_tensor(model(**sample))):
+        if not bits_equal(output, _first_tensor(model(**sample))):
             raise RuntimeError("the model does not repeat its own output; fix that first")
 
     recorder = _Recorder(len(samples))
@@ -249,7 +247,7 @@ def check_batch_invariance(
         raise ValueError("the output must keep one leading row per sample")
     results = tuple(
         SampleResult(
-            equal=_same_bits(row, reference),
+            equal=bits_equal(row, reference),
             differing_fraction=float((row != reference).double().mean()),
             relative_rms=_relative_rms(row, reference),
         )
