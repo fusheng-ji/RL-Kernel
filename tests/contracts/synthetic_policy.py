@@ -11,12 +11,14 @@ one property a real integration can break. Not a model of any real checkpoint.
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 import torch
 
-from rl_engine.validation.trajectory.versioned import PolicySnapshot, snapshot_sha256
+from rl_engine.contracts.trajectory.policy_record import snapshot_sha256
+from rl_engine.validation.trajectory.versioned import PolicySnapshot
 
 FAULTS = (
     "none",
@@ -26,6 +28,7 @@ FAULTS = (
     "hidden_fallback",  # ``fault_step`` runs the other reduction order and the witness says so
     "precision",  # the velocity goes through bf16 and the witness says so
 )
+NOISE_LEVEL = 0.8
 SHAPES = {"video": (6, 8), "audio": (4, 8)}
 WIDTH, RANK = 8, 2
 
@@ -47,10 +50,42 @@ def synthetic_lora(seed: int) -> dict[str, torch.Tensor]:
     }
 
 
+class CpsTransition:
+    """Flow-matching CPS step; the velocity points to the data. Sums run in one fixed order."""
+
+    family = "flow_cps_sde"
+
+    def describe(self):
+        return {"sde_type": "cps", "contract": "synthetic"}
+
+    def noise(self, seed, step, sample_id, stream, shape):
+        digest = hashlib.sha256(f"{seed}/{step}/{sample_id}/{stream}".encode()).digest()
+        g = torch.Generator().manual_seed(int.from_bytes(digest[:8], "little") >> 1)
+        return torch.randn(shape, generator=g)
+
+    def std(self, sigmas, index, noise_level):
+        sigma_next = torch.tensor(sigmas[index + 1], dtype=torch.float32)
+        return float(sigma_next * math.sin(noise_level * math.pi / 2))
+
+    def step(self, sample, velocity, sigmas, index, noise_level, noise):
+        sigma, sigma_next = torch.tensor(sigmas[index : index + 2], dtype=torch.float32)
+        std = self.std(sigmas, index, noise_level)
+        to_data = sample + sigma * velocity
+        to_noise = sample - velocity * (1 - sigma)
+        mean = to_data * (1 - sigma_next) + to_noise * torch.sqrt(sigma_next**2 - std**2)
+        return (mean if noise is None else mean + std * noise), mean
+
+    def log_prob(self, sample, velocity, sigmas, index, noise_level, next_sample):
+        _, mean = self.step(sample, velocity, sigmas, index, noise_level, None)
+        squares = (-((next_sample - mean) ** 2)).flatten(1)
+        return sum(squares.unbind(1), torch.zeros(len(squares))) / squares.shape[1]
+
+
 class SyntheticLoraPolicy:
     """Deterministic CPU ``FlowPolicy`` that installs LoRA snapshots."""
 
     streams = ("video", "audio")
+    transition = CpsTransition()
 
     def __init__(
         self, *, num_steps: int = 6, fault: str = "none", fault_step: int = 2, kernel: str = "asc"
@@ -77,9 +112,6 @@ class SyntheticLoraPolicy:
         for s in sorted(SHAPES):
             h.update(self.base[s].numpy().tobytes() + self.cross[s].numpy().tobytes())
         return {"name": "synthetic_lora_flow", "weights_sha256": h.hexdigest()}
-
-    def describe_model(self) -> Mapping[str, Any]:
-        return {**self.base_model(), "policy": {"weights_sha256": self.policy_witness()[1]}}
 
     def install(self, snapshot: PolicySnapshot) -> None:
         self.lora = {k: v.clone() for k, v in snapshot.tensors.items()}
@@ -139,6 +171,3 @@ class SyntheticLoraPolicy:
             out = {s: v.bfloat16().float() for s, v in out.items()}
             self._ran["precision.velocity"] = "torch.bfloat16"
         return out
-
-
-__all__ = ["FAULTS", "SHAPES", "SyntheticLoraPolicy", "synthetic_lora"]

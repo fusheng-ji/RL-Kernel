@@ -158,7 +158,6 @@ def replay(
     *,
     mode: str,
     profile: Mapping[str, Any],
-    tolerance: Any | None = None,
     label: str = "candidate",
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Replay ``adapter`` on the reference's sealed inputs; return (report, artifact, tensors)."""
@@ -205,7 +204,6 @@ def replay(
     report = cmp.compare(
         reference,
         artifact,
-        tolerance=tolerance,
         reference_tensors=reference_tensors,
         candidate_tensors=rec.tensors,
         mode=mode,

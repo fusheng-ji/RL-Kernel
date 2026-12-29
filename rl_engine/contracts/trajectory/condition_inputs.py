@@ -95,12 +95,7 @@ class ConditionRecorder:
         fields = self._samples[sample_id]
         if name in fields:
             raise ValueError(f"{sample_id}: {name} is already recorded")
-        entry: dict[str, Any] = {
-            "kind": kind,
-            "sha256": dg.tensor_digest(tensor),
-            "shape": list(tensor.shape),
-            "dtype": str(tensor.dtype),
-        }
+        entry: dict[str, Any] = {"kind": kind, **dg.describe(tensor)}
         if posterior is not None:
             entry["posterior"] = posterior
         _validate_field(sample_id, name, entry)

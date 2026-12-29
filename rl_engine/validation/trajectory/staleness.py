@@ -25,9 +25,9 @@ Metrics, per sample, step and stream, at the steps that add noise:
 * ``kl``: ``KL(old || new)`` of the two Gaussian transitions, ``mean((mean_new - mean_old)^2) /
   (2 std^2)``, in nats per latent element. Both sides have the same ``std``.
 
-The CPS log-prob is ``-mean((x - mean)^2)`` without the ``1 / (2 std^2)`` factor, so ``ratio`` is
-the recipe's importance ratio and not the density ratio. ``kl`` does not depend on the drawn
-``x`` and has the factor. One cannot be computed from the other.
+A CPS log-prob is ``-mean((x - mean)^2)`` without the ``1 / (2 std^2)`` factor. ``ratio`` is then
+the recipe's importance ratio and not the density ratio, and ``kl``, which has the factor and does
+not depend on the drawn ``x``, cannot be computed from it.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ from typing import Any
 import torch
 
 from rl_engine.contracts.trajectory import schema
-from rl_engine.validation.trajectory.policy import BOUNDARIES, Record, Score, score, step_std
+from rl_engine.validation.trajectory.policy import BOUNDARIES, Record, Score, Transition, score
 from rl_engine.validation.trajectory.versioned import (
     LoraSnapshotStore,
     VersionedPolicy,
@@ -102,7 +102,9 @@ def _differing(item: Score) -> int:
     )
 
 
-def _rows(record: Record, lag: int, own: Score, latest: Score) -> list[dict[str, Any]]:
+def _rows(
+    transition: Transition, record: Record, lag: int, own: Score, latest: Score
+) -> list[dict[str, Any]]:
     policy = record.policy
     grids = {  # stored as float hex
         s: [float.fromhex(x) for x in g] for s, g in record.artifact["sigma_grids"].items()
@@ -113,7 +115,7 @@ def _rows(record: Record, lag: int, own: Score, latest: Score) -> list[dict[str,
         if not meta["stochastic"]:
             continue
         for stream in record.artifact["streams"]:
-            std = step_std(grids[stream], step, level)
+            std = transition.std(grids[stream], step, level)
             recorded, at_own, at_latest = (
                 _side(t, step, stream) for t in (record.tensors, own.tensors, latest.tensors)
             )
@@ -161,7 +163,7 @@ def version_staleness(
             new = score(policy, group, batches, profile_id=profile_id, grad=grad)
             differing[lag] = sum(_differing(item) for item in own)
             for a, b in zip(own, new):
-                transitions += _rows(a.record, lag, a, b)
+                transitions += _rows(policy.transition, a.record, lag, a, b)
 
     lags: dict[str, Any] = {}
     for lag in sorted(differing):

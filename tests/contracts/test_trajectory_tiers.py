@@ -8,20 +8,15 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
 
 import pytest
 import torch
 
-from rl_engine.contracts.trajectory import comparison as cmp
-from rl_engine.contracts.trajectory import schema, tiers
+from rl_engine.contracts.trajectory import schema, tier_check, tiers, verify_tier
 from rl_engine.validation.trajectory import replay as rp
-from rl_engine.validation.trajectory.adapters.h3 import from_h3
-from rl_engine.validation.trajectory.adapters.vidu_s3 import from_vidu_ledger
-from rl_engine.validation.trajectory.synthetic import DECLARED_DISPATCH, SyntheticAVFlow
+from tests.contracts.synthetic_flow import DECLARED_DISPATCH, SyntheticAVFlow
 
 STEPS = 6
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "trajectory"
 BITWISE = {"tier": "bitwise"}
 CORRECTED = {"tier": "corrected"}
 CONDITIONS = {
@@ -70,7 +65,7 @@ def _pair(claim: dict | None, fault: str = "none", mode: str = "forced", replay_
 
 def _verify(pair, **kw) -> dict:
     ref, ref_t, cand, cand_t = pair
-    report = cmp.verify_tier(ref, cand, reference_tensors=ref_t, candidate_tensors=cand_t, **kw)
+    report = verify_tier(ref, cand, reference_tensors=ref_t, candidate_tensors=cand_t, **kw)
     json.dumps(report)  # machine-readable
     return report
 
@@ -93,7 +88,7 @@ def test_identical_replay_meets_every_claim_and_reaches_bitwise(entry, mode):
 
 def test_bitwise_needs_no_tensors():
     ref, _, cand, _ = _pair(_claim(BITWISE))
-    assert cmp.verify_tier(ref, cand)["verdict"] == "pass"
+    assert verify_tier(ref, cand)["verdict"] == "pass"
 
 
 @pytest.mark.parametrize("mode", rp.MODES)
@@ -117,10 +112,10 @@ def test_unbounded_error_meets_the_corrected_claim_in_forced_replay_only():
 
 def test_mean_over_std_is_the_per_sample_rms():
     ref, cand = torch.zeros(2, 3), torch.tensor([[1.0, 1.0, 1.0], [0.0, 0.0, 6.0]])
-    one = cmp._mean_over_std(ref, cand, torch.tensor([2.0]))
+    one = tier_check._mean_over_std(ref, cand, torch.tensor([2.0]))
     assert one == pytest.approx((36 / 3) ** 0.5 / 2)  # the second sample is the largest
     # one std per sample; a sample with zero std has no density and gives 0
-    assert cmp._mean_over_std(ref, cand, torch.tensor([2.0, 0.0])) == pytest.approx(0.5)
+    assert tier_check._mean_over_std(ref, cand, torch.tensor([2.0, 0.0])) == pytest.approx(0.5)
 
 
 # --- over-claims --------------------------------------------------------------------------
@@ -151,7 +146,7 @@ def test_mean_over_noise_std_bound_is_enforced():
 
 def test_bounded_claim_needs_the_tensors():
     ref, _, cand, _ = _pair(_claim(_bounded()), "perturbed_op")
-    report = cmp.verify_tier(ref, cand)
+    report = verify_tier(ref, cand)
     assert (report["verdict"], report["reached"]) == ("fail", None)
 
 
@@ -175,7 +170,7 @@ def test_fallback_certifies_no_tier():
 def test_different_inputs_certify_no_tier():
     ref, _ = rp.capture(_adapter(), _profile(_claim(BITWISE)), num_steps=STEPS)
     cand, _ = rp.capture(_adapter("sigma_grid"), _profile(_claim(BITWISE)), num_steps=STEPS)
-    report = cmp.verify_tier(ref, cand)
+    report = verify_tier(ref, cand)
     assert (report["verdict"], report["reached"]) == ("fail", None)
     assert "input mismatch: sigma grids differ" in report["reasons"]
 
@@ -423,23 +418,3 @@ def test_unclaimed_artifact_reports_what_it_reaches():
     report = _verify(_pair(None, "perturbed_op"))
     assert (report["verdict"], report["claimed"]) == ("unclaimed", None)
     assert report["reached"] == "corrected"
-
-
-def test_source_fixtures_without_a_claim_still_verify_with_the_same_seal():
-    h3 = json.loads((FIXTURES / "h3_v1_pair.json").read_text())
-    vidu = json.loads((FIXTURES / "vidu_s3_ledger_pair.json").read_text())
-    # seals computed with the contract before tiers existed (6db0a822a): they must not move
-    seals = (
-        "4db1b8ed791ac7a776ae7f39b7330026c4ff2f99babd56b81eb61ae251c7de31",
-        "cbd6f852ea1b1fe69aa3fc4b37b0def8e119b83da1fe48e436978a0fc5111ed8",
-    )
-    for convert, pair, seal in ((from_h3, h3, seals[0]), (from_vidu_ledger, vidu, seals[1])):
-        ref, cand = convert(pair["reference"]), convert(pair["candidate"])
-        schema.verify(ref)
-        assert ref["artifact_sha256"] == seal
-        same = cmp.verify_tier(ref, copy.deepcopy(ref))
-        assert (same["verdict"], same["reached"]) == ("unclaimed", "bitwise")
-        other = cmp.verify_tier(ref, cand)
-        expected = cmp.compare(ref, cand)["first_divergence"]
-        assert (other["verdict"], other["reached"]) == ("unclaimed", None)
-        assert _at(other["first_divergence"]) == _at(expected)

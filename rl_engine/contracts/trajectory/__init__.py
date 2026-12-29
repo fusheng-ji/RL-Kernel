@@ -3,7 +3,7 @@
 
 """Shared denoising-trajectory contract: canonical digests, sealed artifact, comparison."""
 
-from rl_engine.contracts.trajectory.comparison import compare, input_mismatches, verify_tier
+from rl_engine.contracts.trajectory.comparison import compare, input_mismatches
 from rl_engine.contracts.trajectory.condition_inputs import (
     ConditionInputMismatch,
     ConditionRecorder,
@@ -11,6 +11,7 @@ from rl_engine.contracts.trajectory.condition_inputs import (
     select_samples,
 )
 from rl_engine.contracts.trajectory.schema import SCHEMA_VERSION, TrajectoryRecorder, verify
+from rl_engine.contracts.trajectory.tier_check import verify_tier
 
 __all__ = [
     "SCHEMA_VERSION",

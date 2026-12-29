@@ -16,7 +16,7 @@ training batch shapes and passes only when
 There is no tolerance. The report lists **every** violated condition, not the first:
 
 ==================  =======================================================================
-``artifact``        a record is unsealed, edited, or its tensors do not match its digests
+``artifact``        a record is unsealed, malformed, or its tensors do not match its digests
 ``inputs``          model, policy weights, solver, SDE window, grid, draws or state differ
 ``kernel_selection``the two sides declare different kernels
 ``precision``       the two sides declare, or a step ran, a different dtype
@@ -39,8 +39,13 @@ from typing import Any
 import torch
 
 from rl_engine.contracts.trajectory import comparison as cmp
-from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import schema
+from rl_engine.contracts.trajectory.policy_record import (
+    POLICY_SCHEMA,
+    SnapshotRefused,
+    policy_of,
+    sample_id_of,
+)
 from rl_engine.validation.trajectory.policy import (
     BOUNDARIES,
     PRECISION_PREFIX,
@@ -51,15 +56,17 @@ from rl_engine.validation.trajectory.policy import (
 )
 
 GATE_SCHEMA = "rlkernel.step0_ratio_gate.v1"
+_POLICY_KEYS = {"schema", "version_lag", "base_sha256", "sample_id", "sde_window", "batch"}
+_STEP_KEYS = {"stochastic", "mean_sha256", "log_prob_sha256"}
 
 
 class _Conditions:
     """Violated conditions, merged by kind and detail over samples and steps."""
 
     def __init__(self) -> None:
-        self._held: dict[tuple[str, str], dict[str, set[int]]] = {}
+        self._held: dict[tuple[str, str], dict[str, set[Any]]] = {}
 
-    def add(self, kind: str, detail: str, sample: int, step: int | None = None) -> None:
+    def add(self, kind: str, detail: str, sample: Any, step: int | None = None) -> None:
         entry = self._held.setdefault((kind, detail), {"samples": set(), "steps": set()})
         entry["samples"].add(sample)
         if step is not None:
@@ -70,7 +77,7 @@ class _Conditions:
             {
                 "kind": kind,
                 "detail": detail,
-                "samples": sorted(e["samples"]),
+                "samples": sorted(e["samples"], key=lambda s: (s is None, s)),
                 "steps": sorted(e["steps"]),
             }
             for (kind, detail), e in self._held.items()
@@ -83,30 +90,26 @@ def record_problems(record: Record) -> list[str]:
     artifact = record.artifact
     try:
         schema.verify(artifact)
-    except (KeyError, TypeError, ValueError) as exc:
+        policy = policy_of(artifact)
+    except (KeyError, TypeError, ValueError, SnapshotRefused) as exc:
         return [f"artifact invalid: {exc}"]
-    problems = []
-    sb = artifact["state_boundary"]
-    expected = {
-        schema.tensor_key(schema.INITIAL_STEP, sb, s): d["sha256"]
-        for s, d in artifact["initial_state"].items()
-    }
-    for rec in artifact["step_records"]:
-        k = rec["index"]
-        for boundary, by_stream in rec["digests"].items():
-            expected.update(
-                {schema.tensor_key(k, boundary, s): sha for s, sha in by_stream.items()}
-            )
-        expected.update({schema.draw_key(k, s): d["sha256"] for s, d in rec["draws"].items()})
-    for key, sha in expected.items():
-        if key not in record.tensors:
-            problems.append(f"tensor {key} is missing")
-        elif dg.tensor_digest(record.tensors[key]) != sha:
-            problems.append(f"tensor {key} does not match its recorded digest")
-    steps = record.policy["steps"]
-    if len(steps) != artifact["num_steps"]:
+    missing = sorted(_POLICY_KEYS - set(policy))
+    if missing:
+        return [f"metadata.policy has no {missing}"]
+    if policy["schema"] != POLICY_SCHEMA:
+        return [f"policy schema {policy['schema']!r}"]
+    if not isinstance(policy["sample_id"], int):
+        return ["metadata.policy.sample_id is not an integer"]
+    kept = record.tensors
+    problems = [f"tensor {k} is missing" for k in schema.sealed_digests(artifact) if k not in kept]
+    for key in schema.foreign_tensors(artifact, kept):
+        problems.append(f"tensor {key} does not match its recorded digest")
+    if len(policy["steps"]) != artifact["num_steps"]:
         return problems + ["policy metadata does not cover every step"]
-    for rec, meta in zip(artifact["step_records"], steps):
+    for rec, meta in zip(artifact["step_records"], policy["steps"]):
+        if not _STEP_KEYS <= set(meta):
+            problems.append(f"step {rec['index']}: the policy metadata is incomplete")
+            continue
         for name in ("mean", "log_prob"):
             if meta[f"{name}_sha256"] != rec["digests"][name]:
                 problems.append(f"step {rec['index']}: {name} digest differs from the policy's")
@@ -211,16 +214,17 @@ def ratio_gate(
         "schema_version": GATE_SCHEMA,
         "verdict": "fail",
         "samples": len(records),
-        "rollout_batches": sorted({tuple(r.policy["batch"]["sample_ids"]) for r in records}),
         "training_batches": [list(b) for b in micro_batches],
         "training_autograd": grad,
     }
     for record in records:
         for problem in record_problems(record):
-            found.add("artifact", problem, record.sample_id)
+            found.add("artifact", problem, sample_id_of(record.artifact))
     if found.to_list():  # a record that is not what it says cannot be judged
         return {**report, "conditions": found.to_list(), "first_divergence": None}
 
+    recorded = {tuple(r.policy["batch"]["sample_ids"]) for r in records}
+    report["rollout_batches"] = sorted(recorded)
     scores = score(policy, records, micro_batches, profile_id=profile_id, grad=grad)
     differences: list[dict[str, Any]] = []
     scored = transitions = 0
@@ -250,11 +254,11 @@ def ratio_gate(
                 )
 
     attribution: dict[str, Any] | None = None
-    recorded = {tuple(r.policy["batch"]["sample_ids"]) for r in records}
     held = {r.sample_id for r in records}
     if differences and recorded != {tuple(b) for b in micro_batches}:
         if all(set(ids) <= held for ids in recorded):
-            same = score(policy, records, [list(b) for b in recorded], profile_id=profile_id)
+            batches = [list(b) for b in recorded]
+            same = score(policy, records, batches, profile_id=profile_id)
             left = {(d["sample_id"], d["step"], d["stream"]) for s in same for d in _differences(s)}
             gone = [d for d in differences if (d["sample_id"], d["step"], d["stream"]) not in left]
             for d in gone:
@@ -270,10 +274,10 @@ def ratio_gate(
             attribution = {"not_run": "the rollout batch is not fully among the records"}
 
     conditions = found.to_list()
-    f1 = [s.report["verdict"] for s in scores]
+    same_bits = all(s.report["verdict"] == "pass" for s in scores)
     report.update(
         {
-            "verdict": "pass" if not conditions and all(v == "pass" for v in f1) else "fail",
+            "verdict": "pass" if same_bits and not conditions else "fail",
             "transitions": transitions,
             "transitions_with_noise": scored,
             "ratio_not_one": sum(not d["ratio_is_one"] for d in differences),
@@ -285,7 +289,6 @@ def ratio_gate(
             "first_divergence": _first(differences, policy.streams),
             "conditions": conditions,
             "batch_shape_attribution": attribution,
-            "f1_verdicts": f1,
             "differences": differences,
         }
     )

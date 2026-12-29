@@ -24,8 +24,12 @@ from typing import Any
 from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import loss_inputs as li
 from rl_engine.contracts.trajectory import schema
-from rl_engine.validation.trajectory.policy import Record
-from rl_engine.validation.trajectory.versioned import SnapshotRefused, version_of
+from rl_engine.contracts.trajectory.policy_record import (
+    SnapshotRefused,
+    policy_of,
+    sample_id_of,
+    version_of,
+)
 
 REASONS = (
     "invalid_record",  # broken seal, malformed field, or tensors that do not match their digests
@@ -49,10 +53,6 @@ def _problem(sample: Any, term: int | None, reason: str, what: str, why: str) ->
     return {"sample": sample, "term": term, "reason": reason, "what": what, "why": why}
 
 
-def _sample_id(artifact: Mapping[str, Any]) -> Any:
-    return artifact.get("metadata", {}).get("policy", {}).get("sample_id")
-
-
 def _difference(used: Mapping[str, Any], sha256: str | None) -> str:
     """Why the loss did not use what the rollout recorded; empty if it did."""
 
@@ -68,31 +68,29 @@ def _check_one(
     ledger: Ledger,
     expected: Callable[[int], Mapping[str, int]] | None,
 ) -> list[dict[str, Any]]:
-    sample = _sample_id(artifact)
+    sample = sample_id_of(artifact)
     try:
         schema.verify(artifact)
         record = artifact.get(li.ARTIFACT_KEY)
         li.validate(record)
         assert record is not None
-        missing = {"version", "weights_sha256", "steps"} - set(artifact["metadata"]["policy"])
-        if missing:
-            raise ValueError(f"metadata.policy has no {sorted(missing)}")
+        policy_of(artifact)
         rollout = li.detach(artifact)
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, SnapshotRefused) as exc:
         return [_problem(sample, None, "invalid_record", "artifact", str(exc))]
     out = []
     if rollout["artifact_sha256"] != record["rollout_sha256"]:
         why = f"{rollout['artifact_sha256'][:12]} is not {record['rollout_sha256'][:12]}"
         out.append(_problem(sample, None, "rollout_changed", "rollout_sha256", why))
     try:
-        generated: tuple[int, str] | None = version_of(Record(dict(artifact), {}))
+        generated: tuple[int, str] | None = version_of(artifact)
     except SnapshotRefused as exc:
         generated = None
         out.append(_problem(sample, None, exc.reason, "metadata.policy", exc.detail))
     final = artifact["final_state_sha256"]
     boundary = artifact["state_boundary"]
     states = {-1: {s: e["sha256"] for s, e in artifact["initial_state"].items()}}
-    states.update({r["index"]: r["digests"].get(boundary, {}) for r in artifact["step_records"]})
+    states.update({r["index"]: r["digests"][boundary] for r in artifact["step_records"]})
     for index, term in enumerate(record["terms"]):
 
         def fail(reason: str, what: str, why: str, index: int = index) -> None:
@@ -149,7 +147,8 @@ def check_inputs(
     """
 
     problems: list[dict[str, Any]] = []
-    seen: dict[str, tuple[Any, int, str]] = {}
+    # Where a draw was first used, by position: a record may have no sample id.
+    seen: dict[str, tuple[int, Any, int, str]] = {}
     samples = terms = 0
     for artifact in artifacts:
         samples += 1
@@ -157,13 +156,13 @@ def check_inputs(
         problems += found
         if any(p["reason"] == "invalid_record" for p in found):
             continue
-        sample = _sample_id(artifact)
+        sample = sample_id_of(artifact)
         for index, term in enumerate(artifact[li.ARTIFACT_KEY]["terms"]):
             terms += 1
             for name, entry in term["draws"].items() if unique_draws else ():
-                first = seen.setdefault(entry["sha256"], (sample, index, name))
-                if first != (sample, index, name):
-                    why = f"same noise as sample {first[0]}, term {first[1]}, {first[2]}"
+                first = seen.setdefault(entry["sha256"], (0, sample, index, name))
+                if first != (0, sample, index, name):
+                    why = f"same noise as sample {first[1]}, term {first[2]}, {first[3]}"
                     problems.append(_problem(sample, index, "reused_draw", name, why))
     return {
         "passed": bool(terms) and not problems,
@@ -188,7 +187,7 @@ def replay_losses(
     ``what`` of a problem is the first differing output, in the order they were recorded.
     """
 
-    sample = _sample_id(artifact)
+    sample = sample_id_of(artifact)
     schema.verify(artifact)
     record = artifact[li.ARTIFACT_KEY]
     li.validate(record)

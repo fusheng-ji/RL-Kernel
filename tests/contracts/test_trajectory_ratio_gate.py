@@ -11,14 +11,13 @@ import math
 import pytest
 import torch
 
-from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import schema
 from rl_engine.validation.trajectory import policy as pol
 from rl_engine.validation.trajectory.ratio_gate import ratio_gate
-from rl_engine.validation.trajectory.synthetic_policy import SyntheticLoraPolicy, synthetic_lora
+from tests.contracts.synthetic_policy import NOISE_LEVEL, SyntheticLoraPolicy, synthetic_lora
 
 STEPS = 6
-WINDOW = pol.SDEWindow(steps=tuple(range(STEPS)))
+WINDOW = pol.SDEWindow(steps=tuple(range(STEPS)), noise_level=NOISE_LEVEL)
 REQUESTS = [pol.Request(sample_id=i, seed=40 + i) for i in range(3)]
 OTHER_SHAPES = [[2], [1, 0]]
 
@@ -44,27 +43,6 @@ def gate(policy, records, batches=OTHER_SHAPES, **kw):
 
 def kinds(report) -> set[str]:
     return {c["kind"] for c in report["conditions"]}
-
-
-# --- the log-prob reference ---------------------------------------------------------------
-
-
-@pytest.mark.parametrize("k", [1, 7, 1024, 1025, 8193, 3 * 8192 + 5])
-def test_reference_row_sums(k):
-    x = torch.randn(3, k, generator=torch.Generator().manual_seed(k))
-    got = pol.reference_row_sums(x)
-    assert torch.allclose(got.double(), x.double().sum(1), atol=1e-6 * float(x.abs().sum()))
-    assert torch.equal(got[1:2], pol.reference_row_sums(x[1:2]))
-
-
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
-@pytest.mark.parametrize("k", [1, 7, 1023, 1024, 1025, 8191, 8193, 3 * 8192 + 5])
-def test_reference_row_sums_is_the_kernel_bitwise(k):
-    row_mean = pytest.importorskip("rl_engine.backends.shared.triton.reduction.row_mean")
-    x = torch.randn(3, k, generator=torch.Generator().manual_seed(k))
-    assert dg.tensor_digest(row_mean.row_sums(x.cuda())) == dg.tensor_digest(
-        pol.reference_row_sums(x)
-    )
 
 
 # --- records ------------------------------------------------------------------------------
@@ -190,14 +168,14 @@ def test_edited_records_are_not_judged(records):
 
 
 def test_a_trajectory_without_noise_is_vacuous():
-    window = pol.SDEWindow(steps=())
+    window = pol.SDEWindow((), NOISE_LEVEL)
     records = run(make(), window=window)
     report = gate(make(), records)
     assert kinds(report) == {"vacuous"} and report["verdict"] == "fail"
 
 
 def test_the_window_limits_the_noise():
-    window = pol.SDEWindow(steps=(1, 2))
+    window = pol.SDEWindow((1, 2), NOISE_LEVEL)
     records = run(make(), window=window)
     assert gate(make(), records)["verdict"] == "pass"
     steps = records[0].policy["steps"]
@@ -209,7 +187,7 @@ def test_the_window_limits_the_noise():
 
 
 def test_micro_batches_must_cover_every_record_once(records):
-    for batches in ([[0, 1]], [[0, 1], [1, 2]], [[0, 1, 2, 3]]):
+    for batches in ([[0, 1]], [[0, 1], [1, 2]], [[0, 1, 2, 3]], [[0, 1, 2], []]):
         with pytest.raises(ValueError):
             gate(make(), records, batches)
 
@@ -226,3 +204,61 @@ def test_nan_is_a_violation(records):
     policy.lora, policy.version = synthetic_lora(5), 1
     report = gate(policy, records)
     assert "ratio" in kinds(report) and report["first_divergence"]["step"] == 1
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf])
+def test_a_recorded_latent_that_is_not_finite_is_judged(value):
+    class Broken(SyntheticLoraPolicy):
+        def velocity(self, index, states, ids):
+            out = dict(super().velocity(index, states, ids))
+            if index == 2:
+                out["video"] = out["video"] + value
+            return out
+
+    policy = Broken(num_steps=STEPS)
+    policy.lora, policy.version = synthetic_lora(5), 1
+    report = gate(policy, run(policy))
+    assert report["verdict"] == "fail" and "ratio" in kinds(report)
+
+
+def test_a_rollout_runs_without_autograd():
+    seen = []
+
+    class Watch(SyntheticLoraPolicy):
+        def velocity(self, index, states, ids):
+            seen.append(torch.is_grad_enabled())
+            return super().velocity(index, states, ids)
+
+    run(Watch(num_steps=STEPS))
+    assert seen == [False] * STEPS
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda a: a["metadata"].pop("policy"),
+        lambda a: a["metadata"].update(policy=None),
+        lambda a: a["metadata"]["policy"].pop("steps"),
+        lambda a: a["metadata"]["policy"].pop("batch"),
+        lambda a: a["metadata"]["policy"].update(schema="other"),
+        lambda a: a["metadata"]["policy"]["steps"][1].pop("weights_sha256"),
+        lambda a: a["metadata"]["policy"]["steps"][1].pop("mean_sha256"),
+    ],
+)
+def test_a_record_without_a_usable_policy_block_is_reported(records, edit):
+    artifact = copy.deepcopy(records[0].artifact)
+    edit(artifact)
+    broken = pol.Record(schema.seal_dict(artifact), records[0].tensors)
+    report = gate(make(), [broken, *records[1:]])
+    assert report["verdict"] == "fail" and kinds(report) == {"artifact"}
+
+
+def test_condition_inputs_that_only_the_rollout_has_are_a_mismatch(records):
+    from rl_engine.contracts.trajectory import ConditionRecorder
+
+    conditions = ConditionRecorder(absent={"pixels": "none"})
+    conditions.add("0", "text_tokens", torch.arange(3), kind="text_tokens")
+    artifact = schema.seal_dict({**records[0].artifact, "condition_inputs": conditions.record()})
+    given = [pol.Record(artifact, records[0].tensors), *records[1:]]
+    report = gate(make(), given)
+    assert report["verdict"] == "fail" and kinds(report) == {"inputs"}

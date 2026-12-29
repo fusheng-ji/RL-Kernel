@@ -25,9 +25,8 @@ field is optional: artifacts without it stay valid, with the same bytes and hash
 ``condition_inputs`` (:mod:`rl_engine.contracts.trajectory.condition_inputs`), the digests of
 what each sample was conditioned on.
 
-This generalises ``rlkernel.h3.trajectory.v1`` (RFC #420) and the Vidu S3 ledger
-(RFC #1015) without replacing them; their artifacts convert through
-``rl_engine.validation.trajectory.adapters``.
+The tensors stay outside the artifact. :func:`foreign_tensors` tells whether kept tensors are the
+ones it sealed.
 """
 
 from __future__ import annotations
@@ -60,10 +59,6 @@ def solver_key(step: int, name: str) -> str:
     return f"{step}.solver.{name}"
 
 
-def _describe(tensor: Any, digest_fn: Any) -> dict[str, Any]:
-    return {"sha256": digest_fn(tensor), "shape": list(tensor.shape), "dtype": str(tensor.dtype)}
-
-
 @dataclass
 class TrajectoryRecorder:
     """Builds an artifact step by step; :meth:`seal` returns the immutable dict.
@@ -85,7 +80,6 @@ class TrajectoryRecorder:
     label: str = ""
     metadata: Mapping[str, Any] = field(default_factory=dict)
     keep_tensors: bool = False
-    digest_convention: str = dg.CANONICAL
     condition_inputs: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
@@ -101,8 +95,6 @@ class TrajectoryRecorder:
             raise ValueError("'draw' and 'solver' are reserved boundary names")
         if self.rng_kind not in RNG_KINDS:
             raise ValueError(f"rng_kind must be one of {RNG_KINDS}")
-        if self.digest_convention not in dg.DIGEST_CONVENTIONS:
-            raise ValueError(f"unknown digest convention {self.digest_convention!r}")
         if self.num_steps < 1:
             raise ValueError("num_steps must be >= 1")
         if tiers.PROFILE_KEY in self.profile:
@@ -123,10 +115,7 @@ class TrajectoryRecorder:
             self.grids = {s: [dg.f32_hex(v) for v in self.sigma_grids[s]] for s in self.streams}
             if any(len(g) != self.num_steps + 1 for g in self.grids.values()):
                 raise ValueError("every sigma grid needs num_steps + 1 entries")
-        self._digest = (
-            dg.tensor_digest if self.digest_convention == dg.CANONICAL else dg.ledger_wrapped_digest
-        )
-        self.initial = {s: _describe(self.initial_state[s], self._digest) for s in self.streams}
+        self.initial = {s: dg.describe(self.initial_state[s]) for s in self.streams}
         self.records: list[dict[str, Any]] = []
         self.tensors: dict[str, Any] = {}
         if self.keep_tensors:
@@ -173,10 +162,11 @@ class TrajectoryRecorder:
             "sigma_next": (
                 None if self.grids is None else {s: self.grids[s][index + 1] for s in self.streams}
             ),
-            "solver_state": {name: _describe(t, self._digest) for name, t in solver_state.items()},
-            "draws": {s: _describe(t, self._digest) for s, t in sorted(draws.items())},
+            "solver_state": {name: dg.describe(t) for name, t in solver_state.items()},
+            "draws": {s: dg.describe(t) for s, t in sorted(draws.items())},
             "digests": {
-                b: {s: self._digest(outputs[b][s]) for s in self.streams} for b in self.boundaries
+                b: {s: dg.tensor_digest(outputs[b][s]) for s in self.streams}
+                for b in self.boundaries
             },
             "dispatch": dict(sorted((dispatch or {}).items())),
         }
@@ -198,7 +188,7 @@ class TrajectoryRecorder:
             raise ValueError(f"recorded {len(self.records)} of {self.num_steps} steps")
         artifact: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
-            "digest_convention": self.digest_convention,
+            "digest_convention": dg.CANONICAL,
             "label": self.label,
             "streams": list(self.streams),
             "boundaries": list(self.boundaries),
@@ -228,8 +218,8 @@ def verify(artifact: Mapping[str, Any]) -> None:
     body = {k: v for k, v in artifact.items() if k != "artifact_sha256"}
     if artifact.get("artifact_sha256") != dg.json_sha256(body):
         raise ValueError("artifact_sha256 does not match the content")
-    if artifact["digest_convention"] not in dg.DIGEST_CONVENTIONS:
-        raise ValueError("unknown digest convention")
+    if artifact["digest_convention"] != dg.CANONICAL:
+        raise ValueError(f"unknown digest convention {artifact['digest_convention']!r}")
     streams = list(artifact["streams"])
     if tiers.PROFILE_KEY in artifact["profile"]:
         tiers.validate_claim(
@@ -264,16 +254,21 @@ def verify(artifact: Mapping[str, Any]) -> None:
                     raise ValueError(f"step {index}: sigma_next disagrees with the grid")
         if artifact["rng"]["kind"] != "materialized" and record["draws"]:
             raise ValueError(f"step {index}: draws recorded without materialized rng")
+        digests = record["digests"]
+        if set(digests) != set(artifact["boundaries"]) or any(
+            set(by_stream) != set(streams) for by_stream in digests.values()
+        ):
+            raise ValueError(f"step {index}: digests must cover every boundary and stream")
         body = {k: v for k, v in record.items() if k != "chain_sha256"}
         if record["chain_sha256"] != dg.chain(previous, body):
             raise ValueError(f"step {index}: hash chain broken")
         previous = record["chain_sha256"]
-    if artifact["final_state_sha256"] != records[-1]["digests"].get(artifact["state_boundary"], {}):
+    if artifact["final_state_sha256"] != records[-1]["digests"][artifact["state_boundary"]]:
         raise ValueError("final_state_sha256 differs from the last step")
 
 
 def seal_dict(artifact: Mapping[str, Any]) -> dict[str, Any]:
-    """Re-seal a dict built by a converter (recomputes chain and artifact hash)."""
+    """Seal an artifact with an added or changed field (recomputes chain and artifact hash)."""
 
     out = {k: v for k, v in artifact.items() if k != "artifact_sha256"}
     previous = dg.GENESIS
@@ -284,10 +279,36 @@ def seal_dict(artifact: Mapping[str, Any]) -> dict[str, Any]:
         previous = body["chain_sha256"]
         records.append(body)
     out["step_records"] = records
-    out["final_state_sha256"] = dict(records[-1]["digests"].get(out["state_boundary"], {}))
+    out["final_state_sha256"] = dict(records[-1]["digests"][out["state_boundary"]])
     out["artifact_sha256"] = dg.json_sha256(out)
     verify(out)
     return out
+
+
+def sealed_digests(artifact: Mapping[str, Any]) -> dict[str, str]:
+    """The digest of every tensor the artifact refers to, by the key a recorder keeps it under."""
+
+    out = {
+        tensor_key(INITIAL_STEP, artifact["state_boundary"], s): d["sha256"]
+        for s, d in artifact["initial_state"].items()
+    }
+    for record in artifact["step_records"]:
+        k = record["index"]
+        for boundary, by_stream in record["digests"].items():
+            out.update({tensor_key(k, boundary, s): sha for s, sha in by_stream.items()})
+        out.update({draw_key(k, s): d["sha256"] for s, d in record["draws"].items()})
+        out.update({solver_key(k, n): d["sha256"] for n, d in record["solver_state"].items()})
+    return out
+
+
+def foreign_tensors(artifact: Mapping[str, Any], tensors: Mapping[str, Any]) -> list[str]:
+    """Keys of kept tensors whose bytes are not the ones the artifact sealed."""
+
+    return [
+        key
+        for key, sha in sealed_digests(artifact).items()
+        if key in tensors and dg.tensor_digest(tensors[key]) != sha
+    ]
 
 
 __all__ = [
@@ -296,7 +317,9 @@ __all__ = [
     "SCHEMA_VERSION",
     "TrajectoryRecorder",
     "draw_key",
+    "foreign_tensors",
     "seal_dict",
+    "sealed_digests",
     "solver_key",
     "tensor_key",
     "verify",

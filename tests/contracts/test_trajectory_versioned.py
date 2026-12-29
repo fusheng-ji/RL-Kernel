@@ -12,13 +12,14 @@ import torch
 
 from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import schema
+from rl_engine.contracts.trajectory.policy_record import SnapshotRefused, snapshot_sha256
 from rl_engine.validation.trajectory import policy as pol
 from rl_engine.validation.trajectory import staleness as st
 from rl_engine.validation.trajectory import versioned as ver
-from rl_engine.validation.trajectory.synthetic_policy import SyntheticLoraPolicy, synthetic_lora
+from tests.contracts.synthetic_policy import NOISE_LEVEL, SyntheticLoraPolicy, synthetic_lora
 
 STEPS = 6
-WINDOW = pol.SDEWindow(steps=(1, 2, 3))
+WINDOW = pol.SDEWindow((1, 2, 3), NOISE_LEVEL)
 
 
 def requests(first: int, n: int = 2):
@@ -26,9 +27,7 @@ def requests(first: int, n: int = 2):
 
 
 def new_store(policy, max_staleness=2):
-    return ver.LoraSnapshotStore(
-        dg.json_sha256(pol.base_identity(policy.describe_model())), max_staleness=max_staleness
-    )
+    return ver.LoraSnapshotStore(dg.json_sha256(policy.base_model()), max_staleness=max_staleness)
 
 
 def publish(store, version):
@@ -77,19 +76,17 @@ def test_store_window_and_refusals(engine):
     for v in (2, 3, 4):
         publish(store, v)
     assert store.versions() == [2, 3, 4] and store.latest == 4
-    with pytest.raises(ver.SnapshotRefused) as stale:
+    with pytest.raises(SnapshotRefused) as stale:
         store.get(1)
     assert stale.value.reason == "stale"
-    with pytest.raises(ver.SnapshotRefused) as unknown:
+    with pytest.raises(SnapshotRefused) as unknown:
         store.get(9)
     assert unknown.value.reason == "unknown_version"
-    with pytest.raises(ver.SnapshotRefused) as wrong:
+    with pytest.raises(SnapshotRefused) as wrong:
         store.get(3, store.get(2).sha256)
     assert wrong.value.reason == "hash_mismatch"
     with pytest.raises(ValueError):
         publish(store, 4)
-    one = sum(t.numel() * 4 for t in synthetic_lora(0).values())
-    assert store.nbytes() == 3 * one  # bounded: max_staleness + 1 snapshots
 
 
 def test_published_weights_are_copies(engine):
@@ -101,11 +98,11 @@ def test_published_weights_are_copies(engine):
 
 def test_the_hash_covers_names_bytes_and_scale():
     t = synthetic_lora(1)
-    sha = ver.snapshot_sha256(t, 0.5)
-    assert sha != ver.snapshot_sha256(t, 0.25)
-    assert sha != ver.snapshot_sha256({**t, "video.A": -t["video.A"]}, 0.5)
+    sha = snapshot_sha256(t, 0.5)
+    assert sha != snapshot_sha256(t, 0.25)
+    assert sha != snapshot_sha256({**t, "video.A": -t["video.A"]}, 0.5)
     renamed = {("x" + k if k == "video.A" else k): v for k, v in t.items()}
-    assert sha != ver.snapshot_sha256(renamed, 0.5)
+    assert sha != snapshot_sha256(renamed, 0.5)
 
 
 def test_save_and_load(engine, tmp_path):
@@ -170,14 +167,11 @@ def test_a_sync_in_flight_is_deferred_to_the_next_trajectory(engine):
 
 
 def test_a_mixed_version_trajectory_is_refused(engine):
-    engine.on_sync = "swap"
-
-    def sync(step):
+    def swap(step):
         if step == 3:
-            publish(engine.store, 2)
-            assert engine.sync(2) == "installed"
+            engine.policy.install(publish(engine.store, 2))
 
-    records = generate(engine, before_step=sync)
+    records = generate(engine, before_step=swap)
     assert [s["version"] for s in records[0].policy["steps"]] == [1, 1, 1, 2, 2, 2]
     report = recompute(engine, records)
     assert report["verdict"] == "fail" and report["recomputed"] == 0
@@ -377,9 +371,11 @@ def test_the_kl_is_the_gaussian_kl_per_element():
     assert got["ratio"] == float(torch.exp(torch.tensor(0.25)))
 
 
-def test_the_std_is_the_transitions_own():
-    grid = SyntheticLoraPolicy(num_steps=STEPS).sigma_grids()["video"]
-    noise = torch.ones(1, 1)
-    nxt, mean = pol.sample_step(0 * noise, 0 * noise, grid, 2, 0.8, noise)
-    assert pol.step_std(grid, 2, 0.8) == pytest.approx(float(nxt - mean), rel=1e-6)
-    assert pol.step_std(grid, STEPS - 1, 0.8) == 0.0
+def test_a_record_without_a_policy_block_is_refused(engine):
+    records = generate(engine)
+    artifact = copy.deepcopy(records[0].artifact)
+    del artifact["metadata"]["policy"]
+    broken = pol.Record(schema.seal_dict(artifact), records[0].tensors)
+    report = recompute(engine, [broken, records[1]])
+    assert [(r["sample_id"], r["reason"]) for r in report["refused"]] == [(None, "invalid_record")]
+    assert report["recomputed"] == 1 and report["verdict"] == "fail"

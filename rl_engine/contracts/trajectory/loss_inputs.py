@@ -65,14 +65,6 @@ def term_key(term: int, group: str, name: str) -> str:
     return f"loss.{term}.{group}.{name}"
 
 
-def _entry(tensor: Any) -> dict[str, Any]:
-    return {
-        "sha256": dg.tensor_digest(tensor),
-        "shape": list(tensor.shape),
-        "dtype": str(tensor.dtype),
-    }
-
-
 class LossInputRecorder:
     """Collects the loss terms of one sample; :meth:`attach` adds them to its rollout artifact."""
 
@@ -122,7 +114,7 @@ class LossInputRecorder:
             },
         }
         for group, named in tensors.items():
-            term[group] = {name: _entry(tensor) for name, tensor in named.items()}
+            term[group] = {name: dg.describe(tensor) for name, tensor in named.items()}
         for stream, (step, _) in states.items():
             term["rollout_states"][stream]["step"] = step
         index = len(self.terms)

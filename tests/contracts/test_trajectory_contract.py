@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 RL-Kernel Contributors
 
-"""Shared denoising-trajectory contract: sealing, strict/bounded comparison, replay and
+"""Shared denoising-trajectory contract: sealing, comparison, replay and
 injected integration faults on the CPU two-stream fixture."""
 
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import math
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 import torch
@@ -18,9 +21,10 @@ from rl_engine.contracts.trajectory import comparison as cmp
 from rl_engine.contracts.trajectory import digest as dg
 from rl_engine.contracts.trajectory import schema
 from rl_engine.validation.trajectory import replay as rp
-from rl_engine.validation.trajectory.synthetic import DECLARED_DISPATCH, SyntheticAVFlow
+from tests.contracts.synthetic_flow import DECLARED_DISPATCH, SyntheticAVFlow
 
 STEPS = 8
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _profile(strict: bool = True) -> dict:
@@ -45,10 +49,8 @@ def test_digest_distinguishes_signed_zero_dtype_and_shape():
     )
 
 
-def test_digest_matches_h3_convention():
-    # rlkernel.h3.trajectory.v1: sha256("<dtype>|<shape>|" + raw bytes)
-    import hashlib
-
+def test_digest_convention():
+    # sha256("<dtype>|<shape>|" + raw bytes)
     t = torch.tensor([1.0, -0.0, 2.5], dtype=torch.bfloat16)
     expected = hashlib.sha256(
         b"torch.bfloat16|(3,)|" + t.view(torch.uint8).numpy().tobytes()
@@ -123,26 +125,15 @@ def test_fresh_process_capture_is_bitwise_equal(reference):
     code = (
         "import json,sys;"
         "from rl_engine.validation.trajectory import replay as rp;"
-        "from rl_engine.validation.trajectory.synthetic import SyntheticAVFlow, DECLARED_DISPATCH;"
+        "from tests.contracts.synthetic_flow import SyntheticAVFlow, DECLARED_DISPATCH;"
         f"a,_=rp.capture(SyntheticAVFlow(num_steps={STEPS}),"
         "rp.build_profile('cpu_fp32_synthetic',strict=True,dispatch=DECLARED_DISPATCH),"
         f"num_steps={STEPS});print(a['artifact_sha256'])"
     )
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
-    assert out.stdout.strip() == reference[0]["artifact_sha256"]
-
-
-def test_strict_tolerance_comes_from_ws1_registry(reference):
-    spec = cmp.resolve_strict_tolerance("elementwise", "float32")
-    assert (spec.mode, spec.atol, spec.rtol) == ("bitwise", 0.0, 0.0)
-    report, _, _ = rp.replay(
-        SyntheticAVFlow(num_steps=STEPS),
-        *reference,
-        mode="forced",
-        profile=_profile(),
-        tolerance=spec,
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=ROOT
     )
-    assert report["verdict"] == "pass"
+    assert out.stdout.strip() == reference[0]["artifact_sha256"]
 
 
 # --- injected faults ----------------------------------------------------------------------
@@ -239,53 +230,27 @@ def test_hidden_fallback_fails_strict_profile(reference):
     assert report["summary"]["bitwise_equal"]
 
 
+def test_an_artifact_that_lacks_a_digest_is_refused(reference):
+    artifact = copy.deepcopy(reference[0])
+    del artifact["step_records"][2]["digests"]["latent"]["audio"]
+    with pytest.raises(ValueError, match="cover every boundary"):
+        schema.seal_dict(artifact)
+
+
+def test_foreign_tensors_are_named(reference):
+    artifact, tensors = reference
+    assert set(schema.sealed_digests(artifact)) == set(tensors)
+    assert schema.foreign_tensors(artifact, tensors) == []
+    key = schema.solver_key(4, "video_prev_velocity")
+    assert schema.foreign_tensors(artifact, {**tensors, key: tensors[key] + 1}) == [key]
+
+
 def test_different_tolerance_contract_is_not_comparable(reference):
     profile = _profile()
     profile["tolerance_contract_fingerprint"] = "f" * 64
     cand, _ = rp.capture(SyntheticAVFlow(num_steps=STEPS), profile, num_steps=STEPS)
     report = cmp.compare(reference[0], cand)
     assert "input mismatch: tolerance contract fingerprint differs" in report["reasons"]
-
-
-# --- bounded class ------------------------------------------------------------------------
-
-
-class _Spec:
-    """Stand-in for a registry ToleranceSpec (bounded mode) in unit tests only."""
-
-    def __init__(self, atol: float, rtol: float) -> None:
-        self.mode, self.atol, self.rtol = "tolerance", atol, rtol
-
-    def to_dict(self) -> dict:
-        return {"mode": self.mode, "atol": self.atol, "rtol": self.rtol}
-
-
-def test_bounded_class_accepts_small_and_rejects_large_error(reference):
-    small, _, _ = rp.replay(
-        SyntheticAVFlow(num_steps=STEPS, fault="perturbed_op"),
-        *reference,
-        mode="forced",
-        profile=_profile(),
-        tolerance=_Spec(atol=1e-5, rtol=0.0),
-    )
-    assert small["class"] == "bounded"
-    assert small["verdict"] == "pass", small["reasons"]
-    assert not small["summary"]["bitwise_equal"]
-    large, _, _ = rp.replay(
-        SyntheticAVFlow(num_steps=STEPS, fault="swap_av_positions"),
-        *reference,
-        mode="forced",
-        profile=_profile(),
-        tolerance=_Spec(atol=1e-5, rtol=0.0),
-    )
-    assert large["verdict"] == "fail"
-
-
-def test_bounded_class_needs_tensors(reference):
-    cand, _ = rp.capture(SyntheticAVFlow(num_steps=STEPS), _profile(), num_steps=STEPS)
-    report = cmp.compare(reference[0], cand, tolerance=_Spec(1e-3, 0.0))
-    assert report["verdict"] == "fail"
-    assert "needs both sides' tensors" in report["reasons"][0]
 
 
 def test_bfloat16_fixture_replays_bitwise():

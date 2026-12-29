@@ -4,13 +4,9 @@
 """Canonical tensor digests and exact scalar text for denoising trajectories.
 
 One byte convention for every model: sha256 over ``"<dtype>|<shape>|"`` followed by the
-tensor's contiguous raw bytes. This is the convention of the H3 trajectory artifact
-(``rlkernel.h3.trajectory.v1``), so H3 digests carry over unchanged. Two digests are
-equal only when dtype, shape and every byte are equal: ``+0.0`` and ``-0.0`` differ, and
-NaN payloads are compared bit for bit, which ``torch.equal`` does not do.
-
-Other conventions met in existing per-model recorders are named here so a comparison can
-refuse to mix them (see :data:`DIGEST_CONVENTIONS`).
+tensor's contiguous raw bytes. Two digests are equal only when dtype, shape and every byte are
+equal: ``+0.0`` and ``-0.0`` differ, and NaN payloads are compared bit for bit, which
+``torch.equal`` does not do. Every record names the convention, so another one is refused.
 """
 
 from __future__ import annotations
@@ -21,10 +17,6 @@ import struct
 from typing import Any
 
 CANONICAL = "rlkernel.tensor.dtype_shape_bytes.v1"
-# Vidu S3 ledger (RFC #1015) records dtype, shape and a raw-bytes-only sha256 side by side;
-# this convention folds the three into one digest: json_sha256([dtype, shape, raw_sha256]).
-LEDGER_WRAPPED = "rlkernel.tensor.ledger_wrapped.v1"
-DIGEST_CONVENTIONS = (CANONICAL, LEDGER_WRAPPED)
 
 GENESIS = "0" * 64
 
@@ -40,24 +32,14 @@ def tensor_digest(tensor: Any) -> str:
     return hashlib.sha256(header + raw).hexdigest()
 
 
-def raw_bytes_sha256(tensor: Any) -> str:
-    """sha256 of the contiguous raw bytes only (the Vidu S3 ledger's ``digest`` field)."""
+def describe(tensor: Any) -> dict[str, Any]:
+    """Digest, shape and dtype: how a record refers to a tensor it does not hold."""
 
-    import torch
-
-    cpu = tensor.detach().contiguous().cpu()
-    raw = cpu.reshape(-1).view(torch.uint8).numpy().tobytes() if cpu.numel() else b""
-    return hashlib.sha256(raw).hexdigest()
-
-
-def wrap_ledger_digest(dtype: str, shape: Any, raw_sha256: str) -> str:
-    return json_sha256([str(dtype), [int(d) for d in shape], raw_sha256])
-
-
-def ledger_wrapped_digest(tensor: Any) -> str:
-    """Digest in the :data:`LEDGER_WRAPPED` convention."""
-
-    return wrap_ledger_digest(str(tensor.dtype), tensor.shape, raw_bytes_sha256(tensor))
+    return {
+        "sha256": tensor_digest(tensor),
+        "shape": list(tensor.shape),
+        "dtype": str(tensor.dtype),
+    }
 
 
 def f32_hex(value: float) -> str:
@@ -84,15 +66,11 @@ def chain(previous: str, body: Any) -> str:
 
 __all__ = [
     "CANONICAL",
-    "DIGEST_CONVENTIONS",
     "GENESIS",
-    "LEDGER_WRAPPED",
     "chain",
+    "describe",
     "f32_from_hex",
     "f32_hex",
     "json_sha256",
-    "ledger_wrapped_digest",
-    "raw_bytes_sha256",
     "tensor_digest",
-    "wrap_ledger_digest",
 ]

@@ -12,9 +12,8 @@ weights. Three parts:
 * :class:`VersionedEngine` generates with **one version per trajectory**: a weight sync that
   lands while a batch is in flight is published at once but installed only when the batch ends.
   One version means one snapshot and one forward per recompute, and the sample has a single
-  well-defined behaviour policy. The version is still measured and recorded at every step, so an
-  engine that swaps weights mid-generation (``on_sync="swap"``, for comparison only) produces a
-  record that says so and is refused.
+  well-defined behaviour policy. The version is still measured and recorded at every step, so
+  weights that are swapped mid-generation leave a record that says so and is refused.
 * :func:`recompute` checks each record, refuses what cannot be recomputed exactly (it never
   substitutes another version), installs each needed snapshot and runs the step-0 ratio gate,
   then restores the weights that were installed before.
@@ -22,7 +21,8 @@ weights. Three parts:
 How far a policy has moved since a sample was generated is a separate question, answered by
 :mod:`~rl_engine.validation.trajectory.staleness`.
 
-Refusal reasons (:data:`REFUSALS`) are typed, so a trainer can count and drop samples by cause.
+Refusal reasons (:data:`~rl_engine.contracts.trajectory.policy_record.REFUSALS`) are typed, so a
+trainer can count and drop samples by cause.
 """
 
 from __future__ import annotations
@@ -36,47 +36,16 @@ from typing import Any, Protocol
 
 import torch
 
-from rl_engine.contracts.trajectory import digest as dg
-from rl_engine.validation.trajectory.policy import (
-    POLICY_SCHEMA,
-    FlowPolicy,
-    Record,
-    Request,
-    SDEWindow,
-    rollout,
+from rl_engine.contracts.trajectory.policy_record import (
+    SnapshotRefused,
+    sample_id_of,
+    snapshot_sha256,
+    version_of,
 )
+from rl_engine.validation.trajectory.policy import FlowPolicy, Record, Request, SDEWindow, rollout
 from rl_engine.validation.trajectory.ratio_gate import ratio_gate, record_problems
 
 RECOMPUTE_SCHEMA = "rlkernel.versioned_recompute.v1"
-REFUSALS = (
-    "invalid_record",  # broken seal, or tensors that do not match their digests
-    "base_mismatch",  # generated on another base model
-    "mixed_version",  # the weights changed during the trajectory
-    "stale",  # older than the staleness window (evicted)
-    "unknown_version",  # never published here
-    "hash_mismatch",  # the record and the store disagree on this version's weights
-    "tampered_snapshot",  # the stored tensors no longer hash to what was published
-)
-ON_SYNC = ("pin", "swap")
-
-
-class SnapshotRefused(RuntimeError):
-    """A version that cannot be recomputed exactly; ``reason`` is one of :data:`REFUSALS`."""
-
-    def __init__(self, reason: str, detail: str):
-        super().__init__(f"{reason}: {detail}")
-        self.reason, self.detail = reason, detail
-
-
-def snapshot_sha256(tensors: Mapping[str, torch.Tensor], scale: float) -> str:
-    """Identity of a LoRA: every tensor's name, dtype, shape and bytes, and the scale."""
-
-    return dg.json_sha256(
-        {
-            "scale": float(scale).hex(),
-            "tensors": {name: dg.tensor_digest(t) for name, t in tensors.items()},
-        }
-    )
 
 
 @dataclass(frozen=True)
@@ -85,9 +54,6 @@ class PolicySnapshot:
     sha256: str
     scale: float
     tensors: Mapping[str, torch.Tensor] = field(repr=False)
-
-    def nbytes(self) -> int:
-        return sum(t.numel() * t.element_size() for t in self.tensors.values())
 
 
 class VersionedPolicy(FlowPolicy, Protocol):
@@ -117,9 +83,6 @@ class LoraSnapshotStore:
 
     def versions(self) -> list[int]:
         return sorted(self._held)
-
-    def nbytes(self) -> int:
-        return sum(s.nbytes() for s in self._held.values())
 
     def publish(
         self, version: int, tensors: Mapping[str, torch.Tensor], scale: float
@@ -200,18 +163,19 @@ class LoraSnapshotStore:
 class VersionedEngine:
     """A rollout engine that takes weight syncs at any time (see the module docstring)."""
 
-    def __init__(self, policy: VersionedPolicy, store: LoraSnapshotStore, *, on_sync: str = "pin"):
-        if on_sync not in ON_SYNC:
-            raise ValueError(f"on_sync must be one of {ON_SYNC}")
-        self.policy, self.store, self.on_sync = policy, store, on_sync
+    def __init__(self, policy: VersionedPolicy, store: LoraSnapshotStore):
+        self.policy, self.store = policy, store
         self._in_flight = False
         self._pending: int | None = None
 
     def sync(self, version: int) -> str:
-        """Take ``version`` from the store; returns ``"installed"`` or ``"deferred"``."""
+        """Take ``version`` from the store; returns ``"installed"`` or ``"deferred"``.
+
+        A deferred snapshot is held here, so the store may evict it before the batch ends.
+        """
 
         snapshot = self.store.get(version)
-        if self._in_flight and self.on_sync == "pin":
+        if self._in_flight:
             self._pending = version
             return "deferred"
         self.policy.install(snapshot)
@@ -244,33 +208,15 @@ class VersionedEngine:
                 self.sync(version)
 
 
-def version_of(record: Record) -> tuple[int, str]:
-    """The single ``(version, sha256)`` of a record; raises ``mixed_version`` if it has several."""
-
-    policy = record.policy
-    measured = [(s["version"], s["weights_sha256"]) for s in policy["steps"]]
-    declared = (policy["version"], policy["weights_sha256"])
-    for k, seen in enumerate(measured):
-        if seen != declared:
-            raise SnapshotRefused(
-                "mixed_version",
-                f"started on version {declared[0]} ({declared[1][:12]}), "
-                f"step {k} ran version {seen[0]} ({seen[1][:12]})",
-            )
-    return declared
-
-
 def check_record(record: Record, store: LoraSnapshotStore) -> PolicySnapshot:
     """The snapshot that can recompute ``record`` exactly; raises :class:`SnapshotRefused`."""
 
     problems = record_problems(record)
     if problems:
         raise SnapshotRefused("invalid_record", "; ".join(problems[:3]))
-    if record.policy["schema"] != POLICY_SCHEMA:
-        raise SnapshotRefused("invalid_record", f"policy schema {record.policy['schema']!r}")
     if record.policy["base_sha256"] != store.base_sha256:
         raise SnapshotRefused("base_mismatch", "the record and the store have different bases")
-    version, sha = version_of(record)
+    version, sha = version_of(record.artifact)
     lag = record.policy["version_lag"]
     if lag is not None and not 0 <= lag <= store.latest - version:
         raise SnapshotRefused(
@@ -291,9 +237,8 @@ def admit(
         try:
             snapshot = check_record(record, store)
         except SnapshotRefused as exc:
-            refused.append(
-                {"sample_id": record.sample_id, "reason": exc.reason, "detail": exc.detail}
-            )
+            sample = sample_id_of(record.artifact)
+            refused.append({"sample_id": sample, "reason": exc.reason, "detail": exc.detail})
             continue
         accepted.setdefault(snapshot.version, (snapshot, []))[1].append(record)
     return dict(sorted(accepted.items())), refused
@@ -356,12 +301,9 @@ def recompute(
 
 
 __all__ = [
-    "ON_SYNC",
     "RECOMPUTE_SCHEMA",
-    "REFUSALS",
     "LoraSnapshotStore",
     "PolicySnapshot",
-    "SnapshotRefused",
     "VersionedEngine",
     "VersionedPolicy",
     "admit",
@@ -369,6 +311,4 @@ __all__ = [
     "micro_batches",
     "recompute",
     "restoring",
-    "snapshot_sha256",
-    "version_of",
 ]

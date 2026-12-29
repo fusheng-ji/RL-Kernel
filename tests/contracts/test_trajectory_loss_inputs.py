@@ -20,7 +20,7 @@ from rl_engine.contracts.trajectory import schema
 from rl_engine.validation.trajectory import loss_replay as lr
 from rl_engine.validation.trajectory import policy as pol
 from rl_engine.validation.trajectory import versioned as ver
-from rl_engine.validation.trajectory.synthetic_policy import SyntheticLoraPolicy, synthetic_lora
+from tests.contracts.synthetic_policy import NOISE_LEVEL, SyntheticLoraPolicy, synthetic_lora
 
 STEPS = 6
 UPDATE = 5
@@ -41,7 +41,7 @@ class Recipe:
         self.schedule = SCHEDULE[name]
         self.policy = SyntheticLoraPolicy(num_steps=STEPS)
         self.streams = self.policy.streams
-        base = dg.json_sha256(pol.base_identity(self.policy.describe_model()))
+        base = dg.json_sha256(self.policy.base_model())
         self.stores = {}
         for role in self.schedule:
             store = self.stores[role] = ver.LoraSnapshotStore(base, max_staleness=9)
@@ -58,7 +58,7 @@ class Recipe:
         version = self.schedule[self.behaviour] if version is None else version
         self.policy.install(self.stores[self.behaviour].get(version))
         requests = [pol.Request(sample_id=i, seed=7) for i in range(2)]
-        return pol.rollout(self.policy, requests, pol.SDEWindow(steps=()), profile_id="cpu")
+        return pol.rollout(self.policy, requests, pol.SDEWindow((), NOISE_LEVEL), profile_id="cpu")
 
     def forward(self, role, x, model_index, version=None):
         version = self.schedule[role] if version is None else version
@@ -317,6 +317,28 @@ def test_shared_noise_can_be_allowed():
     recipe = Recipe("nft")
     trained = recipe.train(fault="one_noise_for_all")
     assert recipe.check(trained, unique_draws=False)["passed"]
+
+
+def without_sample_ids(trained):
+    out = []
+    for artifact, tensors in trained:
+        rollout = copy.deepcopy(li.detach(artifact))
+        del rollout["metadata"]["policy"]["sample_id"]
+        rollout = schema.seal_dict(rollout)
+        field = {**artifact[li.ARTIFACT_KEY], "rollout_sha256": rollout["artifact_sha256"]}
+        out.append((schema.seal_dict({**rollout, li.ARTIFACT_KEY: field}), tensors))
+    return out
+
+
+def test_a_hook_may_record_only_the_first_and_last_step(recipe):
+    artifact, _ = recipe.train()[0]
+    rollout = copy.deepcopy(li.detach(artifact))
+    policy = rollout["metadata"]["policy"]
+    kept = ("version", "weights_sha256")
+    policy["steps"] = [{k: policy["steps"][i][k] for k in kept} for i in (0, -1)]
+    rollout = schema.seal_dict(rollout)
+    field = {**artifact[li.ARTIFACT_KEY], "rollout_sha256": rollout["artifact_sha256"]}
+    assert recipe.check([(schema.seal_dict({**rollout, li.ARTIFACT_KEY: field}), {})])["passed"]
 
 
 def test_the_field_keeps_the_rollout_hash_and_other_artifacts(recipe):
