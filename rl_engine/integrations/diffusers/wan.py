@@ -96,6 +96,8 @@ class WanBatchInvariance:
             selected.update(matches)
         inside = {id(module) for module in embedder.modules()}
         selected = {n: m for n, m in selected.items() if id(m) not in inside}
+        if taken := [n for n, m in selected.items() if "forward" in vars(m)]:
+            raise RuntimeError(f"these modules already have another forward: {taken}")
 
         saved = [(processor, processor._attention_backend) for processor in processors]
         # Raises for an unknown or uninstalled backend, before anything else is changed.
@@ -141,7 +143,8 @@ def make_wan_batch_invariant(
     the same one.
 
     ``per_sample`` lists further leaf modules, by name or ``fnmatch`` pattern, to run one sample
-    at a time; the names in ``BatchInvarianceReport.differing_operators`` can be passed as they are.
+    at a time. Pass the leaf modules in ``BatchInvarianceReport.differing_operators`` as they are;
+    an attention entry cannot be passed, its backend decides.
 
     The switch covers the forward pass. It does not make gradients repeatable; that
     depends on the attention backend.

@@ -198,6 +198,38 @@ def test_benchmark_row_keeps_an_unexplained_difference_of_any_timestep():
     assert row["unexplained"] and row["equal"] == 3 and row["total"] == 6
 
 
+def test_an_operator_that_was_checked_in_one_call_only_is_listed():
+    class Twice(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.proj = nn.Linear(4, 4)
+
+        def forward(self, x):
+            pooled = self.proj(x.mean((0, 1), keepdim=True)[0])  # one row: nothing to compare
+            return self.proj(x) + pooled
+
+    report = check_batch_invariance(Twice(), [{"x": torch.randn(1, 2, 4)} for _ in range(3)])
+    assert report.not_checked == ("proj",) and [op.name for op in report.operators] == ["proj"]
+
+
+def test_samples_with_other_arguments_are_refused():
+    samples = _samples(2)
+    samples[1]["guidance"] = torch.ones(1)
+    for order in (samples, samples[::-1]):
+        with pytest.raises(ValueError, match="guidance"):
+            check_batch_invariance(TinyWan(), order)
+
+
+def test_a_module_with_another_forward_is_left_alone():
+    model, name = TinyWan(), "attn.to_q"
+    module = model.get_submodule(name)
+    module.forward = patched = module.forward  # set on the instance, as offloading hooks do
+    with pytest.raises(RuntimeError, match=name):
+        make_wan_batch_invariant(model, attention_backend="_native_math", per_sample=[name])
+    assert vars(module)["forward"] is patched
+    assert "forward" not in vars(model.condition_embedder.time_embedder)
+
+
 def test_check_rejects_inputs_it_cannot_judge():
     model, samples = TinyWan(), _samples()
     with pytest.raises(ValueError, match="at least two"):

@@ -14,8 +14,9 @@ print(report.batch_invariant, [op.name for op in report.differing_operators])
 handle.restore()
 ```
 
-Use the same `attention_backend` for rollout and training. If the check still names operators, pass
-their names, or `fnmatch` patterns, as `per_sample=[...]`.
+Use the same `attention_backend` for rollout and training. If the check still names leaf modules,
+pass their names, or `fnmatch` patterns, as `per_sample=[...]`. An attention entry cannot be passed: its
+backend decides. `report.not_checked` lists operators with calls the check could not split by sample.
 
 ## What the switch changes
 

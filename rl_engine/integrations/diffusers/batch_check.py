@@ -57,7 +57,7 @@ class BatchInvarianceReport:
 
     samples: tuple[SampleResult, ...]
     operators: tuple[OperatorResult, ...]
-    not_checked: tuple[str, ...]
+    not_checked: tuple[str, ...]  # operators with a call that was not checked
     environment: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -177,6 +177,9 @@ def _environment(device: torch.device) -> dict[str, Any]:
 def stack_samples(samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """The keyword arguments of one call with all ``samples`` as rows of the batch."""
 
+    odd = {key for sample in samples for key in sample.keys() ^ samples[0].keys()}
+    if odd:
+        raise ValueError(f"every sample needs the same arguments; {sorted(odd)} are not in all")
     batch: dict[str, Any] = {}
     for key, first in samples[0].items():
         values = [sample[key] for sample in samples]
@@ -256,6 +259,6 @@ def check_batch_invariance(
     return BatchInvarianceReport(
         samples=results,
         operators=tuple(recorder.operators.values()),
-        not_checked=tuple(name for name in recorder.unchecked if name not in recorder.operators),
+        not_checked=tuple(recorder.unchecked),
         environment=_environment(batched.device),
     )
