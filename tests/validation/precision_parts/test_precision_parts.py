@@ -232,6 +232,12 @@ def test_a_fault_is_found_in_a_wrapped_peft_model(setup, outer):
     assert report.differences[0].first == "rope.inv_freq" and not report.not_found
 
 
+def test_a_part_that_was_not_found_is_not_the_same(setup):
+    _, reference, inputs = setup
+    report = check(reference, Wrapper(copy.deepcopy(reference), "renamed"), inputs)
+    assert report.not_found and not report.differences and not report.same
+
+
 def test_arguments_caught_by_kwargs_keep_their_names(setup):
     _, reference, inputs = setup
 

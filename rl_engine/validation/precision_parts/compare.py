@@ -56,7 +56,9 @@ class PartReport:
 
     @property
     def same(self) -> bool:
-        return not self.differences
+        """Every part of the reference was found, and none differs."""
+
+        return not self.differences and not self.not_found
 
     def format(self) -> str:
         """The fixed parts one by one, then the weights in one line per problem."""
