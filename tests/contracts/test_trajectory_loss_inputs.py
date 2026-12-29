@@ -330,6 +330,18 @@ def without_sample_ids(trained):
     return out
 
 
+def test_reused_noise_is_found_without_sample_ids():
+    recipe = Recipe("nft")
+    assert recipe.check(without_sample_ids(recipe.train()))["passed"]
+    trained = recipe.train(fault="one_noise_for_all")
+    first_terms = []
+    for artifact, tensors in without_sample_ids(trained):
+        field = {**artifact[li.ARTIFACT_KEY], "terms": artifact[li.ARTIFACT_KEY]["terms"][:1]}
+        first_terms.append((schema.seal_dict({**artifact, li.ARTIFACT_KEY: field}), tensors))
+    report = recipe.check(first_terms)  # term 0 of two samples, the same noise
+    assert reasons(report) == {"reused_draw"}
+
+
 def test_a_hook_may_record_only_the_first_and_last_step(recipe):
     artifact, _ = recipe.train()[0]
     rollout = copy.deepcopy(li.detach(artifact))

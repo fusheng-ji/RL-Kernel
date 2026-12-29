@@ -160,8 +160,8 @@ def check_inputs(
         for index, term in enumerate(artifact[li.ARTIFACT_KEY]["terms"]):
             terms += 1
             for name, entry in term["draws"].items() if unique_draws else ():
-                first = seen.setdefault(entry["sha256"], (0, sample, index, name))
-                if first != (0, sample, index, name):
+                first = seen.setdefault(entry["sha256"], (samples, sample, index, name))
+                if first != (samples, sample, index, name):
                     why = f"same noise as sample {first[1]}, term {first[2]}, {first[3]}"
                     problems.append(_problem(sample, index, "reused_draw", name, why))
     return {
