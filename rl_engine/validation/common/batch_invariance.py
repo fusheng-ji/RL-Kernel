@@ -34,6 +34,7 @@ _BITS = {
     torch.int16: torch.int16,
     torch.int8: torch.int8,
     torch.uint8: torch.uint8,
+    torch.float8_e4m3fn: torch.uint8,
     torch.bool: torch.uint8,
 }
 

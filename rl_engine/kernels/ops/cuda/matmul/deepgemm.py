@@ -23,6 +23,8 @@ CUDA 12.8+ during the build and at runtime)::
 
 ``RL_KERNEL_DEEPGEMM_ALLOW_UNPINNED=1`` accepts another DeepGEMM build for
 development only; re-run the probe before trusting its results.
+
+Another user of DeepGEMM states what it was validated on as a :class:`DeepGemmContract`.
 """
 
 from __future__ import annotations
@@ -49,6 +51,21 @@ REQUIRED_SYMBOLS = (
     "get_mn_major_tma_aligned_tensor",
     "get_num_sms",
 )
+
+
+@dataclass(frozen=True)
+class DeepGemmContract:
+    """The GPU, the build and the symbols one user of DeepGEMM was validated on."""
+
+    user: str
+    arch: tuple[int, ...]  # the leading part of the compute capability
+    version: str
+    symbols: tuple[str, ...]
+    module: str = "deep_gemm"
+    source: str = f"{DEEPGEMM_REPO}@{DEEPGEMM_COMMIT}"
+
+
+DSV4 = DeepGemmContract("DSv4", (9,), DEEPGEMM_VERSION, REQUIRED_SYMBOLS)
 
 
 class DeepGemmUnavailable(RuntimeError):
@@ -90,31 +107,36 @@ def _allow_unpinned() -> bool:
     return os.environ.get(ALLOW_UNPINNED_ENV, "0").strip().lower() in {"1", "true", "yes"}
 
 
-def _check_device(device: torch.device) -> tuple[int, int]:
+def _check_device(device: torch.device, contract: DeepGemmContract) -> tuple[int, int]:
     if torch.version.hip is not None or not torch.cuda.is_available():
         raise DeepGemmUnavailable("DeepGEMM requires NVIDIA CUDA")
     capability = torch.cuda.get_device_capability(device)
-    if capability[0] != 9:
+    if capability[: len(contract.arch)] != contract.arch:
+        validated = "SM" + "".join(map(str, (*contract.arch, 0)[:2]))
         raise DeepGemmUnavailable(
-            f"the DSv4 DeepGEMM contract is validated on SM90 only, got SM{capability[0]}"
-            f"{capability[1]}"
+            f"the {contract.user} DeepGEMM contract is validated on {validated} only, "
+            f"got SM{capability[0]}{capability[1]}"
         )
     return capability
 
 
-def _check_version() -> tuple[str, bool]:
-    try:
-        version = importlib.metadata.version("deep_gemm")
-    except importlib.metadata.PackageNotFoundError as exc:
-        raise DeepGemmUnavailable(
-            "deep_gemm is not installed; install the pinned build with "
-            '`pip install --no-build-isolation -e ".[dsv4]"`'
-        ) from exc
-    pinned = version == DEEPGEMM_VERSION
+def _check_version(contract: DeepGemmContract) -> tuple[str, bool]:
+    if contract.module == "deep_gemm":
+        try:
+            version = importlib.metadata.version("deep_gemm")
+        except importlib.metadata.PackageNotFoundError as exc:
+            raise DeepGemmUnavailable(
+                "deep_gemm is not installed; install the pinned build with "
+                '`pip install --no-build-isolation -e ".[dsv4]"`'
+            ) from exc
+    else:  # a copy inside another package has no metadata of its own
+        version = str(getattr(_import(contract), "__version__", "unknown"))
+    pinned = version == contract.version
     if not pinned and not _allow_unpinned():
         raise DeepGemmUnavailable(
-            f"deep_gemm {version} is installed, but DSv4 is validated against {DEEPGEMM_VERSION} "
-            f"({DEEPGEMM_REPO}@{DEEPGEMM_COMMIT}); set {ALLOW_UNPINNED_ENV}=1 only for development"
+            f"{contract.module} {version} is installed, but {contract.user} is validated against "
+            f"{contract.version} ({contract.source}); set {ALLOW_UNPINNED_ENV}=1 only for "
+            "development"
         )
     return version, pinned
 
@@ -137,18 +159,24 @@ def _check_nvcc() -> tuple[str, tuple[int, int]]:
     return path, version
 
 
-@lru_cache(maxsize=None)
-def _require(device_index: int) -> tuple[ModuleType, DeepGemmCapability]:
-    capability = _check_device(torch.device("cuda", device_index))
-    version, pinned = _check_version()
-    nvcc, nvcc_ver = _check_nvcc()
+def _import(contract: DeepGemmContract) -> ModuleType:
     try:
-        module = importlib.import_module("deep_gemm")
+        return importlib.import_module(contract.module)
     except ImportError as exc:
-        raise DeepGemmUnavailable(f"deep_gemm failed to import: {exc}") from exc
-    missing = [name for name in REQUIRED_SYMBOLS if not hasattr(module, name)]
+        raise DeepGemmUnavailable(f"{contract.module} failed to import: {exc}") from exc
+
+
+@lru_cache(maxsize=None)
+def _require(
+    device_index: int, contract: DeepGemmContract = DSV4
+) -> tuple[ModuleType, DeepGemmCapability]:
+    capability = _check_device(torch.device("cuda", device_index), contract)
+    version, pinned = _check_version(contract)
+    nvcc, nvcc_ver = _check_nvcc()
+    module = _import(contract)
+    missing = [name for name in contract.symbols if not hasattr(module, name)]
     if missing:
-        raise DeepGemmUnavailable(f"deep_gemm lacks {missing}")
+        raise DeepGemmUnavailable(f"{contract.module} lacks {missing}")
     return module, DeepGemmCapability(
         version=version,
         pinned=pinned,
@@ -160,7 +188,7 @@ def _require(device_index: int) -> tuple[ModuleType, DeepGemmCapability]:
 
 
 def require_deepgemm(
-    device: torch.device | int | None = None,
+    device: torch.device | int | None = None, contract: DeepGemmContract = DSV4
 ) -> tuple[ModuleType, DeepGemmCapability]:
     """Return ``(deep_gemm, capability)`` or raise :class:`DeepGemmUnavailable`."""
     if device is None:
@@ -169,7 +197,7 @@ def require_deepgemm(
         index = device
     else:
         index = device.index if device.index is not None else torch.cuda.current_device()
-    return _require(index)
+    return _require(index, contract)
 
 
 def deepgemm_available(device: torch.device | int | None = None) -> bool:

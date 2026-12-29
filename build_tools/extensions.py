@@ -302,7 +302,28 @@ def get_extensions():
                     "KERNEL_ALIGN_MOE_SM90=1 requires an SM90 (Hopper) build target, "
                     f"got compute capability {cc_major}.{cc_minor}"
                 )
-            if not enable_sm90 and not enable_moe_sm90:
+            # Blackwell-only kernels (tcgen05 + TMA). One build targets one architecture: the SM90
+            # switches keep their meaning and cannot be combined with this one.
+            enable_sm100 = envs.env_flag(envs.KERNEL_ALIGN_SM100)
+            if enable_sm100:
+                clash = [
+                    name
+                    for name in (
+                        envs.KERNEL_ALIGN_FORCE_SM90,
+                        "KERNEL_ALIGN_DET_GEMM_SM90",
+                        "KERNEL_ALIGN_MOE_SM90",
+                    )
+                    if envs.env_flag(name)
+                ]
+                if clash:
+                    raise RuntimeError(f"KERNEL_ALIGN_SM100=1 cannot be combined with {clash}")
+                if (cc_major, cc_minor) != (10, 0):
+                    raise RuntimeError(
+                        "KERNEL_ALIGN_SM100=1 requires an SM100 (Blackwell) build target, "
+                        f"got compute capability {cc_major}.{cc_minor}"
+                    )
+                nvcc_flags.append("-gencode=arch=compute_100a,code=sm_100a")
+            if not enable_sm90 and not enable_moe_sm90 and not enable_sm100:
                 # SM90 build emits 90a below; mixing plain compute_90 breaks TMA ptxas.
                 nvcc_flags.append(
                     f"-gencode=arch=compute_{cc_major}{cc_minor},code=sm_{cc_major}{cc_minor}"
@@ -436,6 +457,13 @@ def get_extensions():
                     nvcc_flags.append("-DRL_KERNEL_ENABLE_SM90")
                 if "-DRL_KERNEL_ENABLE_SM90" not in cxx_flags:
                     cxx_flags.append("-DRL_KERNEL_ENABLE_SM90")
+
+            if enable_sm100:
+                cuda_sources.append("csrc/cuda/gemm/int8_group_linear_sm100.cu")
+                nvcc_flags.append("-DRL_KERNEL_ENABLE_SM100")
+                cxx_flags.append("-DRL_KERNEL_ENABLE_SM100")
+                if "-lcuda" not in extra_link_args:
+                    extra_link_args.append("-lcuda")
 
         if is_rocm:
             nvcc_flags = _filter_rocm_incompatible_nvcc_flags(nvcc_flags)

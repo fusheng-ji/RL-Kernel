@@ -91,6 +91,23 @@ def test_rejects_missing_symbols(fake_env, monkeypatch):
         dg.require_deepgemm(0)
 
 
+def test_another_user_brings_its_own_contract(fake_env, monkeypatch):
+    contract = dg.DeepGemmContract("test", (10, 0), "9.9", ("other_gemm",), module="vendored.gemm")
+    with pytest.raises(dg.DeepGemmUnavailable, match="test .* SM100 only, got SM90"):
+        dg.require_deepgemm(0, contract)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None: (10, 0))
+    stub = types.SimpleNamespace(__version__="9.8", get_num_sms=lambda: 148)
+    monkeypatch.setattr(dg.importlib, "import_module", {"vendored.gemm": stub}.__getitem__)
+    with pytest.raises(dg.DeepGemmUnavailable, match="vendored.gemm 9.8 .* validated against 9.9"):
+        dg.require_deepgemm(0, contract)
+    stub.__version__ = "9.9"
+    with pytest.raises(dg.DeepGemmUnavailable, match="lacks \\['other_gemm'\\]"):
+        dg.require_deepgemm(0, contract)
+    stub.other_gemm = object()
+    module, capability = dg.require_deepgemm(0, contract)
+    assert module is stub and capability.pinned and capability.version == "9.9"
+
+
 def test_nvcc_resolution_follows_deepgemm(monkeypatch, tmp_path):
     monkeypatch.delenv("DG_JIT_NVCC_COMPILER", raising=False)
     monkeypatch.delenv("CUDA_HOME", raising=False)
