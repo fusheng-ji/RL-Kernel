@@ -61,4 +61,3 @@ def backward(grad_q_out, grad_k_out, q, k, weight_q, weight_k, cos, sin, eps):
         grads.append((rstd * w * d_norm - rows * rstd**3 * dot).reshape(x.shape).float())
         weight_grads.append((d_norm * rows * rstd).flatten(0, -2).sum(0).float())
     return (*grads, *weight_grads)
-
