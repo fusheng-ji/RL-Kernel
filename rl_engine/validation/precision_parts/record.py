@@ -19,14 +19,8 @@ from torch.multiprocessing.reductions import StorageWeakRef
 from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_leaves
 
-# Path pieces that wrappers add: FSDP1, torch.compile, checkpointing, PEFT.
-_WRAPPER_NAMES = {
-    "_fsdp_wrapped_module",
-    "_orig_mod",
-    "_checkpoint_wrapped_module",
-    "base_layer",
-}
-_WRAPPER_PREFIXES = ("base_model.model.", "module.")
+from rl_engine.validation.common.wrapped_models import plain_name
+
 # Ops that read only the shape of their tensor argument.
 _SHAPE_ONLY = ("_like", "new_zeros", "new_ones", "new_full")
 _ALLOCATES = {
@@ -87,14 +81,6 @@ class PartRecord:
     def load(cls, path: str) -> "PartRecord":
         parts = [Part(**p) for p in torch.load(path, map_location="cpu", weights_only=True)]
         return cls({p.key: p for p in parts})
-
-
-def plain_name(name: str) -> str:
-    """Module name without what FSDP, torch.compile, checkpointing and PEFT add to it."""
-
-    for prefix in _WRAPPER_PREFIXES:
-        name = name.removeprefix(prefix)
-    return ".".join(piece for piece in name.split(".") if piece not in _WRAPPER_NAMES)
 
 
 def _tensors(value: Any, name: str, depth: int = 3) -> Iterator[tuple[str, torch.Tensor]]:
@@ -245,17 +231,15 @@ class _Recorder:
         assert self.learned is not None
         return tensor.dtype != torch.bool and not self.learned.has(tensor)
 
-    def _own_tensors(self, module: torch.nn.Module) -> Iterator[tuple[str, str, Any]]:
+    def _own_tensors(self, name: str, module: torch.nn.Module) -> Iterator[tuple[str, str, Any]]:
         if self.wanted is None:
             yield from (("parameter", n, t) for n, t in module._parameters.items())
             yield from (("buffer", n, t) for n, t in module._buffers.items())
             return
         # FSDP1 replaces parameters by plain attributes, so look the names up.
-        for name, wrapped in self.modules.items():
-            if wrapped is module:
-                for kind in ("parameter", "buffer"):
-                    for own in sorted(self.wanted.get(name, {}).get(kind, ())):
-                        yield kind, own, getattr(module, own, None)
+        for kind in ("parameter", "buffer"):
+            for own in sorted(self.wanted.get(name, {}).get(kind, ())):
+                yield kind, own, getattr(module, own, None)
 
     def before(self, name: str, module: torch.nn.Module, args: tuple, kwargs: dict) -> None:
         inputs = _inputs(module, args, kwargs)
@@ -269,7 +253,7 @@ class _Recorder:
                     )
                 for tensor in found:
                     self.learned.marked.add(tensor)
-        for kind, own, tensor in self._own_tensors(module):
+        for kind, own, tensor in self._own_tensors(name, module):
             if isinstance(tensor, torch.Tensor):
                 if not tensor.is_floating_point() and not tensor.is_complex():
                     continue

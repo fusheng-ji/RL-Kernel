@@ -17,7 +17,7 @@ from rl_engine.validation.refit_state.schema import (
     StateSnapshot,
     TensorRecord,
 )
-from rl_engine.validation.refit_state.snapshot import canonical_name, snapshot_state, tensor_record
+from rl_engine.validation.refit_state.snapshot import snapshot_state, tensor_record
 
 __all__ = [
     "REFIT_STATE_SCHEMA_VERSION",
@@ -26,7 +26,6 @@ __all__ = [
     "RefitStateReport",
     "StateSnapshot",
     "TensorRecord",
-    "canonical_name",
     "compare_states",
     "snapshot_state",
     "tensor_record",

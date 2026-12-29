@@ -203,24 +203,33 @@ def test_the_rule_is_the_reference_and_not_fp32(setup):
     assert (first.first, first.problem) == ("rope.inv_freq", "more_precise")
 
 
+class Wrapper(nn.Module):
+    def __init__(self, module, name):
+        super().__init__()
+        self.name = name
+        self.add_module(name, module)
+
+    def forward(self, *args, **kwargs):
+        return getattr(self, self.name)(*args, **kwargs)
+
+
 def test_wrapped_modules_keep_their_names(setup):
     _, reference, inputs = setup
-
-    class Wrapper(nn.Module):
-        def __init__(self, module, name):
-            super().__init__()
-            self.name = name
-            self.add_module(name, module)
-
-        def forward(self, *args, **kwargs):
-            return getattr(self, self.name)(*args, **kwargs)
-
     run = copy.deepcopy(reference)
     for i, block in enumerate(run.blocks):
         block.proj = Wrapper(block.proj, "base_layer")
         run.blocks[i] = Wrapper(block, "_fsdp_wrapped_module")
     report = check(reference, Wrapper(run, "_orig_mod"), inputs)
     assert report.same and not report.not_found
+
+
+@pytest.mark.parametrize("outer", ["_fsdp_wrapped_module", "module", "_orig_mod"])
+def test_a_fault_is_found_in_a_wrapped_peft_model(setup, outer):
+    _, reference, inputs = setup
+    run = copy.deepcopy(reference)
+    run.rope.inv_freq = run.rope.inv_freq.to(BF16)
+    report = check(reference, Wrapper(Wrapper(Wrapper(run, "model"), "base_model"), outer), inputs)
+    assert report.differences[0].first == "rope.inv_freq" and not report.not_found
 
 
 def test_arguments_caught_by_kwargs_keep_their_names(setup):
@@ -319,7 +328,7 @@ def test_other_layout_and_other_names(setup):
 
     call = dict(latents=inputs["hidden_states"].float(), ids=inputs["position_ids"])
     for dtype, found in ((torch.float32, "exact"), (BF16, "rounded")):
-        (table, _) = match_tables(a, record(Packed(dtype), call, content=("latents",)))
+        table, _ = match_tables(a, record(Packed(dtype), call, content=("latents",)))
         assert (table.part, table.found) == ("use.input", found)
     half = a.adapt(r"rope\.output", lambda t: t[:, ::2])
     assert half.parts["rope.output[0]"].shape == (40, 4)

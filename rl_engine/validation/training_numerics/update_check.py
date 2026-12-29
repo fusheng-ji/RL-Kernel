@@ -14,6 +14,7 @@ from typing import Any, Callable, Iterable, Optional
 import torch
 import torch.distributed as dist
 
+from rl_engine.validation.common.wrapped_models import local_tensor
 from rl_engine.validation.training_numerics import layout
 from rl_engine.validation.training_numerics.schema import (
     GroupUpdateStats,
@@ -197,7 +198,7 @@ class UpdateCheck:
             if tensor is None:
                 parts.append(torch.zeros(t.count, device=t.shard.param.device))
                 continue
-            flat = layout.local(tensor).detach().reshape(-1)
+            flat = local_tensor(tensor).detach().reshape(-1)
             flat = flat.narrow(0, t.shard.offset, t.shard.numel)
             if t.index is not None:
                 if t.index.device != flat.device:
@@ -218,7 +219,7 @@ class UpdateCheck:
             return torch.tensor(values, dtype=torch.float64, device=device)
         zero = torch.zeros((), dtype=torch.float64, device=device)  # fused or capturable: no sync
         return torch.stack(
-            [zero if s is None else layout.local(s).to(device, torch.float64) for s in steps]
+            [zero if s is None else local_tensor(s).to(device, torch.float64) for s in steps]
         )
 
     # --- around optimizer.step ----------------------------------------------------------------

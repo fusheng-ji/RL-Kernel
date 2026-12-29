@@ -20,7 +20,6 @@ from rl_engine.validation.parallel_gradients import (
     name_factor,
     probe_gradients,
 )
-from rl_engine.validation.parallel_gradients.capture import clean_name
 from tests.validation.parallel_gradients import tiny_wan
 
 
@@ -137,15 +136,6 @@ def test_the_tolerance_follows_the_precision():
 def test_shards_are_refused():
     with pytest.raises(ValueError, match="pass whole parameters"):
         compare_gradients(snapshot(), snapshot(second=torch.ones(3, 7)), axes={"sp": 2})
-
-
-def test_wrapper_names_are_removed():
-    wrapped = (
-        "module._fsdp_wrapped_module.blocks.0._checkpoint_wrapped_module._orig_mod.to_q.weight"
-    )
-    assert clean_name(wrapped) == "blocks.0.to_q.weight"
-    assert clean_name("base_model.model.x.lora_A.default.weight") == "x.lora_A.default.weight"
-    assert clean_name("blocks.0.submodule.weight") == "blocks.0.submodule.weight"
 
 
 def test_a_snapshot_survives_the_disk(tmp_path):

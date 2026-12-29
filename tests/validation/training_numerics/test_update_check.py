@@ -14,7 +14,7 @@ import torch
 from torch import nn
 
 from rl_engine.validation.training_numerics import UpdateAlertKind, UpdateCheck, UpdateCheckConfig
-from rl_engine.validation.training_numerics.layout import clean_name, default_groups, pick_by_size
+from rl_engine.validation.training_numerics.layout import default_groups, pick_by_size
 
 LOST, EPS = UpdateAlertKind.UPDATE_LOST, UpdateAlertKind.EPS_LIMITED
 ALL = UpdateCheckConfig(tensors_per_group=1000, elements_per_group=1 << 40)
@@ -307,12 +307,6 @@ def test_default_groups():
     assert group(names[0]) == "blocks.0-1/lora_A" and group(names[13]) == "blocks.4-6/lora_B"
     assert group("proj_out.weight") == "other"
     assert group("refiner.1.ffn.0.weight") == "refiner.0-1"  # too few layers to split
-
-
-def test_wrapper_names_are_removed():
-    assert clean_name("module._orig_mod.blocks.0._checkpoint_wrapped_module.w") == "blocks.0.w"
-    assert clean_name("_fsdp_wrapped_module.a._fsdp_wrapped_module.b") == "a.b"
-    assert clean_name("base_model.model.blocks.0.lora_A.default.weight").startswith("blocks.0.")
 
 
 def test_large_parameters_are_always_picked_and_stand_for_themselves():

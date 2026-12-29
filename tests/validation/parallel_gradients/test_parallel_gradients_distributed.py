@@ -128,6 +128,22 @@ def run_cases(rank: int, size: int, write) -> None:
             with pytest.raises(ValueError, match="leave reduce out"):
                 capture_gradients(model, reduce="sum")
 
+    class Holder(nn.Module):  # a child that has the name DDP gives to what it wraps
+        def __init__(self) -> None:
+            super().__init__()
+            self.module = nn.Linear(4, 4)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.module(x)
+
+    for orig in (False, True):
+        shard = partial(FSDP, device_id=torch.device("cpu"), use_orig_params=orig)
+        model = shard(nn.Sequential(shard(Holder()), nn.Linear(4, 4)))
+        model(torch.ones(2, 4)).sum().backward()
+        snap = capture_gradients(model)
+        if snap is not None:
+            write(f"holder-{orig}", {"names": sorted(snap.gradients)})
+
 
 def capture_one(model: nn.Module):
     """This process alone, although a process group exists."""
@@ -194,6 +210,13 @@ def test_the_ring_direction_needs_more_than_two_ranks(report):
     assert report("ring_direction", 2)["alerts"] == []  # both directions meet the same neighbour
     ((kind, _, count),) = summary(report("ring_direction", 4))
     assert (kind, count) == ("wrong_direction", 32)
+
+
+@sizes
+@pytest.mark.parametrize("orig", [False, True])
+def test_a_child_called_module_keeps_its_name(orig, size, report):
+    names = ["0.module.bias", "0.module.weight", "1.bias", "1.weight"]
+    assert report(f"holder-{orig}", size)["names"] == names
 
 
 @sizes

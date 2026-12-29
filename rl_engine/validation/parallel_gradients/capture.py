@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass, field
 from typing import Any, Iterator, Optional, Union
 
@@ -14,23 +13,12 @@ import torch
 import torch.distributed as dist
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
 
+from rl_engine.validation.common.wrapped_models import plain_name
+
 try:
     from torch.distributed.tensor import DTensor
 except ImportError:  # torch < 2.5
     from torch.distributed._tensor import DTensor  # type: ignore[no-redef]
-
-_WRAPPERS = re.compile(
-    r"(?:^|(?<=\.))(?:_fsdp_wrapped_module|_checkpoint_wrapped_module|_orig_mod)\.|^module\."
-    r"|^base_model\.model\."
-)
-
-
-def clean_name(name: str) -> str:
-    """The parameter's name without FSDP, checkpoint, compile, DDP and peft wrappers."""
-
-    while (shorter := _WRAPPERS.sub("", name)) != name:
-        name = shorter
-    return name
 
 
 @dataclass
@@ -136,16 +124,16 @@ def _gradients(model: torch.nn.Module) -> Iterator[_Entry]:
             continue
         grad = param.grad
         if isinstance(param, DTensor):
-            yield clean_name(name), param, None if grad is None else grad.full_tensor(), True
+            yield plain_name(name), param, None if grad is None else grad.full_tensor(), True
         else:
-            yield clean_name(name), param, grad, False
+            yield plain_name(name), param, grad, False
 
 
 def _fsdp1_gradients(model: torch.nn.Module, handles: dict[int, Any]) -> Iterator[_Entry]:
     """FSDP1 keeps one flat gradient shard per unit; gather it and cut it into parameters."""
 
     prefix = {
-        id(module._handle): clean_name(f"{name}." if name else "")
+        id(module._handle): f"{name}." if name else ""
         for name, module in model.named_modules()
         if isinstance(module, FSDP) and getattr(module, "_has_params", False)
     }
@@ -168,4 +156,4 @@ def _fsdp1_gradients(model: torch.nn.Module, handles: dict[int, Any]) -> Iterato
             full = full[: flat._unpadded_unsharded_size.numel()]
         views = iter(() if full is None else handle._get_unflat_views(full))
         for fqn in flat._fqns:
-            yield prefix[id(handle)] + clean_name(fqn), flat, next(views, None), True
+            yield plain_name(prefix[id(handle)] + fqn), flat, next(views, None), True

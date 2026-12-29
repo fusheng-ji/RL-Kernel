@@ -13,28 +13,19 @@ from typing import Any, Callable, Iterator, Mapping, Optional
 import torch
 from torch import nn
 
+from rl_engine.validation.common.wrapped_models import local_tensor, plain_name
 from rl_engine.validation.refit_state.schema import StateSnapshot, TensorRecord
 
-# Wrappers that rename a tensor without changing it: LoRA layers (PEFT, vLLM) and torch.compile.
-_WRAPPERS = ("base_layer", "_orig_mod")
 _MAX_DEPTH = 8  # of nested containers
 _MAX_FLAG = 200  # characters; a longer value is replaced by its digest
 # Attributes that every module has. ``training`` is the only one of them that is a switch.
 _COMMON = frozenset(vars(nn.Module())) - {"training"}
 
 
-def canonical_name(name: str) -> str:
-    """``name`` without the path segments that wrappers add."""
-
-    return ".".join(part for part in name.split(".") if part not in _WRAPPERS)
-
-
 def tensor_record(tensor: torch.Tensor) -> TensorRecord:
     """Two records are equal exactly when dtype, shape and every byte are."""
 
-    local = tensor.detach()
-    if hasattr(local, "to_local"):  # DTensor: this rank's shard
-        local = local.to_local()
+    local = local_tensor(tensor.detach())
     dtype, shape = str(local.dtype).replace("torch.", ""), tuple(local.shape)
     digest = hashlib.sha256(f"{dtype}{shape}".encode())
     if local.is_meta:
@@ -96,7 +87,7 @@ def _storage(tensor: torch.Tensor) -> tuple[str, int, int]:
 
 
 def _count_uncovered(covered: list[torch.Tensor]) -> tuple[int, int]:
-    plain = [t.to_local() if hasattr(t, "to_local") else t for t in covered]
+    plain = [local_tensor(t) for t in covered]
     known = {_storage(t) for t in plain if not t.is_meta}
     devices = {device for device, _, _ in known}
     others = set()
@@ -114,7 +105,7 @@ def snapshot_state(
     *,
     source: str = "rank0",
     outputs: Optional[Mapping[str, torch.Tensor]] = None,
-    rename: Callable[[str], str] = canonical_name,
+    rename: Callable[[str], str] = plain_name,
     count_uncovered: bool = False,
     workers: int = 8,
 ) -> StateSnapshot:
@@ -154,4 +145,4 @@ def snapshot_state(
     )
 
 
-__all__ = ["canonical_name", "snapshot_state", "tensor_record"]
+__all__ = ["snapshot_state", "tensor_record"]

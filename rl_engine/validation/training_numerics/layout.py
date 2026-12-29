@@ -14,6 +14,8 @@ from typing import Callable, Iterable, Optional
 
 import torch
 
+from rl_engine.validation.common.wrapped_models import local_tensor, plain_name
+
 try:
     from torch.distributed.tensor import DTensor
 except ImportError:  # torch < 2.5
@@ -21,10 +23,6 @@ except ImportError:  # torch < 2.5
 
 SUPPORTED_DTYPES = (torch.bfloat16, torch.float32)
 FLAT_PARAM = "_flat_param"
-_WRAPPERS = re.compile(
-    r"(?:^|(?<=\.))(?:_fsdp_wrapped_module|_checkpoint_wrapped_module|_orig_mod)\.|^module\."
-    r"|^base_model\.model\."
-)
 _LORA = re.compile(r"\blora_(?:embedding_)?(A|B|down|up)\b")
 
 
@@ -39,18 +37,6 @@ class Shard:
     numel: int
 
 
-def local(tensor: torch.Tensor) -> torch.Tensor:
-    return tensor.to_local() if isinstance(tensor, DTensor) else tensor
-
-
-def clean_name(name: str) -> str:
-    """The parameter's name without FSDP, checkpoint, compile, DDP and peft wrappers."""
-
-    while (shorter := _WRAPPERS.sub("", name)) != name:
-        name = shorter
-    return name
-
-
 def _flat_shards(name: str, param: torch.Tensor) -> list[Shard]:
     """The original parameters inside an FSDP1 flat parameter (``use_orig_params=False``)."""
 
@@ -63,7 +49,7 @@ def _flat_shards(name: str, param: torch.Tensor) -> list[Shard]:
         )
     unit = name[: -len(FLAT_PARAM)]
     return [
-        Shard(clean_name(unit + fqn), param, info.offset_in_shard or 0, info.numel_in_shard or 0)
+        Shard(plain_name(unit + fqn), param, info.offset_in_shard or 0, info.numel_in_shard or 0)
         for fqn, info in zip(fqns, infos)
     ]
 
@@ -89,7 +75,7 @@ def optimizer_shards(
                 raise TypeError(f"{name}: a partial DTensor holds no weight values")
         elif type(param) not in (torch.Tensor, torch.nn.Parameter):
             raise TypeError(f"{name}: tensor subclass {type(param).__name__} is not supported")
-        shards.append(Shard(clean_name(name), param, 0, local(param).numel()))
+        shards.append(Shard(plain_name(name), param, 0, local_tensor(param).numel()))
     if waiting:
         raise ValueError(
             f"{len(waiting)} tensors of the optimizer are not in named_parameters. Build the "

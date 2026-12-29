@@ -12,10 +12,10 @@ import pytest
 import torch
 from torch import nn
 
+from rl_engine.validation.common.wrapped_models import plain_name
 from rl_engine.validation.refit_state import (
     RefitFindingKind,
     StateSnapshot,
-    canonical_name,
     compare_states,
     snapshot_state,
     tensor_record,
@@ -64,8 +64,8 @@ class Engine:
     def update(self, new: dict[str, torch.Tensor], skip: tuple[str, ...] = ()) -> None:
         with torch.no_grad():
             for name, p in self.model.named_parameters():
-                if canonical_name(name) not in skip:
-                    p.copy_(new[canonical_name(name)])
+                if plain_name(name) not in skip:
+                    p.copy_(new[plain_name(name)])
 
     @torch.no_grad()
     def generate(self) -> torch.Tensor:
