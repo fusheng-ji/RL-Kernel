@@ -20,11 +20,13 @@ python -m rl_engine.integrations.orchestrators.areal.experiments.protocol \
 python -m "$T19S_PKG.revisions" snapshot --areal-root "$T19S_AREAL" --model "$T17_MODEL" \
   --out "$T19S_OUT/pins-snapshot.json" --pins-out "$T19S_OUT/pins.json" > /dev/null || fail "revisions snapshot failed"
 python "$D/t19s_versions.py" || fail "data, versions or AReaL commit are not the expected ones"
-case " $T19S_ARMS " in *" B1-cache "*)
+case " $T19S_ARMS " in *" B1 "*|*" B2 "*)
   # Without the compiled op the switch does nothing, and says nothing.
   RL_KERNEL_DET_GEMM_LT_CACHE=1 python -c 'import sys
+from rl_engine import _C
 from rl_engine.backends.cuda.gemm.det_gemm import det_gemm_lt_cache_enabled as enabled
-sys.exit(not enabled())' || fail "rl_engine._C has no cached cuBLASLt GEMM" ;;
+sys.exit(not (enabled() and hasattr(_C, "det_gemm_cublaslt_cache_set_limit")))' \
+    || fail "rl_engine._C has no cached cuBLASLt GEMM with a plan limit" ;;
 esac
 rm -rf "$P/dry"; mkdir -p "$P/dry"   # this script's own dry runs
 for arm in $T19S_ARMS; do

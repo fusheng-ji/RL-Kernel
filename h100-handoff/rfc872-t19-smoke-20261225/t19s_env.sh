@@ -109,7 +109,7 @@ t19s_as_step() {
 # run_arm arguments of one arm: pilot a's S1 smoke settings, one checkpoint after the last update.
 # Three updates, not two: every token of update 2 is stale, so update 3 is the first one that
 # compares training with a rollout that ran on synchronised weights.
-# A label may name a variant of an arm: B1-cache (re-time package) is B1 with the cached cuBLASLt GEMM.
+# A label may name a variant of an arm: B1-nocache (re-time package) is B1 without the cached cuBLASLt GEMM.
 t19s_arm_args() {
   T19S_ARGS=(--arm "${1%%-*}" --phase pilot_a --seed 1 --launcher adapter --steps "$T19S_UPDATES")
   case $T19S_SCALE in
@@ -122,7 +122,7 @@ t19s_arm_args() {
     --model "$T17_MODEL" --data "$T17_DATA" --areal-root "$T19S_AREAL" --pins "$T19S_OUT/pins.json")
   case $1 in
     B0|B1) ;;
-    B1-cache) T19S_ARGS+=(--set 'extra_env={"RL_KERNEL_DET_GEMM_LT_CACHE":"1"}') ;;
+    B1-nocache) T19S_ARGS+=(--set 'extra_env={"RL_KERNEL_DET_GEMM_LT_CACHE":"0"}') ;;
     B2) T19S_ARGS+=(--phase pilot_b); [ -z "$T19S_GROUPS" ] || T19S_ARGS+=(--groups "$T19S_GROUPS") ;;
     *) echo "unknown arm $1" >&2; return 2 ;;
   esac

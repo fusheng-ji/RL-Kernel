@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The re-times of B0 and B1, and B1 with the cached GEMM (B1-cache, reported only): the smoke
+# The re-times of B0 and B1, and B1 without the cached GEMM (B1-nocache, reported only): the smoke
 # package's scripts with pilot a's settings and 30 updates.
 # usage (login shell, in tmux): bash t19r.sh build|prepare|queue JOB
 #                               bash t19r.sh verdict
@@ -7,11 +7,11 @@
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd)
 SMOKE=$(cd "$D/../rfc872-t19-smoke-20261225" && pwd)
-SMOKE_COMMIT=54108b04444bb9064b74cc779fbe04e2cb5adfc6
+SMOKE_COMMIT=c0d1ea37495be699e4fce88063af398570b81abe
 : "${T19R_SMOKE_OUT:?set T19R_SMOKE_OUT to the T19S_OUT of the finished smoke}"
 : "${T19S_OUT:?set T19S_OUT to a new directory, not the one of the smoke}"
 export T19S_BRANCH=handoff/h100-rfc872-t20-full-comparison-20261229
-export T19S_ARMS="B0 B1 B1-cache" T19S_SCALE=protocol T19S_UPDATES=30 T19S_CAP_MIN=75
+export T19S_ARMS="B0 B1 B1-nocache" T19S_SCALE=protocol T19S_UPDATES=30 T19S_CAP_MIN=75
 export T19S_NEED_MIN=${T19S_NEED_MIN:-50}
 export T19S_SNAP_UPDATES=2  # as in pilot a: no process snapshots once two updates are done
 # shellcheck disable=SC1091

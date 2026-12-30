@@ -30,6 +30,8 @@ older code. The order of the steps is in `../rfc872-t20-full-comparison-20261226
   the tree's egg-info: AReaL finds the RL-Kernel backend by entry point, and the bundle's older
   `rl_kernel` install does not have it.
 - The launcher is the AReaL adapter (`--launcher adapter`) for all three arms.
+- **The cached strict GEMM is on in B1 and B2.** `t19s_build.sh` compares its bits with `torch.mm` first
+  (`build/gemm-cache.txt`), and `check.json` says per side whether every GEMM route line had `lt_cache=on`.
 
 ## Allocation and time
 

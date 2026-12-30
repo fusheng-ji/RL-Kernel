@@ -9,8 +9,9 @@ checkpoint, and no non-finite log-probability. Then:
       every worker ran every group G1-G5 on RL-Kernel;
   B2  every worker ran the selected groups on RL-Kernel and the others natively. Its same-version
       mismatch is reported, not judged: relaxed promises no equality.
-  B1-cache (re-time package)  B1's rules, and the GEMM route line of training and of rollout says
-      lt_cache=on. In every other arm no route line may say so.
+  The cached GEMM is on in B1 and B2: every GEMM route line says lt_cache=on, and B1 has one in
+      training and in rollout. B0 has none. B1-nocache (re-time package) is B1 with the cache off:
+      no route line may say so.
 
 Step times are not judged here.
 
@@ -64,10 +65,11 @@ def cache_problems(run: Path, facts: dict) -> list[str]:
         ]
         on = sum("lt_cache=on" in line for line in lines)
         seen[side] = {"gemm_route_lines": len(lines), "lt_cache_on": on}
-        if run.name == "B1-cache" and not 0 < on == len(lines):
+        cached = run.name in ("B1", "B2")
+        if cached and (on != len(lines) or (run.name == "B1" and not lines)):
             out.append(f"cached GEMM reported on by {on} of {len(lines)} {side} route lines")
-        if run.name != "B1-cache" and on:
-            out.append(f"cached GEMM on in {side}, which this arm does not ask for")
+        if not cached and on:
+            out.append(f"cached GEMM on in {side}, which this arm does not use")
     facts["gemm_cache"] = seen
     return out
 

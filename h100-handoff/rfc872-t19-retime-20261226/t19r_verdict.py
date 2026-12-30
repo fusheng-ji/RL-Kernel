@@ -11,8 +11,8 @@ B1's re-time must pass the strict gate; if it fails, that is reported, not rerun
   NO_RESULT B0's re-time is missing, not TRUSTED, or not pilot a's configuration
 
 B1's status and its time against B0 are reported beside this and do not change the verdict. The
-same holds for B1-cache: B1 with the cached cuBLASLt GEMM (RL_KERNEL_DET_GEMM_LT_CACHE=1), timed
-against the B1 of the same allocation.
+same holds for B1-nocache: B1 without the cached cuBLASLt GEMM (RL_KERNEL_DET_GEMM_LT_CACHE=0),
+timed against the B1 of the same allocation.
 
 usage: python3 t19r_verdict.py OUT_DIR              writes retime.json and retime.md there;
                                                     exit 0 KEEP, 10 RERUN, 1 NO_RESULT
@@ -33,9 +33,9 @@ REFERENCE = Path(__file__).resolve().parent / "pilot_a_reference.json"
 # Names and paths of the run, and its length. `deviations_from_protocol` must be exactly the length.
 SPEC_MAY_DIFFER = {"run_id", "steps", "model", "train_data", "deviations_from_protocol"}
 PHASES = ("rollout", "recompute_logp", "train_step", "update_weights")
-CACHE = "B1-cache"
+NOCACHE = "B1-nocache"
 # What a variant sets on top of its arm; anything else is a problem.
-EXTRA_ENV = {CACHE: {"RL_KERNEL_DET_GEMM_LT_CACHE": "1"}}
+EXTRA_ENV = {NOCACHE: {"RL_KERNEL_DET_GEMM_LT_CACHE": "0"}}
 # The four published launches of B0 differ from each other by up to this much over updates 2-30.
 NOISE = 0.03
 
@@ -148,15 +148,15 @@ def judge(out: Path) -> dict:
         for arm, run in reference["runs"].items()
     }
     problems, rows = {}, {}
-    for arm in ("B0", "B1", CACHE):
+    for arm in ("B0", "B1", NOCACHE):
         problems[arm], rows[arm] = arm_result(out, arm, reference)
     comparisons = {
         "B0_retime_vs_pilot_a_B0": compare(rows["B0"], pilot["B0"]),
         "B1_retime_vs_pilot_a_B1": compare(rows["B1"], pilot["B1"]),
         "B1_retime_vs_B0_retime": compare(rows["B1"], rows["B0"]),
         "pilot_a_B1_vs_pilot_a_B0": compare(pilot["B1"], pilot["B0"]),
-        f"{CACHE}_retime_vs_B1_retime": compare(rows[CACHE], rows["B1"]),
-        f"{CACHE}_retime_vs_B0_retime": compare(rows[CACHE], rows["B0"]),
+        f"{NOCACHE}_retime_vs_B1_retime": compare(rows[NOCACHE], rows["B1"]),
+        f"{NOCACHE}_retime_vs_B0_retime": compare(rows[NOCACHE], rows["B0"]),
     }
     judged = comparisons["B0_retime_vs_pilot_a_B0"]
     if "mean_ratio" not in judged and not problems["B0"]:
@@ -167,7 +167,7 @@ def judge(out: Path) -> dict:
         verdict = "KEEP" if LOW <= judged["mean_ratio"] <= HIGH else "RERUN"
     gates = {
         arm: (_json(out / "runs" / arm / "consistency.json") or {}).get("verdict")
-        for arm in ("B1", CACHE)
+        for arm in ("B1", NOCACHE)
     }
     return {
         "verdict": verdict,
@@ -175,7 +175,7 @@ def judge(out: Path) -> dict:
         "updates": [COMPARED[0], COMPARED[-1]],
         "problems": problems,
         "b1_strict_gate": gates["B1"],
-        "b1_cache_strict_gate": gates[CACHE],
+        "b1_nocache_strict_gate": gates[NOCACHE],
         "comparisons": comparisons,
         "reference": {k: v for k, v in reference.items() if k != "runs"},
     }
@@ -212,14 +212,14 @@ def markdown(result: dict) -> str:
         "",
         f"Only the first row's mean ratio is judged, against [{LOW}, {HIGH}].",
         f"Strict gate: B1 {result['b1_strict_gate'] or 'no result'}, "
-        f"{CACHE} {result['b1_cache_strict_gate'] or 'no result'}.",
+        f"{NOCACHE} {result['b1_nocache_strict_gate'] or 'no result'}.",
     ]
-    cached = result["comparisons"][f"{CACHE}_retime_vs_B1_retime"]
-    if "mean_ratio" in cached:
-        phases = ", ".join(f"{name} {cached['phase_per_token'][name]:.3f}"
-                           for name in PHASES[:3] if name in cached["phase_per_token"])  # fmt: skip
+    uncached = result["comparisons"][f"{NOCACHE}_retime_vs_B1_retime"]
+    if "mean_ratio" in uncached:
+        ratios = uncached["phase_per_token"]
+        phases = ", ".join(f"{name} {ratios[name]:.3f}" for name in PHASES[:3] if name in ratios)
         lines += [
-            f"{CACHE} against B1 per phase, time per token (ratio of totals): {phases}.",
+            f"{NOCACHE} against B1 per phase, time per token (ratio of totals): {phases}.",
             f"This is one pair of runs. Published launches of B0 differ by up to {NOISE:.0%}, "
             "so a smaller difference is no result.",
         ]

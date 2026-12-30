@@ -37,4 +37,10 @@ cd "$B" && python "$D/t19s_imports.py" "t19s $head" >> "$C" 2>> "$B/build.log" |
   tests/backends/cuda/test_strict_fastpaths_sm90.py) > "$B/fastpaths.txt" 2>&1 \
   || fail "fast path bit check failed, see $B/fastpaths.txt"
 echo "fast path bits: $(tail -1 "$B/fastpaths.txt")" >> "$C"
+# The cached cuBLASLt GEMM, on in B1 and B2, must give torch.mm's bits on this GPU.
+(cd "$T19S_TREE" && CUBLAS_WORKSPACE_CONFIG=:16:8 CUBLASLT_WORKSPACE_SIZE=1 PYTHONDONTWRITEBYTECODE=1 \
+  timeout 600 python -m pytest -q -p no:cacheprovider \
+  tests/backends/cuda/test_det_gemm_cublaslt_cached.py) > "$B/gemm-cache.txt" 2>&1 \
+  || fail "cached GEMM bit check failed, see $B/gemm-cache.txt"
+echo "cached GEMM bits: $(tail -1 "$B/gemm-cache.txt")" >> "$C"
 echo "BUILD OK" >> "$C"

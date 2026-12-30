@@ -17,6 +17,11 @@ slots the strict attention (B1, B2) read one page before the KV cache. On B200 t
 H100 runs did not stop, and vLLM ignores the output of these slots. They now read page 0. If B1 or B2 still
 stops with an illegal memory access or a cuBLAS execution error, report it as a new problem.
 
+**And the cached strict GEMM**, on in B1 and B2 (`RL_KERNEL_DET_GEMM_LT_CACHE=1`, set by the launcher; B2
+only has it in the LM head). It is RL-Align/RL-Kernel#1070 plus a limit of 4,096 plans, so memory stays flat over a long
+run. In the offline rollout test on H100 it took 11 % off strict's asynchronous workload with the same bits. It
+has not run in AReaL training on H100: steps 1 and 2 below are its test. `build/gemm-cache.txt` must say `passed`.
+
 The arms are B1 and B2, next to B0 and B0+ (the owner's decision, 2026-12-29); `t20_env.sh` sets them.
 The scripts refuse to start (exit 3) until the RL-Kernel commit is set.
 Nothing here has run on H100. The build, prepare, queue, run,
@@ -36,7 +41,7 @@ build, Ray start and import checks are those of the task 19 smoke package next t
 | step | package | what it gives | allocation |
 |---|---|---|---|
 | 1 | `rfc872-t19-smoke-20261225` | B0, B1 and B2 start and train on this tree | 2 h |
-| 2 | `rfc872-t19-retime-20261226` | B0's speed against pilot a's (do the time limits below hold?), and B1 with the cached GEMM | 3 h |
+| 2 | `rfc872-t19-retime-20261226` | B0's speed against pilot a's (do the time limits below hold?), and B1 without the cached GEMM | 3 h |
 | 3 | this one | the comparison | 6 × 24 h |
 
 There is no separate pilot b: B2's first 300 updates are seed 1 of this comparison, next to a B0 and a B1

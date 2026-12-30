@@ -2,7 +2,7 @@
 
 B1 must match on every control. B2 must match through the pilot summary's B2 view, except for the
 its phase, which is pilot_b, and a group list given by hand (T19S_GROUPS), which is recorded as a
-deviation. B1-cache (of the re-time
+deviation. B1-nocache (of the re-time
 package) must match on every control but the one variable it sets.
 
 usage: python t19s_match.py B0_RUN_DIR CANDIDATE_RUN_DIR     (exit 0 = as expected)
@@ -20,8 +20,8 @@ from rl_engine.integrations.orchestrators.areal.experiments.protocol import load
 SMOKE_ONLY = ("spec.phase", "spec.deviations_from_protocol.groups")
 CACHE_ENV = "RL_KERNEL_DET_GEMM_LT_CACHE"
 CACHE_ONLY = {
-    f"spec.extra_env.{CACHE_ENV}": "1",
-    f"spec.deviations_from_protocol.extra_env.{CACHE_ENV}": "1",
+    f"spec.extra_env.{CACHE_ENV}": "0",
+    f"spec.deviations_from_protocol.extra_env.{CACHE_ENV}": "0",
     "spec.extra_env": None,  # B0's empty mapping is one entry of its own
 }
 
@@ -43,7 +43,7 @@ def match(reference: Path, candidate: Path) -> dict:
             str(diff["key"]) == key or str(diff["key"]).startswith(f"{key}.") for key in allowed
         )
     ]
-    if candidate.name == "B1-cache":
+    if candidate.name == "B1-nocache":
         unexpected = [
             diff
             for diff in unexpected

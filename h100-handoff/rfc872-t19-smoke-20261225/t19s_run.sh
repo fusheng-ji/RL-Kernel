@@ -2,7 +2,7 @@
 # One arm on a fresh Ray cluster, in pilot a's layout: Ray head, driver and the Megatron actor on
 # node-a (custom resource rlk_actor_node), vLLM on node-b. Every step is a top-level
 # `srun --overlap` step named t19s_*, and only those are cancelled.
-# usage (login shell): bash t19s_run.sh JOB B0|B1|B2|B1-cache [MAX_MINUTES]
+# usage (login shell): bash t19s_run.sh JOB B0|B1|B2|B1-nocache [MAX_MINUTES]
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd); source "$D/t19s_env.sh"
 J=${1:?job}; ARM=${2:?arm}; MAXMIN=${3:-$T19S_CAP_MIN}

@@ -1,14 +1,14 @@
-# RFC #872 task 19 on H100: 30-update re-times of B0 and B1, and B1 with the cached GEMM
+# RFC #872 task 19 on H100: 30-update re-times of B0 and B1, and B1 without the cached GEMM
 
 The full comparison (task 20) runs every arm again on this tree. Before its long runs, two short ones
 answer one question: **is native AReaL on this tree as fast as in pilot a?** The time limits of the full
-comparison come from pilot a. A third run times strict with the cached GEMM.
+comparison come from pilot a. A third run times strict without the cached GEMM.
 
 | arm | what runs | judged on |
 |---|---|---|
 | B0 | native AReaL with fused RoPE | time per generated token against pilot a's seed-1 B0 |
 | B1 | RL-Kernel strict, groups G1–G5 | the strict gate: zero same-version mismatches |
-| B1-cache | B1 with `RL_KERNEL_DET_GEMM_LT_CACHE=1` and nothing else changed | reported only |
+| B1-nocache | B1 with `RL_KERNEL_DET_GEMM_LT_CACHE=0` and nothing else changed | reported only |
 
 Settings are pilot a's (Qwen3-8B-Base, DAPO-Math-17k, async, seed 1, 32 prompts × 8 samples, up to
 8192 new tokens, a checkpoint every 10 updates, Megatron TP4 on node-a, vLLM TP4 on node-b). Only the
@@ -22,11 +22,11 @@ the mean is judged. Over these updates, all 12 ordered pairs of the four publish
 in 0.99–1.03. The mean of ratios leans about 1 % high; `retime.md` also shows the ratio of the totals,
 which does not. It is not judged.
 
-**B1-cache** answers a second question: how much of strict's cost does the cached cuBLASLt GEMM
-(RL-Align/RL-Kernel#1070, off by default) take away in training? Pilot a's B1 had neither it nor the
-faster all-reduce of #907; here B1 has #907, and B1-cache has both. In an offline rollout test on
-H100 the cache took 11 % off the asynchronous workload and gave the same bits. It has not run in
-training before, so its strict gate matters. The arm runs last and has no part in the verdict. It is one
+**B1-nocache** answers a second question: how much of strict's cost does the cached cuBLASLt GEMM
+(RL-Align/RL-Kernel#1070) take away in training? The launcher turns the cache on in B1 and B2. Pilot a's
+B1 had neither it nor the faster all-reduce of #907; here B1 has both, and B1-nocache only #907. In an
+offline rollout test on H100 the cache took 11 % off the asynchronous workload and gave the same bits. It
+has not run in training before, so the strict gate of B1 matters. The arm runs last and has no part in the verdict. It is one
 pair of runs: a difference from B1 below 3 % is no result, because launches of B0 differ by that much.
 
 ## Before you start
@@ -36,12 +36,12 @@ it. This package calls the smoke's scripts with other settings, so its README al
 variables, imports, failures, what not to change.
 
 One 2 × 4 H100 allocation for **3 hours**. It must be `--exclusive`: this is a timing run. Estimate:
-build and prepare 10–15 min, B0 about 25 min, B1 and B1-cache about 35 min each. An arm is stopped
+build and prepare 10–15 min, B0 about 25 min, B1 and B1-nocache about 35 min each. An arm is stopped
 after 75 min, and none starts with less than 50 min left. Use the node type of pilot a. Disk: about
 150 GB (nine checkpoints).
 
 It can follow the smoke in the same allocation if at least 3 hours are left. With 2 hours, B0 and B1
-still fit and the queue usually leaves B1-cache out; the verdict does not need it.
+still fit and the queue usually leaves B1-nocache out; the verdict does not need it.
 
 ## Steps
 
@@ -57,7 +57,7 @@ git clone -b rl-kernel-pilot-b https://github.com/fusheng-ji/AReaL.git "$T19S_OU
 cd "$T19S_OUT/trees/rlk-t19s/h100-handoff/rfc872-t19-retime-20261226"
 bash t19r.sh build <JOB>      # build/build-check.txt ends with BUILD OK
 bash t19r.sh prepare <JOB>    # PREPARE OK, then three lines "... spec against pilot a: EQUAL"
-bash t19r.sh queue <JOB>      # B0, B1, B1-cache, then the verdict
+bash t19r.sh queue <JOB>      # B0, B1, B1-nocache, then the verdict
 ```
 
 ## Result
@@ -74,9 +74,10 @@ bash t19r.sh queue <JOB>      # B0, B1, B1-cache, then the verdict
   repeat is only for a run that did not finish or is not `TRUSTED`; keep the first one in
   `not-green/` and report it.
 - If something else used the nodes during B0, report it with the result.
-- If the strict gate of B1 or B1-cache fails, report it. It does not change B0's verdict.
-- B1-cache is `TRUSTED` only if the GEMM route lines of training and of rollout say `lt_cache=on`.
-  If it is not, or did not run, the verdict stands. Do not rerun it without asking.
+- If the strict gate of B1 or B1-nocache fails, report it before the full comparison. It does not change
+  B0's verdict. A failure of B1 alone points at the cache.
+- B1 is `TRUSTED` only if the GEMM route lines of training and of rollout say `lt_cache=on`, B1-nocache
+  only if none does. If B1-nocache is not, or did not run, the verdict stands. Do not rerun it without asking.
 
 ```bash
 bash t19r.sh collect <JOB> <node-a>,<node-b>
