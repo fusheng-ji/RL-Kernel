@@ -17,7 +17,8 @@ training with a rollout on synchronised weights. One checkpoint is saved after u
 
 B2 runs the preset `relaxed-dense-v0` of this tree (RL-Align/RL-Kernel#1453), as the long run does.
 
-This branch is `areal-dev` after RL-Align/RL-Kernel#1656 plus #1511 and `perf/areal-strict-fastpaths`. It replaces the packages of
+This branch is `areal-dev` after RL-Align/RL-Kernel#1656 plus #1511, `perf/areal-strict-fastpaths` (#1665) and the bounded
+GEMM cache (#1700). It replaces the packages of
 `handoff/h100-rfc872-t19-smoke-20261225`, `…-t19-retime-20261226` and `…-t19-pilot-b-20261226`, which run
 older code. The order of the steps is in `../rfc872-t20-full-comparison-20261226/README.md`.
 

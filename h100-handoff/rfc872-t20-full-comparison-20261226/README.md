@@ -5,12 +5,16 @@
 integration and the shared runtime, so pilot a's B0 and B1 are not reused as results: every arm and seed
 below is a new run from this tree. Pilot a's records only give the frozen targets and the time limits.
 
-**The tree also has `perf/areal-strict-fastpaths`.** Pilot a's tree launched the training attention once per
+**The tree also has `perf/areal-strict-fastpaths` (RL-Align/RL-Kernel#1665).** Pilot a's tree launched the training attention once per
 pack and shared the RoPE tables between layers. `areal-dev` never got that work, so its strict arms would be
 slower than the records behind the time limits. The branch brings it back and adds one RoPE launch for
-Q and K. On B200 the new paths give the old paths' bits. On H100 they have not run: the build step
-compares the bits first and stops on any difference (`build/fastpaths.txt`; the check line must say
-`passed`, not `skipped`).
+Q and K. In rollout it also prepares the strict attention call once per forward instead of once per layer, and
+runs the Q/K RMSNorm and RoPE of a layer in one kernel. On B200 the new paths give the old paths' bits. On
+H100 they have not run: the build step compares the bits first and stops on any difference
+(`build/fastpaths.txt`; the check line must say `29 passed`, with nothing skipped).
+
+If the vLLM log says the fused kernel "does not match F.rms_norm", the run is still valid, because the
+separate strict operators take over, but it is slower. Report it.
 
 **And the fix of RL-Align/RL-Kernel#1689.** vLLM pads a decode batch to the size of its CUDA graph. For the unused
 slots the strict attention (B1, B2) read one page before the KV cache. On B200 that stops the engine; earlier
@@ -20,7 +24,8 @@ stops with an illegal memory access or a cuBLAS execution error, report it as a 
 **And the cached strict GEMM**, on in B1 and B2 (`RL_KERNEL_DET_GEMM_LT_CACHE=1`, set by the launcher; B2
 only has it in the LM head). It is RL-Align/RL-Kernel#1070 plus a limit of 4,096 plans, so memory stays flat over a long
 run. In the offline rollout test on H100 it took 11 % off strict's asynchronous workload with the same bits. It
-has not run in AReaL training on H100: steps 1 and 2 below are its test. `build/gemm-cache.txt` must say `passed`.
+has not run in AReaL training on H100: steps 1 and 2 below are its test. `build/gemm-cache.txt`
+must say `32 passed`, with nothing skipped.
 
 The arms are B1 and B2, next to B0 and B0+ (the owner's decision, 2026-12-29); `t20_env.sh` sets them.
 The scripts refuse to start (exit 3) until the RL-Kernel commit is set.

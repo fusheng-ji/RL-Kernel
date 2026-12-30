@@ -7,7 +7,7 @@
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd)
 SMOKE=$(cd "$D/../rfc872-t19-smoke-20261225" && pwd)
-SMOKE_COMMIT=c0d1ea37495be699e4fce88063af398570b81abe
+SMOKE_COMMIT=e338e63896203b3f9d993567048b9dc868857c55
 : "${T19R_SMOKE_OUT:?set T19R_SMOKE_OUT to the T19S_OUT of the finished smoke}"
 : "${T19S_OUT:?set T19S_OUT to a new directory, not the one of the smoke}"
 export T19S_BRANCH=handoff/h100-rfc872-t20-full-comparison-20261229

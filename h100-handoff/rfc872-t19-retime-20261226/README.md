@@ -24,7 +24,8 @@ which does not. It is not judged.
 
 **B1-nocache** answers a second question: how much of strict's cost does the cached cuBLASLt GEMM
 (RL-Align/RL-Kernel#1070) take away in training? The launcher turns the cache on in B1 and B2. Pilot a's
-B1 had neither it nor the faster all-reduce of #907; here B1 has both, and B1-nocache only #907. In an
+B1 had neither it nor the faster all-reduce of #907 and the fast paths of #1665; here B1 has all of them, and
+B1-nocache all but the cache. In an
 offline rollout test on H100 the cache took 11 % off the asynchronous workload and gave the same bits. It
 has not run in training before, so the strict gate of B1 matters. The arm runs last and has no part in the verdict. It is one
 pair of runs: a difference from B1 below 3 % is no result, because launches of B0 differ by that much.
