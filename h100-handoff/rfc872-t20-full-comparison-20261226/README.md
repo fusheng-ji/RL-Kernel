@@ -11,7 +11,8 @@ slower than the records behind the time limits. The branch brings it back and ad
 Q and K. In rollout it also prepares the strict attention call once per forward instead of once per layer, and
 runs the Q/K RMSNorm and RoPE of a layer in one kernel. On B200 the new paths give the old paths' bits. On
 H100 they have not run: the build step compares the bits first and stops on any difference
-(`build/fastpaths.txt`; the check line must say `32 passed`, with nothing skipped).
+(`build/fastpaths.txt`; the check line must say `32 passed`, with nothing skipped). In the rollout's run
+record, `rope` must say `rlkernel.qk_norm_rope.fused_sm90.v1`; any other name means the fused kernel was not used.
 
 If the vLLM log says the fused kernel "does not match F.rms_norm", the run is still valid, because the
 separate strict operators take over, but it is slower. Report it.
@@ -139,7 +140,7 @@ The last lines of `$T20_OUT/t20.log` say why.
 | outcome of an attempt | what happens |
 |---|---|
 | `done` | evaluated |
-| `failed` (crash, updates missing) | one rerun with the same seed; after a second failure the cell stays `exhausted`. Both are reported |
+| `failed` (crash, updates missing) | one rerun with the same seed; after a second failure the cell stays `exhausted`. Both are reported. A seed whose B0 failed twice stops with exit 4 before its other arms: they would have no pair |
 | `cancelled` (stopped by hand) | a new attempt that does not use up the rerun |
 | `timeout`, `gate_failed`, `not_matched`, `not_trusted` | exit 4 until the owner decides |
 | ended before its first update | exit 4: fix the cause, start the queue again |
@@ -167,7 +168,7 @@ steps in the job: `bash t20.sh owner finish --run-id <id>`.
 | `comparison.json` | every cell `done`, or `exhausted` / `retained` with a reason; `matched` true for every arm and seed |
 | `runs/*/check.json` | `TRUSTED` for every `done` attempt |
 | `runs/*/consistency.json` | B1: `PASS`. The others: observed counts |
-| `runs/*/eval/*/step_*.json` | per benchmark 31 files for an async run, 16 for a sync run |
+| `runs/*/eval/*/step_*.json` | per benchmark 31 files for an async run, 16 for a sync run. The queue checks each (benchmark, update) by name; `comparison.json` lists missing and unexpected ones |
 | `runs/*B2*/preset_evidence.json` | `as_preset` |
 
 ## Results back
