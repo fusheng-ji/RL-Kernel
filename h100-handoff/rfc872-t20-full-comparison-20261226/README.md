@@ -11,7 +11,7 @@ slower than the records behind the time limits. The branch brings it back and ad
 Q and K. In rollout it also prepares the strict attention call once per forward instead of once per layer, and
 runs the Q/K RMSNorm and RoPE of a layer in one kernel. On B200 the new paths give the old paths' bits. On
 H100 they have not run: the build step compares the bits first and stops on any difference
-(`build/fastpaths.txt`; the check line must say `29 passed`, with nothing skipped).
+(`build/fastpaths.txt`; the check line must say `32 passed`, with nothing skipped).
 
 If the vLLM log says the fused kernel "does not match F.rms_norm", the run is still valid, because the
 separate strict operators take over, but it is slower. Report it.
