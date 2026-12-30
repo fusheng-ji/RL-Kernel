@@ -1,8 +1,8 @@
 # RFC #872 task 20 on H100: the full comparison
 
-**Everything is measured again on one tree.** This branch is `areal-dev` after RL-Align/RL-Kernel#1656
-(main merged in, `f528a679e`) plus task 20's code (#1511). That merge changed the C++ code, the vLLM
-integration and the shared runtime, so pilot a's B0 and B1 are not reused as results: every arm and seed
+**Everything is measured again on one tree.** This branch is `areal-dev` after RL-Align/RL-Kernel#1704
+(main merged in twice since pilot a, `7fd0b52a8`) plus task 20's code (#1511). Those merges changed the C++ code,
+the deterministic all-gather, the vLLM integration and the shared runtime, so pilot a's B0 and B1 are not reused as results: every arm and seed
 below is a new run from this tree. Pilot a's records only give the frozen targets and the time limits.
 
 **The tree also has `perf/areal-strict-fastpaths` (RL-Align/RL-Kernel#1665).** Pilot a's tree launched the training attention once per
